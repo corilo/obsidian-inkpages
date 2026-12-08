@@ -70,58 +70,65 @@ the correctly-named `inkpages/` folder — just unzip it into
 
 ## Use
 
-**Make a blank handwriting notebook**
-- Click the pencil ribbon icon, or run the command **"InkPages: New blank notebook"**.
+**Make a notebook or import a PDF**
+- Tap the pencil ribbon icon. It offers:
+  - **New blank notebook**
+  - **Import a PDF (from this device)…**: pick any PDF from the tablet's
+    storage. It is copied into your vault and opened right away, one page per
+    PDF page.
+  - **Annotate a PDF already in the vault…**
+- The same actions are commands ("InkPages: …"), and a vault PDF can also be
+  right-clicked → **Annotate with InkPages**.
+- If a PDF page can't be drawn, the page shows the reason in large text
+  instead of staying blank. Please send that message if it happens.
 
-**Annotate an existing PDF**
-- Put the PDF anywhere in your vault.
-- Right-click it in the file explorer → **"Annotate with InkPages"**, or run
-  **"InkPages: Import a PDF as a notebook"** and pick it.
-- A `<name> (notes).ink` notebook opens with one page per PDF page. Write on
-  any page. Use **＋ Page** to insert a lined/grid/etc. template page wherever
-  you want.
+**Screen layout (BOOX Notes style)**
+- **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
+  Text | **Insert** · **Paper** (page template gallery) · **Pages** (overview).
+- **Top strip**: four ink colours, S/M/L size, undo / redo, Export.
+- **Bottom bar**: ‹ page › · add page (pick template) · duplicate · delete ·
+  zoom − / + / fit · ★ saved views.
+- **Insert** menu: link to a note, image / attachment, text box, Bible
+  verse, tag, property, date stamp.
 
 **Writing**
-- Toolbar: **Pen / Highlight / Erase**, four ink colours, three sizes (S/M/L),
-  undo/redo.
-- Footer: page navigation, **＋ Page** (choose a template, incl. **Custom
-  ruling…**), **⊞ Template** (open the ruling gallery to redesign the current
-  page's lines, with live preview), duplicate / move / delete page,
-  and zoom.
 - The eraser removes whole strokes it touches (fast and clean on e-ink).
+- Ink is drawn exactly the same while you write and after you lift the pen,
+  so strokes don't change shape when you finish them.
+- **Speed tip for Boox**: open *E-Ink Center* (pull-down shade → the
+  refresh/"E-Ink" tile, or long-press the Obsidian icon → *Optimize*), pick
+  **Obsidian**, and set the refresh mode to **Fast** or **Ultrafast**
+  (or "X mode" on some firmware). This is the single biggest latency win.
 
 **Navigation & views**
 - **Fingers**: one finger pans/scrolls, two fingers pinch to zoom. The pen
   still draws (set *Stylus only* off to also draw with one finger).
-- Footer **★ Views** → *Save current view…* to remember the current page +
-  zoom + position under a name; pick it later to jump straight back.
+- **★** → *Save current view…* remembers page + zoom + position by name.
 
 **Shapes & selection**
-- Toolbar **◇ Shapes** → pick line / rectangle / ellipse / arrow, then drag.
-  Endpoints snap to the template grid and lines/arrows snap to 45° (toggle in
-  settings).
-- **⬚ Select** → draw a loop around some strokes. A blue box with handles
-  appears: drag **inside** to move, drag a **corner** to resize, drag the
-  **top circle** to rotate; the **Delete / Duplicate / Done** bar is top-right.
+- **Shapes** → line / rectangle / ellipse / arrow, then drag. Endpoints snap
+  to the template grid and lines/arrows snap to 45° (toggle in settings).
+- **Select** → draw a loop around strokes. Drag inside to move, a corner to
+  resize, the top circle to rotate; Delete / Duplicate / Done is top-right.
 
-**Overview / contents**
-- Metabar **▦ Overview** opens a panel with a thumbnail of every page, an
-  editable **title** per page, **jump links**, up/down **reordering**, and your
-  tags (tap a tag to search the vault for it).
+**Pages (overview)**
+- Thumbnails of every page with editable titles, jump links, reordering,
+  **＋ Add page** (header, or the ＋ under any page to insert after it) and
+  🗑 delete (tap twice to confirm), plus your tags.
 
 **Handwritten tags & properties**
-- **✍ Tag** opens a box — write a word with your pen, tap **Recognize ✨**
+- **Insert → Tag** opens a box — write a word with your pen, tap **Recognize ✨**
   (or type), and it's added as an Obsidian tag.
-- **✍ Property** does the same for a key then a value (e.g. `subject: biology`).
+- **Insert → Property** does the same for a key then a value (e.g. `subject: biology`).
 - These are written to a companion markdown note next to the notebook
   (`<name>.md`), so Obsidian indexes them for search, graph, and Dataview. The
-  current tags/properties show in the bar under the toolbar; tap one to remove.
-- Recognition is **off by default**. Turn on *Settings → InkPages → Enable
-  online recognition* to use it — note it sends the ink you write in the box to
+  current tags/properties show in the strip under the top bar; tap one to remove.
+- Recognition is **off by default**. Flip the *Online handwriting recognition*
+  switch inside the box (or in settings) to use it. Note that it sends the ink you write in the box to
   Google Input Tools. You can always just type instead.
 
 **Text boxes**
-- Toolbar **T Text** → tap an empty spot to create a box and type. While the
+- **Text** (left rail) → tap an empty spot to create a box and type. While the
   Text tool is active, select a box to get its toolbar: **✥** drag to move,
   **A− / A+** font size, **✕** delete, and the corner dot resizes width.
 - Boxes use the current colour; S/M/L set the text size when the Text tool is
@@ -134,7 +141,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   book name it autocompletes; once you add `chapter:verse` a suggestion appears
   to **insert the passage** in your chosen translation.
 - Command **"InkPages: Insert Bible passage…"** inserts into the focused note.
-  The notebook toolbar's **📖 Verse** button drops the passage into a **text
+  **Insert → Bible verse…** drops the passage into a **text
   box on the current page** (position it with the Text tool).
 - Supports ranges (`Rom 8:28-30`), compact forms (`1cor13:4`), roman numerals
   (`ii tim 2:15`), and all 66 books with abbreviations.
@@ -156,7 +163,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   settings if you must).
 
 **Export**
-- **⤓ Export PDF** writes `<name> (export).pdf` next to the notebook, merging
+- **Export** (top strip) writes `<name> (export).pdf` next to the notebook, merging
   the source PDF pages + template pages + all your handwriting into one flat
   PDF.
 

@@ -42,6 +42,9 @@ export async function loadPdf(bytes: ArrayBuffer): Promise<LoadedPdf> {
     data,
     isEvalSupported: false,
     useSystemFonts: true,
+    // Older Android WebViews (common on Boox) can produce blank pages when
+    // pdf.js decodes images via OffscreenCanvas; decode on the main path.
+    isOffscreenCanvasSupported: false,
   });
   const doc = await task.promise;
   return { doc, numPages: doc.numPages };

@@ -7,7 +7,7 @@
 import { PDFDocument, rgb, LineCapStyle, StandardFonts } from "pdf-lib";
 import { Notebook, Page, PAGE_PT } from "./model";
 import { geometryForPage } from "./templates";
-import { penOutline, outlineToPath, polylinePath } from "./ink";
+import { penPathRuns, polylinePath } from "./ink";
 
 function hexToRgb(hex: string) {
   let h = hex.replace("#", "").trim();
@@ -52,13 +52,17 @@ function drawPageStrokes(page: any, p: Page, scale: number) {
         borderLineCap: LineCapStyle.Round,
       });
     } else {
-      const outline = penOutline(s.points, s.size);
-      const d = scalePath(outlineToPath(outline), scale);
-      page.drawSvgPath(d, {
-        x: 0,
-        y: Hpt,
-        color: hexToRgb(s.color),
-      });
+      // same pieces/widths as the on-screen renderer (ink.ts)
+      const col = hexToRgb(s.color);
+      for (const run of penPathRuns(s.points, s.size)) {
+        page.drawSvgPath(scalePath(run.d, scale), {
+          x: 0,
+          y: Hpt,
+          borderColor: col,
+          borderWidth: Math.max(0.3, run.w * scale),
+          borderLineCap: LineCapStyle.Round,
+        });
+      }
     }
   }
 }

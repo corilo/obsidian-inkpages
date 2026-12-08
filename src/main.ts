@@ -24,6 +24,7 @@ import { TEMPLATE_LABELS, TEMPLATE_ORDER } from "./templates";
 import { BibleSuggest } from "./bible/suggest";
 import { openBibleInsert } from "./bible/modal";
 import { Provider, PROVIDER_LABELS } from "./bible/providers";
+import { withTimeout, errText } from "./util";
 
 interface InkPagesSettings {
   penColor: string;
@@ -232,18 +233,23 @@ export default class InkPagesPlugin extends Plugin {
         const rawName =
           chosen.name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_") ||
           "Imported PDF";
+        if (!buf || buf.byteLength === 0) {
+          new Notice(
+            "InkPages: the picked file came through empty (0 bytes). Try copying the PDF to the device's storage first, then import it again.",
+            12000
+          );
+          return;
+        }
         const base = (folder ? folder + "/" : "") + rawName;
         const destPath = await this.uniquePath(base, "pdf");
-        await this.app.vault.createBinary(destPath, buf);
-        const tf = this.app.vault.getAbstractFileByPath(destPath);
-        if (tf instanceof TFile) {
-          await this.importPdf(tf);
-        } else {
-          new Notice("Saved the PDF but could not reopen it to annotate.");
-        }
+        // createBinary returns the new file directly — don't look it up by path
+        // (on mobile the vault index can lag behind the write).
+        const tf = await this.app.vault.createBinary(destPath, buf);
+        // reuse the bytes we already hold instead of re-reading the file
+        await this.importPdf(tf, buf);
       } catch (e) {
         console.error("InkPages: device PDF import failed", e);
-        new Notice("Could not import that PDF — see console for details.");
+        new Notice(`InkPages could not import that PDF: ${errText(e)}`, 12000);
       }
     });
     // Safari/WebView needs the element in the DOM before click().
@@ -262,19 +268,29 @@ export default class InkPagesPlugin extends Plugin {
     new PdfPickerModal(this.app, pdfs, (f) => this.importPdf(f)).open();
   }
 
-  async importPdf(pdf: TFile) {
+  async importPdf(pdf: TFile, bytesIn?: ArrayBuffer) {
+    const progress = new Notice("Importing PDF…", 0);
     try {
-      new Notice("Importing PDF…");
       await this.ensurePdfReady();
-      const bytes = await this.app.vault.adapter.readBinary(pdf.path);
+      const bytes = bytesIn ?? (await this.app.vault.adapter.readBinary(pdf.path));
+      if (!bytes || bytes.byteLength === 0)
+        throw new Error(`"${pdf.name}" is empty (0 bytes)`);
+      const mb = (bytes.byteLength / 1048576).toFixed(1);
+      progress.setMessage(`Opening ${pdf.name} (${mb} MB)…`);
       const { loadPdf, getPageSize } = await import("./pdfjs");
-      const loaded = await loadPdf(bytes);
+      const loaded = await withTimeout(loadPdf(bytes), 60000, "opening the PDF timed out");
       const pages: Page[] = [];
       const targetW = PAGE_PX.a4.w;
       for (let i = 1; i <= loaded.numPages; i++) {
+        if (i % 20 === 0)
+          progress.setMessage(`Reading pages… ${i} / ${loaded.numPages}`);
         let h = PAGE_PX.a4.h;
         try {
-          const { pdfWidth, pdfHeight } = await getPageSize(loaded.doc, i);
+          const { pdfWidth, pdfHeight } = await withTimeout(
+            getPageSize(loaded.doc, i),
+            15000,
+            `page ${i} timed out`
+          );
           h = Math.round(targetW * (pdfHeight / pdfWidth));
         } catch (_) {}
         pages.push({
@@ -297,11 +313,13 @@ export default class InkPagesPlugin extends Plugin {
         (pdf.parent?.path ? pdf.parent.path + "/" : "") + pdf.basename;
       const path = await this.uniquePath(base + " (notes)", "ink");
       const file = await this.app.vault.create(path, serializeNotebook(nb));
+      progress.hide();
       await this.openInk(file);
-      new Notice(`Imported ${loaded.numPages} page(s).`);
+      new Notice(`Imported ${loaded.numPages} page(s) from ${pdf.name} (${mb} MB).`);
     } catch (e) {
+      progress.hide();
       console.error("InkPages import failed", e);
-      new Notice("Import failed — see console for details.");
+      new Notice(`InkPages import failed: ${errText(e)}`, 12000);
     }
   }
 

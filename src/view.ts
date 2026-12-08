@@ -7,6 +7,7 @@ import {
   Platform,
   TFile,
   FuzzySuggestModal,
+  setIcon,
   normalizePath,
 } from "obsidian";
 import {
@@ -31,7 +32,8 @@ import {
   TEMPLATE_ORDER,
 } from "./templates";
 import { TemplateGalleryModal, ApplyScope } from "./templates-modal";
-import { drawStroke, strokeHit } from "./ink";
+import { drawStroke, strokeHit, drawPenPieces, completePieces } from "./ink";
+import { withTimeout, errText } from "./util";
 import { exportNotebookToPdf } from "./export";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { snapToTemplate, snapAngle } from "./snap";
@@ -100,6 +102,11 @@ export class InkPagesView extends TextFileView {
   private liveIdx = 0; // how many points of `cur` are already painted on the live layer
   private shapeStart: [number, number] | null = null;
   private vvHandler?: () => void;
+  private renderGen = 0;
+  private lastPdfError: string | null = null;
+  // live-canvas rect cached for the duration of one stroke (avoids a layout
+  // query on every pen sample)
+  private strokeRect: DOMRect | null = null;
 
   // selection
   private selection: Stroke[] = [];
@@ -176,9 +183,11 @@ export class InkPagesView extends TextFileView {
     const root = this.contentEl;
     root.empty();
     root.addClass("inkpages-root");
-    this.buildToolbar(root);
-    this.buildMetabar(root);
-    this.stageEl = root.createDiv({ cls: "ip-stage" });
+    this.buildTopbar(root);
+    this.buildTagStrip(root);
+    const body = root.createDiv({ cls: "ip-body" });
+    this.buildSidebar(body);
+    this.stageEl = body.createDiv({ cls: "ip-stage" });
     this.buildFooter(root);
     this.updateToolButtons();
     await this.loadCompanionMeta();
@@ -219,28 +228,46 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- toolbar --------------------------------------------------------------
-  private buildToolbar(root: HTMLElement) {
-    const bar = root.createDiv({ cls: "ip-toolbar" });
+  // A compact icon button (used in the top strip and footer).
+  private iconBtn(
+    parent: HTMLElement,
+    icon: string,
+    title: string,
+    onClick: (e: MouseEvent) => void,
+    label?: string
+  ): HTMLButtonElement {
+    const b = parent.createEl("button", { cls: "ip-iconbtn" });
+    b.setAttribute("aria-label", title);
+    b.setAttribute("title", title);
+    const ic = b.createSpan({ cls: "ip-ic" });
+    setIcon(ic, icon);
+    if (label) b.createSpan({ cls: "ip-iconbtn-lbl", text: label });
+    b.onclick = (e) => onClick(e as MouseEvent);
+    return b;
+  }
+
+  // A vertical tool-rail button: icon over a tiny caption (BOOX style).
+  private sideBtn(
+    parent: HTMLElement,
+    icon: string,
+    label: string,
+    onClick: (e: MouseEvent) => void,
+    key?: string
+  ): HTMLButtonElement {
+    const b = parent.createEl("button", { cls: "ip-sidebtn" });
+    b.setAttribute("aria-label", label);
+    const ic = b.createDiv({ cls: "ip-sidebtn-ic" });
+    setIcon(ic, icon);
+    b.createDiv({ cls: "ip-sidebtn-lbl", text: label });
+    b.onclick = (e) => onClick(e as MouseEvent);
+    if (key) this.toolButtons[key] = b;
+    return b;
+  }
+
+  // Slim top strip: pen colors + sizes on the left, undo/redo + export right.
+  private buildTopbar(root: HTMLElement) {
+    const bar = root.createDiv({ cls: "ip-topbar" });
     this.toolbarEl = bar;
-
-    const mkTool = (id: EditorTool, label: string) => {
-      const b = bar.createEl("button", { cls: "ip-tool", text: label });
-      b.onclick = () => this.setTool(id);
-      this.toolButtons[id] = b;
-      return b;
-    };
-    mkTool("pen", "✎ Pen");
-    mkTool("highlighter", "▭ Highlight");
-    this.toolButtons["shape"] = bar.createEl("button", {
-      cls: "ip-tool",
-      text: "◇ Shapes",
-    });
-    this.toolButtons["shape"].onclick = (e) => this.shapeMenu(e as MouseEvent);
-    mkTool("eraser", "⌫ Erase");
-    mkTool("select", "⬚ Select");
-    mkTool("text", "T Text");
-
-    bar.createDiv({ cls: "ip-sep" });
 
     for (const c of ["#111111", "#1f61c4", "#c62828", "#2e7d32"]) {
       const sw = bar.createDiv({ cls: "ip-swatch" });
@@ -256,27 +283,43 @@ export class InkPagesView extends TextFileView {
       ["L", 7],
     ];
     for (const [lbl, val] of sizes) {
-      const b = bar.createEl("button", { cls: "ip-tool ip-size", text: lbl });
+      const b = bar.createEl("button", { cls: "ip-sizebtn", text: lbl });
       b.onclick = () => this.setSize(val);
       this.toolButtons["s:" + lbl] = b;
     }
 
-    bar.createDiv({ cls: "ip-sep" });
-    bar.createEl("button", { cls: "ip-tool", text: "↶" }).onclick = () =>
-      this.undo();
-    bar.createEl("button", { cls: "ip-tool", text: "↷" }).onclick = () =>
-      this.redo();
-
     bar.createDiv({ cls: "ip-spacer" });
-    bar.createEl("button", { cls: "ip-tool ip-primary", text: "⤓ Export" }).onclick =
-      () => this.exportPdf();
+    this.iconBtn(bar, "undo-2", "Undo", () => this.undo());
+    this.iconBtn(bar, "redo-2", "Redo", () => this.redo());
+    bar.createDiv({ cls: "ip-sep" });
+    this.iconBtn(bar, "download", "Export PDF", () => this.exportPdf(), "Export");
   }
 
-  private buildMetabar(root: HTMLElement) {
-    const bar = root.createDiv({ cls: "ip-metabar" });
-    bar.createEl("button", { cls: "ip-tool", text: "▦ Overview" }).onclick =
-      () => this.openOverview();
-    bar.createDiv({ cls: "ip-sep" });
+  // Left vertical tool rail (the primary tools), BOOX-style.
+  private buildSidebar(body: HTMLElement) {
+    const side = body.createDiv({ cls: "ip-side" });
+    this.sideBtn(side, "pencil", "Pen", () => this.setTool("pen"), "pen");
+    this.sideBtn(
+      side,
+      "highlighter",
+      "Mark",
+      () => this.setTool("highlighter"),
+      "highlighter"
+    );
+    this.sideBtn(side, "shapes", "Shapes", (e) => this.shapeMenu(e), "shape");
+    this.sideBtn(side, "eraser", "Erase", () => this.setTool("eraser"), "eraser");
+    this.sideBtn(side, "lasso", "Select", () => this.setTool("select"), "select");
+    this.sideBtn(side, "type", "Text", () => this.setTool("text"), "text");
+    side.createDiv({ cls: "ip-side-sep" });
+    this.sideBtn(side, "plus-circle", "Insert", (e) => this.insertMenu(e));
+    this.sideBtn(side, "layout-grid", "Paper", () => this.openTemplateGallery());
+    this.sideBtn(side, "layout-dashboard", "Pages", () => this.openOverview());
+  }
+
+  // Slim strip under the top bar that shows the notebook's tags/properties,
+  // hidden entirely when there are none (keeps the chrome clean).
+  private buildTagStrip(root: HTMLElement) {
+    const bar = root.createDiv({ cls: "ip-tagstrip" });
     this.tagbarEl = bar.createDiv({ cls: "ip-tagbar" });
   }
 
@@ -370,34 +413,22 @@ export class InkPagesView extends TextFileView {
   // ---- footer ---------------------------------------------------------------
   private buildFooter(root: HTMLElement) {
     const f = root.createDiv({ cls: "ip-footer" });
-    f.createEl("button", { cls: "ip-nav", text: "◀" }).onclick = () =>
-      this.go(this.current - 1);
+    this.iconBtn(f, "chevron-left", "Previous page", () => this.go(this.current - 1));
     this.pageLabelEl = f.createDiv({ cls: "ip-pagelabel", text: "1 / 1" });
-    f.createEl("button", { cls: "ip-nav", text: "▶" }).onclick = () =>
-      this.go(this.current + 1);
+    this.iconBtn(f, "chevron-right", "Next page", () => this.go(this.current + 1));
 
     f.createDiv({ cls: "ip-sep" });
-    f.createEl("button", { cls: "ip-nav ip-primary", text: "＋ Insert" }).onclick =
-      (e) => this.insertMenu(e as MouseEvent);
-    f.createDiv({ cls: "ip-sep" });
-    f.createEl("button", { cls: "ip-nav", text: "＋ Page" }).onclick = (e) =>
-      this.addPageMenu(e);
-    f.createEl("button", { cls: "ip-nav", text: "⊞ Template" }).onclick = () =>
-      this.openTemplateGallery();
-    f.createEl("button", { cls: "ip-nav", text: "⧉" }).onclick = () =>
-      this.duplicatePage();
-    f.createEl("button", { cls: "ip-nav ip-danger", text: "🗑" }).onclick = () =>
-      this.deletePage();
+    this.iconBtn(f, "file-plus", "Add page", (e) => this.addPageMenu(e));
+    this.iconBtn(f, "copy", "Duplicate page", () => this.duplicatePage());
+    this.iconBtn(f, "trash-2", "Delete page", () => this.deletePage()).addClass(
+      "ip-danger"
+    );
 
-    f.createDiv({ cls: "ip-sep" });
-    f.createEl("button", { cls: "ip-nav", text: "＋⊕" }).onclick = () =>
-      this.zoomBtn(1.25);
-    f.createEl("button", { cls: "ip-nav", text: "－⊖" }).onclick = () =>
-      this.zoomBtn(0.8);
-    f.createEl("button", { cls: "ip-nav", text: "Fit" }).onclick = () =>
-      this.initTransform(true);
-    f.createEl("button", { cls: "ip-nav", text: "★ Views" }).onclick = (e) =>
-      this.viewsMenu(e as MouseEvent);
+    f.createDiv({ cls: "ip-spacer" });
+    this.iconBtn(f, "zoom-out", "Zoom out", () => this.zoomBtn(0.8));
+    this.iconBtn(f, "zoom-in", "Zoom in", () => this.zoomBtn(1.25));
+    this.iconBtn(f, "scan", "Fit width", () => this.initTransform(true));
+    this.iconBtn(f, "star", "Saved views", (e) => this.viewsMenu(e));
   }
 
   private updatePageLabel() {
@@ -425,6 +456,9 @@ export class InkPagesView extends TextFileView {
   private applyTransform() {
     if (!this.wrapper) return;
     this.wrapper.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.scale})`;
+    // a finger pan/zoom while the pen is down moves the page: re-measure
+    if (this.strokeRect && this.liveCanvas)
+      this.strokeRect = this.liveCanvas.getBoundingClientRect();
   }
   private initTransform(refresh = false) {
     if (!this.bg) return;
@@ -607,22 +641,30 @@ export class InkPagesView extends TextFileView {
     if (!this.nb.source) return null;
     if (this.sourceDoc && this.sourceDocPath === this.nb.source.path)
       return this.sourceDoc;
+    this.lastPdfError = null;
     try {
       await this.plugin.ensurePdfReady();
       const path = normalizePath(this.nb.source.path);
       if (!(await this.app.vault.adapter.exists(path))) {
-        new Notice(`Source PDF not found: ${path}`);
+        this.lastPdfError = `source PDF not found at "${path}" (moved or renamed?)`;
+        new Notice(`InkPages: ${this.lastPdfError}`);
         return null;
       }
       const bytes = await this.app.vault.adapter.readBinary(path);
+      if (!bytes || bytes.byteLength === 0) {
+        this.lastPdfError = `the PDF file "${path}" is empty (0 bytes)`;
+        new Notice(`InkPages: ${this.lastPdfError}`);
+        return null;
+      }
       const { loadPdf } = await import("./pdfjs");
-      const loaded = await loadPdf(bytes);
+      const loaded = await withTimeout(loadPdf(bytes), 30000, "opening the PDF timed out");
       this.sourceDoc = loaded.doc;
       this.sourceDocPath = this.nb.source.path;
       return this.sourceDoc;
     } catch (e) {
       console.error("InkPages: failed to open source PDF", e);
-      new Notice("Could not render the PDF (see console). Ink still works.");
+      this.lastPdfError = errText(e);
+      new Notice(`InkPages could not open the PDF: ${this.lastPdfError}`, 10000);
       return null;
     }
   }
@@ -630,6 +672,10 @@ export class InkPagesView extends TextFileView {
   // ---- rendering ------------------------------------------------------------
   private async renderPage() {
     if (!this.stageEl) return;
+    // Each render gets a generation number; if another render starts while we
+    // await the PDF, this one quietly stops (prevents half-built pages when the
+    // file load and the view open race each other).
+    const gen = ++this.renderGen;
     this.stageEl.empty();
     this.resetDrawState();
     const p = this.nb.pages[this.current];
@@ -644,20 +690,65 @@ export class InkPagesView extends TextFileView {
     this.bg = bg;
     this.ink = ink;
     this.liveCanvas = live;
+    // Low-latency canvas: lets Chromium/Android WebView show pen ink without
+    // waiting for the normal compositor frame. Must be requested on the first
+    // getContext() call for this canvas.
+    try {
+      live.getContext("2d", { desynchronized: true } as any);
+    } catch (_) {}
 
     if (p.kind === "pdf") {
       const doc = await this.ensureSourceDoc();
+      if (gen !== this.renderGen) return;
       if (doc && p.pdfPage) {
         try {
           const { renderPdfPage } = await import("./pdfjs");
-          const info = await renderPdfPage(doc, p.pdfPage, bg, PAGE_PX.a4.w);
+          const info = await withTimeout(
+            renderPdfPage(doc, p.pdfPage, bg, PAGE_PX.a4.w),
+            25000,
+            "the PDF page took too long to render"
+          );
+          if (gen !== this.renderGen) return;
           p.w = info.width;
           p.h = info.height;
+          // Some e-ink WebViews finish the render but leave the canvas white
+          // (memory pressure). Retry once at half resolution, scaled up.
+          if (isCanvasBlank(bg)) {
+            const small = document.createElement("canvas");
+            await withTimeout(
+              renderPdfPage(doc, p.pdfPage, small, Math.round(PAGE_PX.a4.w / 2)),
+              25000,
+              "the PDF page took too long to render"
+            );
+            if (gen !== this.renderGen) return;
+            const bctx = bg.getContext("2d")!;
+            bctx.fillStyle = "#ffffff";
+            bctx.fillRect(0, 0, bg.width, bg.height);
+            bctx.drawImage(small, 0, 0, bg.width, bg.height);
+            if (isCanvasBlank(bg)) {
+              bctx.fillStyle = "#666";
+              bctx.font = "22px sans-serif";
+              bctx.textAlign = "center";
+              bctx.fillText(
+                `PDF page ${p.pdfPage} rendered blank on this device (it may really be empty).`,
+                bg.width / 2,
+                40
+              );
+            }
+          }
         } catch (e) {
+          if (gen !== this.renderGen) return;
           console.error("InkPages: render page failed", e);
-          this.fallbackBlank(bg, p);
+          this.fallbackBlank(bg, p, errText(e));
         }
-      } else this.fallbackBlank(bg, p);
+      } else
+        this.fallbackBlank(
+          bg,
+          p,
+          !p.pdfPage
+            ? "this page has no PDF page number"
+            : this.lastPdfError || "the source PDF could not be opened"
+        );
     } else {
       bg.width = p.w;
       bg.height = p.h;
@@ -699,6 +790,13 @@ export class InkPagesView extends TextFileView {
     this.redrawInk(p);
     live.onpointerdown = (e) => this.onPointerDown(e);
     live.onpointermove = (e) => this.onPointerMove(e);
+    // pointerrawupdate fires as soon as input arrives (pointermove is batched
+    // to display frames). Samples are de-duplicated by timestamp, so it's safe
+    // whether or not the WebView delivers these.
+    if ("onpointerrawupdate" in window)
+      live.addEventListener("pointerrawupdate", (e) =>
+        this.onRawUpdate(e as PointerEvent)
+      );
     live.onpointerup = (e) => this.onPointerUp(e);
     live.onpointercancel = (e) => this.onPointerUp(e);
 
@@ -706,15 +804,41 @@ export class InkPagesView extends TextFileView {
     this.updatePageLabel();
   }
 
-  private fallbackBlank(bg: HTMLCanvasElement, p: Page) {
+  // Shown when a PDF page can't be drawn. Big and centred (small grey corner
+  // text reads as "blank" on e-ink), and it says *why*, so it can be fixed.
+  private fallbackBlank(bg: HTMLCanvasElement, p: Page, reason?: string) {
     bg.width = p.w || PAGE_PX.a4.w;
     bg.height = p.h || PAGE_PX.a4.h;
     const ctx = bg.getContext("2d")!;
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, bg.width, bg.height);
-    ctx.fillStyle = "#999";
-    ctx.font = "28px sans-serif";
-    ctx.fillText("PDF preview unavailable — ink still exports.", 40, 60);
+    ctx.fillStyle = "#222";
+    ctx.textAlign = "center";
+    const cx = bg.width / 2;
+    let y = bg.height * 0.38;
+    ctx.font = "bold 46px sans-serif";
+    ctx.fillText(`PDF page ${p.pdfPage ?? "?"} could not be displayed`, cx, y);
+    ctx.font = "32px sans-serif";
+    y += 70;
+    ctx.fillText("Your handwriting on this page is safe and still exports.", cx, y);
+    if (reason) {
+      ctx.fillStyle = "#555";
+      ctx.font = "28px monospace";
+      y += 80;
+      // wrap the reason
+      const words = ("Reason: " + reason).split(/\s+/);
+      let line = "";
+      for (const w of words) {
+        const t = line ? line + " " + w : w;
+        if (ctx.measureText(t).width > bg.width * 0.82 && line) {
+          ctx.fillText(line, cx, y);
+          y += 40;
+          line = w;
+        } else line = t;
+      }
+      if (line) ctx.fillText(line, cx, y);
+    }
+    ctx.textAlign = "start";
   }
   private redrawInk(p: Page) {
     if (!this.ink) return;
@@ -734,7 +858,7 @@ export class InkPagesView extends TextFileView {
   // ---- pointer dispatch -----------------------------------------------------
   private toPage(e: PointerEvent): [number, number] {
     const c = this.liveCanvas!;
-    const r = c.getBoundingClientRect();
+    const r = this.strokeRect ?? c.getBoundingClientRect();
     return [
       (e.clientX - r.left) * (c.width / r.width),
       (e.clientY - r.top) * (c.height / r.height),
@@ -756,6 +880,28 @@ export class InkPagesView extends TextFileView {
   private onPointerUp(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchUp(e);
     this.penUp(e);
+  }
+  private onRawUpdate(e: PointerEvent) {
+    if (e.pointerId !== this.activePointerId || !this.drawing) return;
+    if (this.tool !== "pen" && this.tool !== "highlighter") return;
+    this.ingestSamples(e);
+  }
+  // Add the (coalesced) samples of an event that we haven't seen yet, then
+  // paint just the new part of the stroke.
+  private lastSampleTs = -1;
+  private ingestSamples(e: PointerEvent) {
+    const list: PointerEvent[] =
+      (e as any).getCoalescedEvents && (e as any).getCoalescedEvents().length
+        ? ((e as any).getCoalescedEvents() as PointerEvent[])
+        : [e];
+    let added = false;
+    for (const ev of list) {
+      if (ev.timeStamp <= this.lastSampleTs) continue;
+      this.lastSampleTs = ev.timeStamp;
+      this.pushPoint(ev);
+      added = true;
+    }
+    if (added) this.drawFreeLive();
   }
 
   // ---- touch gestures -------------------------------------------------------
@@ -849,10 +995,7 @@ export class InkPagesView extends TextFileView {
     this.liveIdx = 0;
     this.drawFreeLive();
   }
-  // Paint only what's new since the last call. For the pen this is O(new points)
-  // instead of re-running perfect-freehand over the whole stroke every move,
-  // which is the main cause of writing lag on e-ink. The committed stroke
-  // (drawn on pointer-up) still uses the pressure-tapered freehand outline.
+  // Paint only what's new since the last call: O(new points) per event.
   private drawFreeLive() {
     const pts = this.cur;
     if (!this.liveCanvas || !pts.length) return;
@@ -877,20 +1020,14 @@ export class InkPagesView extends TextFileView {
       return;
     }
 
-    // pen: stroke just the new segment(s), no clear, no freehand recompute
-    ctx.save();
-    ctx.strokeStyle = this.color;
-    ctx.lineWidth = this.size;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    const start = Math.max(0, this.liveIdx - 1);
-    ctx.moveTo(pts[start][0], pts[start][1]);
-    for (let i = start + 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-    if (pts.length === 1) ctx.lineTo(pts[0][0] + 0.1, pts[0][1] + 0.1);
-    ctx.stroke();
-    ctx.restore();
-    this.liveIdx = pts.length;
+    // pen: paint only the pieces that became final since last time, using the
+    // exact same renderer as the committed ink, so nothing changes on pen-up.
+    // (liveIdx counts pieces here, not points.)
+    const done = completePieces(pts.length);
+    if (done > this.liveIdx) {
+      drawPenPieces(ctx, pts, this.size, this.color, this.liveIdx, done);
+      this.liveIdx = done;
+    }
   }
   private snapPt(x: number, y: number): [number, number] {
     if (!this.plugin.settings.snapToGrid || !this.pageRef) return [x, y];
@@ -947,6 +1084,9 @@ export class InkPagesView extends TextFileView {
     try {
       live.setPointerCapture(e.pointerId);
     } catch (_) {}
+    // The page can't move while the pen is down, so measure once per stroke.
+    this.strokeRect = live.getBoundingClientRect();
+    this.lastSampleTs = e.timeStamp;
     let [x, y] = this.toPage(e);
 
     if (this.tool === "eraser") {
@@ -987,12 +1127,7 @@ export class InkPagesView extends TextFileView {
       this.handleSelectMove(x, y);
     } else {
       if (!this.drawing) return;
-      const coalesced =
-        (e as any).getCoalescedEvents && (e as any).getCoalescedEvents().length
-          ? ((e as any).getCoalescedEvents() as PointerEvent[])
-          : [e];
-      for (const ev of coalesced) this.pushPoint(ev);
-      this.drawFreeLive();
+      this.ingestSamples(e);
     }
   }
 
@@ -1029,11 +1164,13 @@ export class InkPagesView extends TextFileView {
       this.finishFreeStroke(p);
     }
     this.activePointerId = null;
+    this.strokeRect = null;
   }
 
   private resetDrawState() {
     this.drawing = false;
     this.activePointerId = null;
+    this.strokeRect = null;
     this.cur = [];
     this.liveIdx = 0;
     this.shapeStart = null;
@@ -1466,8 +1603,10 @@ export class InkPagesView extends TextFileView {
     this.tagbarEl.empty();
     const tags = this.nb.tags ?? [];
     const props = this.nb.props ?? {};
-    if (!tags.length && !Object.keys(props).length)
-      this.tagbarEl.createSpan({ cls: "ip-meta-empty", text: "no tags yet" });
+    const strip = this.tagbarEl.parentElement;
+    const has = tags.length > 0 || Object.keys(props).length > 0;
+    if (strip) strip.style.display = has ? "flex" : "none";
+    if (!has) return;
     for (const t of tags) {
       const chip = this.tagbarEl.createEl("button", {
         cls: "ip-chip ip-tagchip",
@@ -2269,5 +2408,26 @@ class NoteLinkModal extends FuzzySuggestModal<TFile> {
   }
   onChooseItem(f: TFile): void {
     this.onPick(f);
+  }
+}
+
+// True if a canvas is (almost) entirely white/transparent. Samples a tiny
+// downscaled copy so it's cheap even for a full page.
+function isCanvasBlank(c: HTMLCanvasElement): boolean {
+  try {
+    const s = document.createElement("canvas");
+    s.width = 64;
+    s.height = 90;
+    const x = s.getContext("2d")!;
+    x.fillStyle = "#ffffff";
+    x.fillRect(0, 0, 64, 90);
+    x.drawImage(c, 0, 0, 64, 90);
+    const d = x.getImageData(0, 0, 64, 90).data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) return false;
+    }
+    return true;
+  } catch (_) {
+    return false;
   }
 }

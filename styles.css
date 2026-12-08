@@ -8,65 +8,81 @@
   color: #000;
 }
 
-.ip-toolbar,
+/* ---- top strip + footer (slim, monochrome) ---- */
+.ip-topbar,
 .ip-footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 5px;
-  padding: 7px 10px;
+  gap: 6px;
+  padding: 6px 10px;
   background: #ffffff;
-  border-bottom: 1px solid #dcdcdc;
+  border-bottom: 1px solid #e2e2e2;
 }
 .ip-footer {
   border-bottom: none;
-  border-top: 1px solid #dcdcdc;
+  border-top: 1px solid #e2e2e2;
 }
 
-.ip-tool,
-.ip-nav {
-  font-size: 14px;
-  line-height: 1;
-  padding: 9px 13px;
-  min-height: 40px;
+/* icon button for top strip + footer */
+.ip-iconbtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
   min-width: 40px;
-  background: #fff;
-  color: #1a1a1a;
-  border: 1px solid #cfcfcf;
-  border-radius: 9px;
+  padding: 6px 10px;
+  background: transparent;
+  color: #2a2a2a;
+  border: none;
+  border-radius: 8px;
   cursor: pointer;
   box-shadow: none !important;
   transition: none !important;
 }
-.ip-tool:hover,
-.ip-nav:hover {
-  background: #f1f1f1;
+.ip-iconbtn:hover {
+  background: #f0f0f0;
 }
-.ip-tool.ip-active,
-.ip-nav.ip-active {
+.ip-iconbtn .ip-ic {
+  display: inline-flex;
+}
+.ip-iconbtn .svg-icon,
+.ip-sidebtn-ic .svg-icon {
+  width: 21px;
+  height: 21px;
+}
+.ip-iconbtn-lbl {
+  font-size: 13px;
+}
+.ip-iconbtn.ip-danger {
+  color: #b23030;
+}
+.ip-iconbtn.ip-danger:hover {
+  background: #fbeaea;
+}
+
+/* pen size buttons */
+.ip-sizebtn {
+  font-weight: 600;
+  font-size: 14px;
+  min-width: 38px;
+  min-height: 38px;
+  background: transparent;
+  color: #2a2a2a;
+  border: 1px solid #d3d3d3;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.ip-sizebtn.ip-active {
   background: #1c1c1c;
   color: #fff;
   border-color: #1c1c1c;
 }
-.ip-primary {
-  font-weight: 600;
-}
-.ip-danger {
-  color: #a11;
-  border-color: #d9b3b3;
-}
-.ip-danger:hover {
-  background: #fbeaea;
-}
-
-.ip-size {
-  font-weight: 600;
-  min-width: 40px;
-}
 
 .ip-swatch {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   border: 1px solid #999;
   cursor: pointer;
@@ -87,10 +103,76 @@
 }
 
 .ip-pagelabel {
-  min-width: 70px;
+  min-width: 56px;
   text-align: center;
-  font-weight: 700;
-  font-size: 15px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* ---- body: left tool rail + stage ---- */
+.ip-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.ip-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 5px;
+  width: 70px;
+  flex: 0 0 70px;
+  background: #ffffff;
+  border-right: 1px solid #e2e2e2;
+  overflow-y: auto;
+}
+.ip-sidebtn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 2px;
+  min-height: 54px;
+  background: transparent;
+  color: #3a3a3a;
+  border: none;
+  border-radius: 10px;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: none !important;
+}
+.ip-sidebtn:hover {
+  background: #f0f0f0;
+}
+.ip-sidebtn.ip-active {
+  background: #1c1c1c;
+  color: #fff;
+}
+.ip-sidebtn-ic {
+  display: inline-flex;
+}
+.ip-sidebtn-ic .svg-icon {
+  width: 24px;
+  height: 24px;
+}
+.ip-sidebtn-lbl {
+  font-size: 11px;
+  line-height: 1;
+}
+.ip-side-sep {
+  height: 1px;
+  background: #e3e3e3;
+  margin: 6px 10px;
+}
+
+/* ---- tag strip (hidden when empty) ---- */
+.ip-tagstrip {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: #ffffff;
+  border-bottom: 1px solid #eee;
 }
 
 .ip-stage {
