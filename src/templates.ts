@@ -447,19 +447,51 @@ export function dashFor(style: RuleStyle): number[] | undefined {
   return undefined;
 }
 
+// Spacing (page px) and number of horizontal / vertical lines of a ruling on
+// a w × h page. With a line count, the lines are spread evenly so the last
+// one sits on the bottom (or right) margin.
+export function ruleSpacing(rule: RuleSpec, w: number, h: number) {
+  const m = Math.max(0, Math.round(rule.margin || 0));
+  const H = Math.max(0, h - 2 * m),
+    W = Math.max(0, w - 2 * m);
+  let hs = 0,
+    nh = 0;
+  if (rule.lines != null) {
+    nh = Math.max(0, Math.round(rule.lines));
+    hs = nh ? H / nh : 0;
+  } else if (rule.hSpacing > 0) {
+    hs = rule.hSpacing;
+    nh = Math.floor(H / hs + 1e-6);
+  }
+  let vs = 0,
+    nv = 0;
+  if (rule.square && hs > 0) {
+    vs = hs;
+    nv = Math.floor(W / vs + 1e-6);
+  } else if (rule.cols != null) {
+    nv = Math.max(0, Math.round(rule.cols));
+    vs = nv ? W / nv : 0;
+  } else if (rule.vSpacing > 0) {
+    vs = rule.vSpacing;
+    nv = Math.floor(W / vs + 1e-6);
+  }
+  return { hs, vs, nh, nv };
+}
+
 // Build geometry for a user-defined ruling.
 export function customGeometry(rule: RuleSpec, w: number, h: number): Geometry {
   const g: Geometry = { bg: "#ffffff", lines: [], dots: [], texts: [] };
   const m = Math.max(0, Math.round(rule.margin || 0));
   const dash = dashFor(rule.style);
   const col = rule.color || "#b9cbe0";
-  if (rule.hSpacing > 0) {
-    for (let y = m + rule.hSpacing; y <= h - m; y += rule.hSpacing)
-      g.lines.push({ x1: m, y1: y, x2: w - m, y2: y, color: col, width: 1.5, dash });
+  const { hs, vs, nh, nv } = ruleSpacing(rule, w, h);
+  for (let i = 1; i <= nh; i++) {
+    const y = Math.round(m + i * hs);
+    g.lines.push({ x1: m, y1: y, x2: w - m, y2: y, color: col, width: 1.5, dash });
   }
-  if (rule.vSpacing > 0) {
-    for (let x = m + rule.vSpacing; x <= w - m; x += rule.vSpacing)
-      g.lines.push({ x1: x, y1: m, x2: x, y2: h - m, color: col, width: 1.2, dash });
+  for (let i = 1; i <= nv; i++) {
+    const x = Math.round(m + i * vs);
+    g.lines.push({ x1: x, y1: m, x2: x, y2: h - m, color: col, width: 1.2, dash });
   }
   if (rule.marginLine) {
     const mx = Math.round(w * 0.11);

@@ -38,11 +38,15 @@ export type PageKind = "template" | "pdf";
 
 export type RuleStyle = "solid" | "dashed" | "dotted";
 
-// A user-defined ruling. Horizontal and vertical spacings are independent;
-// either can be 0 to turn that direction off. Coordinates are in page pixels.
+// A user-defined ruling, chosen by how many lines the page has: the spacing
+// follows from the page size and margin. (Rulings saved before v0.20 have
+// only hSpacing/vSpacing, in page pixels; those are still drawn as saved.)
 export interface RuleSpec {
-  hSpacing: number; // between horizontal lines; 0 = none
-  vSpacing: number; // between vertical lines; 0 = none
+  lines?: number; // horizontal lines on the page; 0 = none (wins over hSpacing)
+  cols?: number; // vertical lines on the page; 0 = none (wins over vSpacing)
+  square?: boolean; // vertical lines use the horizontal spacing (square grid)
+  hSpacing: number; // legacy: between horizontal lines; 0 = none
+  vSpacing: number; // legacy: between vertical lines; 0 = none
   margin: number; // inset from the page edge
   color: string;
   style: RuleStyle;
@@ -50,6 +54,8 @@ export interface RuleSpec {
 }
 
 export const DEFAULT_RULE: RuleSpec = {
+  lines: 26,
+  cols: 0,
   hSpacing: 64,
   vSpacing: 0,
   margin: 70,

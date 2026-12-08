@@ -72,6 +72,8 @@ stay as they are.
   **horizontal** and **vertical** spacing (either can be off), margin inset,
   line color, and style (solid / dashed / dotted), plus an optional red margin
   rule. Stored per page; renders on screen and in the PDF export.
+  *(v0.20: chosen as a number of lines per page (and vertical lines, or a
+  square grid) instead of a spacing in pixels.)*
 - [x] **2. Template gallery** — a picker with **live preview** and sliders for
   the custom ruling, built‑in presets (blank, ruled wide/medium/narrow, grid
   S/L, dots, Cornell, music), and **Apply to: this page / all pages / set as
@@ -153,7 +155,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.19)
+## Already shipped (v0.1 → v0.20)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -163,7 +165,7 @@ stay as they are.
       and custom colours; v0.15 side‑button eraser;
       v0.16 writing‑latency pass; v0.17 eraser modes; v0.18 two‑page spread
       in landscape + scroll lock; v0.19 partial redraws for eraser and
-      selection.
+      selection, page/desk contrast; v0.20 lines per page.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

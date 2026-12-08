@@ -14,8 +14,12 @@ tablet), in the spirit of BOOX Notes:
 - **Add pages from templates** — lined, narrow-ruled, grid, dot grid, Cornell,
   music staff, or blank.
 - **Custom ruling designer** — a live-preview gallery where you choose
-  horizontal **and** vertical line spacing independently, margin inset, line
-  style (solid / dashed / dotted), color, and an optional red margin rule.
+  **how many lines** the page has (*Lines per page*, 0–60) and, optionally,
+  how many **vertical lines** (or a **square grid** that matches the line
+  spacing); the spacing follows from the page size and margin, so 20 lines
+  is 20 lines on A4, A5 or Letter. Also margin inset, line style (solid /
+  dashed / dotted), color, and an optional red margin rule. (Pages made
+  before v0.20 keep their exact spacing until you change their ruling.)
   Apply it to this page, all pages, or set it as the default for new pages.
 - **Handwriting** with pressure-sensitive pen, highlighter, and a stroke eraser.
 - **Pinch-zoom & pan with your fingers** while the pen keeps drawing, plus

@@ -13,7 +13,7 @@ import {
   pageDims,
   detectSize,
 } from "./model";
-import { geometryForPage, drawGeometryToCanvas, TEMPLATE_LABELS } from "./templates";
+import { geometryForPage, drawGeometryToCanvas, TEMPLATE_LABELS, ruleSpacing } from "./templates";
 
 export type ApplyScope = "page" | "all" | "default";
 
@@ -61,29 +61,29 @@ const RULE_COLORS = ["#b9cbe0", "#c7c7c7", "#e2e2e2", "#9aa7b4", "#e6b0b0"];
 
 const PRESETS: Preset[] = [
   {
-    label: "Ruled · wide",
+    label: "Ruled · wide (20)",
     template: "custom",
-    rule: { hSpacing: 82, vSpacing: 0, margin: 70, color: "#b9cbe0", style: "solid", marginLine: true },
+    rule: { lines: 20, cols: 0, hSpacing: 0, vSpacing: 0, margin: 70, color: "#b9cbe0", style: "solid", marginLine: true },
   },
   {
-    label: "Ruled · medium",
+    label: "Ruled · medium (26)",
     template: "custom",
-    rule: { hSpacing: 62, vSpacing: 0, margin: 70, color: "#b9cbe0", style: "solid", marginLine: true },
+    rule: { lines: 26, cols: 0, hSpacing: 0, vSpacing: 0, margin: 70, color: "#b9cbe0", style: "solid", marginLine: true },
   },
   {
-    label: "Ruled · narrow",
+    label: "Ruled · narrow (36)",
     template: "custom",
-    rule: { hSpacing: 44, vSpacing: 0, margin: 70, color: "#b9cbe0", style: "solid", marginLine: true },
+    rule: { lines: 36, cols: 0, hSpacing: 0, vSpacing: 0, margin: 70, color: "#b9cbe0", style: "solid", marginLine: true },
   },
   {
     label: "Grid · small",
     template: "custom",
-    rule: { hSpacing: 40, vSpacing: 40, margin: 48, color: "#c7c7c7", style: "solid", marginLine: false },
+    rule: { lines: 40, cols: 0, square: true, hSpacing: 0, vSpacing: 0, margin: 48, color: "#c7c7c7", style: "solid", marginLine: false },
   },
   {
     label: "Grid · large",
     template: "custom",
-    rule: { hSpacing: 64, vSpacing: 64, margin: 48, color: "#c7c7c7", style: "solid", marginLine: false },
+    rule: { lines: 26, cols: 0, square: true, hSpacing: 0, vSpacing: 0, margin: 48, color: "#c7c7c7", style: "solid", marginLine: false },
   },
   { label: "Dot grid", template: "dotted" },
   { label: "Graph paper", template: "graph" },
@@ -124,6 +124,11 @@ export class TemplateGalleryModal extends Modal {
   private presetBtns: { el: HTMLElement; p: Preset }[] = [];
   private userRow!: HTMLElement;
   private userBtns: { el: HTMLElement; t: UserTemplate }[] = [];
+  private linesSlider?: { setValue(v: number): unknown };
+  private colsSlider?: { setValue(v: number): unknown; setDisabled(d: boolean): unknown };
+  private linesVal?: HTMLElement;
+  private colsVal?: HTMLElement;
+  private squareToggle?: { setValue(v: boolean): unknown };
 
   constructor(app: App, private opts: TemplateGalleryOpts) {
     super(app);
@@ -136,7 +141,7 @@ export class TemplateGalleryModal extends Modal {
     };
     if (p.template === "custom" && p.rule) {
       this.template = "custom";
-      this.rule = { ...p.rule };
+      this.rule = this.asCounts({ ...p.rule }, p.w, p.h);
     } else if (p.template === "image") {
       this.template = "image";
       this.rule = { ...DEFAULT_RULE };
@@ -211,7 +216,10 @@ export class TemplateGalleryModal extends Modal {
         b.onclick = () => {
           this.template = p.template;
           this.user = null;
-          if (p.rule) this.rule = { ...p.rule };
+          if (p.rule) {
+            this.rule = { ...p.rule };
+            this.syncRuleControls();
+          }
           this.refresh();
         };
         this.presetBtns.push({ el: b, p });
@@ -223,27 +231,37 @@ export class TemplateGalleryModal extends Modal {
 
     contentEl.createDiv({ cls: "ip-tpl-section", text: "Lines (custom)" });
 
-    new Setting(contentEl)
-      .setName("Horizontal spacing")
-      .setDesc("Distance between horizontal lines (0 = none).")
-      .addSlider((s) =>
-        s
-          .setLimits(0, 200, 2)
-          .setValue(this.rule.hSpacing)
-          .setDynamicTooltip()
-          .onChange((v) => this.editRule({ hSpacing: v }))
-      );
+    const lines = new Setting(contentEl)
+      .setName("Lines per page")
+      .setDesc("How many lines to write on (0 = none). They're spread evenly between the margins.");
+    this.linesVal = lines.controlEl.createSpan({ cls: "ip-tpl-count" });
+    lines.addSlider((s) => {
+      this.linesSlider = s;
+      s.setLimits(0, 60, 1)
+        .setValue(this.rule.lines ?? 0)
+        .setDynamicTooltip()
+        .onChange((v) => this.editRule({ lines: v }));
+    });
 
     new Setting(contentEl)
-      .setName("Vertical spacing")
-      .setDesc("Distance between vertical lines (0 = none).")
-      .addSlider((s) =>
-        s
-          .setLimits(0, 200, 2)
-          .setValue(this.rule.vSpacing)
-          .setDynamicTooltip()
-          .onChange((v) => this.editRule({ vSpacing: v }))
-      );
+      .setName("Square grid")
+      .setDesc("Add vertical lines with the same spacing as the lines, making squares.")
+      .addToggle((t) => {
+        this.squareToggle = t;
+        t.setValue(!!this.rule.square).onChange((v) => this.editRule({ square: v }));
+      });
+
+    const cols = new Setting(contentEl)
+      .setName("Vertical lines")
+      .setDesc("How many vertical lines across the page (0 = none), when not a square grid.");
+    this.colsVal = cols.controlEl.createSpan({ cls: "ip-tpl-count" });
+    cols.addSlider((s) => {
+      this.colsSlider = s;
+      s.setLimits(0, 40, 1)
+        .setValue(this.rule.cols ?? 0)
+        .setDynamicTooltip()
+        .onChange((v) => this.editRule({ cols: v }));
+    });
 
     new Setting(contentEl)
       .setName("Margin")
@@ -341,6 +359,12 @@ export class TemplateGalleryModal extends Modal {
     add("From vault…", "vault", "folder-open");
   }
 
+  private syncRuleControls() {
+    this.linesSlider?.setValue(this.rule.lines ?? 0);
+    this.colsSlider?.setValue(this.rule.cols ?? 0);
+    this.squareToggle?.setValue(!!this.rule.square);
+  }
+
   private editRule(patch: Partial<RuleSpec>) {
     this.rule = { ...this.rule, ...patch };
     this.template = "custom"; // editing lines means a custom ruling
@@ -373,13 +397,27 @@ export class TemplateGalleryModal extends Modal {
         ? "Image templates keep the image's shape, so size and orientation don't apply."
         : "Changing size or orientation doesn't scale existing writing."
     );
+    const r = this.rule;
+    this.linesVal?.setText(String(r.lines ?? 0));
+    this.colsVal?.setText(r.square ? "square" : String(r.cols ?? 0));
+    this.colsSlider?.setDisabled(!!r.square);
     this.drawPreview();
+  }
+
+  // Rulings saved before v0.20 store a spacing in pixels: turn it into the
+  // number of lines it gives on this page, so the dialog can show counts.
+  private asCounts(r: RuleSpec, w: number, h: number): RuleSpec {
+    if (r.lines != null) return r;
+    const { nh, nv } = ruleSpacing(r, w, h);
+    const square = r.hSpacing > 0 && r.vSpacing === r.hSpacing;
+    return { ...r, lines: nh, cols: square ? 0 : nv, square };
   }
 
   private sameRule(a: RuleSpec, b: RuleSpec) {
     return (
-      a.hSpacing === b.hSpacing &&
-      a.vSpacing === b.vSpacing &&
+      (a.lines ?? 0) === (b.lines ?? 0) &&
+      (a.cols ?? 0) === (b.cols ?? 0) &&
+      !!a.square === !!b.square &&
       a.margin === b.margin &&
       a.color === b.color &&
       a.style === b.style &&

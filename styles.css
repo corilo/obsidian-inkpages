@@ -1185,3 +1185,11 @@
   justify-content: flex-end;
   gap: 10px;
 }
+
+/* the number next to "Lines per page" / "Vertical lines" */
+.ip-tpl-count {
+  min-width: 3.5em;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
