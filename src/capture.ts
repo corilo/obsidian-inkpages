@@ -28,6 +28,7 @@ class HandwritingModal extends Modal {
   private canvas!: HTMLCanvasElement;
   private input!: HTMLInputElement;
   private chips!: HTMLElement;
+  private recBtn?: HTMLButtonElement;
   private settled = false;
 
   constructor(
@@ -116,6 +117,20 @@ class HandwritingModal extends Modal {
       cls: "mod-cta",
     });
     recBtn.onclick = () => this.recognize(recBtn);
+    this.recBtn = recBtn;
+
+    // Inline enable toggle — recognition is off by default (it sends your ink
+    // to Google Input Tools), but you can turn it on right here, and it sticks.
+    new Setting(contentEl)
+      .setName("Online handwriting recognition")
+      .setDesc("Converts your ink to text via Google Input Tools (needs internet).")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.onlineOCR).onChange(async (v) => {
+          this.plugin.settings.onlineOCR = v;
+          await this.plugin.saveSettings();
+          this.updateRecBtn();
+        })
+      );
 
     this.chips = contentEl.createDiv({ cls: "ip-capture-chips" });
 
@@ -137,14 +152,14 @@ class HandwritingModal extends Modal {
     });
     apply.onclick = () => this.finish(this.input.value.trim() || null);
 
-    if (!this.plugin.settings.onlineOCR) {
-      recBtn.disabled = true;
-      recBtn.setAttribute(
-        "aria-label",
-        "Enable online recognition in InkPages settings"
-      );
-      recBtn.setText("Recognize (off)");
-    }
+    this.updateRecBtn();
+  }
+
+  private updateRecBtn() {
+    const on = this.plugin.settings.onlineOCR;
+    if (!this.recBtn) return;
+    this.recBtn.disabled = !on;
+    this.recBtn.setText(on ? "Recognize ✨" : "Recognize (turn on above)");
   }
 
   private async recognize(btn: HTMLButtonElement) {

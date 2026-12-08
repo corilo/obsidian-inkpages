@@ -3,6 +3,7 @@ import {
   WorkspaceLeaf,
   Menu,
   Notice,
+  Platform,
   TFile,
   normalizePath,
 } from "obsidian";
@@ -92,7 +93,9 @@ export class InkPagesView extends TextFileView {
   private drawing = false;
   private activePointerId: number | null = null;
   private cur: number[][] = [];
+  private liveIdx = 0; // how many points of `cur` are already painted on the live layer
   private shapeStart: [number, number] | null = null;
+  private vvHandler?: () => void;
 
   // selection
   private selection: Stroke[] = [];
@@ -176,9 +179,39 @@ export class InkPagesView extends TextFileView {
     this.updateToolButtons();
     await this.loadCompanionMeta();
     await this.renderPage();
+    this.installKeyboardViewportFix();
   }
   async onClose() {
+    this.removeKeyboardViewportFix();
     this.stageEl?.empty();
+  }
+
+  // On mobile, when the soft keyboard opens the layout viewport doesn't shrink,
+  // leaving a blank band between the footer and the keyboard. Pin the editor to
+  // the *visual* viewport height so the footer sits right above the keyboard.
+  private installKeyboardViewportFix() {
+    if (!Platform.isMobile) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const root = this.contentEl;
+    const apply = () => {
+      const top = root.getBoundingClientRect().top - vv.offsetTop;
+      const h = Math.max(240, vv.height - Math.max(0, top));
+      root.style.height = `${Math.round(h)}px`;
+    };
+    this.vvHandler = apply;
+    vv.addEventListener("resize", apply);
+    vv.addEventListener("scroll", apply);
+    apply();
+  }
+  private removeKeyboardViewportFix() {
+    const vv = window.visualViewport;
+    if (vv && this.vvHandler) {
+      vv.removeEventListener("resize", this.vvHandler);
+      vv.removeEventListener("scroll", this.vvHandler);
+    }
+    this.vvHandler = undefined;
+    if (this.contentEl) this.contentEl.style.height = "";
   }
 
   // ---- toolbar --------------------------------------------------------------
@@ -765,16 +798,54 @@ export class InkPagesView extends TextFileView {
     if (!pr || pr <= 0) pr = 0.5;
     this.cur.push([x, y, pr]);
   }
-  private redrawFreeLive() {
+  // Start a fresh live stroke (clears the live layer, resets the paint cursor).
+  private startFreeLive() {
+    this.clearLive();
+    this.liveIdx = 0;
+    this.drawFreeLive();
+  }
+  // Paint only what's new since the last call. For the pen this is O(new points)
+  // instead of re-running perfect-freehand over the whole stroke every move,
+  // which is the main cause of writing lag on e-ink. The committed stroke
+  // (drawn on pointer-up) still uses the pressure-tapered freehand outline.
+  private drawFreeLive() {
+    const pts = this.cur;
+    if (!this.liveCanvas || !pts.length) return;
     const ctx = this.liveCtx();
-    ctx.clearRect(0, 0, this.liveCanvas!.width, this.liveCanvas!.height);
-    if (this.cur.length)
-      drawStroke(ctx, {
-        tool: this.tool === "highlighter" ? "highlighter" : "pen",
-        color: this.color,
-        size: this.size,
-        points: this.cur,
-      });
+
+    if (this.tool === "highlighter") {
+      // translucent: redraw the whole (cheap) polyline so overlaps don't darken
+      ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
+      ctx.save();
+      ctx.globalAlpha = 0.33;
+      ctx.strokeStyle = this.color;
+      ctx.lineWidth = this.size;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      if (pts.length === 1) ctx.lineTo(pts[0][0] + 0.1, pts[0][1] + 0.1);
+      ctx.stroke();
+      ctx.restore();
+      this.liveIdx = pts.length;
+      return;
+    }
+
+    // pen: stroke just the new segment(s), no clear, no freehand recompute
+    ctx.save();
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = this.size;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    const start = Math.max(0, this.liveIdx - 1);
+    ctx.moveTo(pts[start][0], pts[start][1]);
+    for (let i = start + 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    if (pts.length === 1) ctx.lineTo(pts[0][0] + 0.1, pts[0][1] + 0.1);
+    ctx.stroke();
+    ctx.restore();
+    this.liveIdx = pts.length;
   }
   private snapPt(x: number, y: number): [number, number] {
     if (!this.plugin.settings.snapToGrid || !this.pageRef) return [x, y];
@@ -847,7 +918,7 @@ export class InkPagesView extends TextFileView {
       this.drawing = true;
       this.cur = [];
       this.pushPoint(e);
-      this.redrawFreeLive();
+      this.startFreeLive();
     }
   }
 
@@ -876,7 +947,7 @@ export class InkPagesView extends TextFileView {
           ? ((e as any).getCoalescedEvents() as PointerEvent[])
           : [e];
       for (const ev of coalesced) this.pushPoint(ev);
-      this.redrawFreeLive();
+      this.drawFreeLive();
     }
   }
 
@@ -919,6 +990,7 @@ export class InkPagesView extends TextFileView {
     this.drawing = false;
     this.activePointerId = null;
     this.cur = [];
+    this.liveIdx = 0;
     this.shapeStart = null;
     this.moving = false;
     this.lasso = null;
@@ -1734,7 +1806,39 @@ export class InkPagesView extends TextFileView {
         this.reorderPage(from, to);
         void this.renderPage();
       },
+      onAddPage: (afterIndex) => this.insertPageAt(afterIndex + 1),
+      onDeletePage: (i) => this.removePageAt(i),
     }).open();
+  }
+  // Insert a fresh page (using the notebook's default template/ruling) at a
+  // given index. Used by the overview's add buttons.
+  private insertPageAt(index: number) {
+    const tmpl = this.nb.defaultTemplate || "lined";
+    const rule =
+      tmpl === "custom" && this.nb.defaultRule
+        ? { ...this.nb.defaultRule }
+        : undefined;
+    const page = newTemplatePage(tmpl, this.nb.pageSize, rule);
+    const at = Math.max(0, Math.min(index, this.nb.pages.length));
+    this.nb.pages.splice(at, 0, page);
+    if (at <= this.current) this.current += 1;
+    this.markDirty();
+    void this.renderPage();
+  }
+  // Remove a page by index (keeps at least one). Returns true if removed.
+  private removePageAt(i: number): boolean {
+    if (this.nb.pages.length <= 1) {
+      new Notice("A notebook needs at least one page.");
+      return false;
+    }
+    if (i < 0 || i >= this.nb.pages.length) return false;
+    this.nb.pages.splice(i, 1);
+    if (this.current >= this.nb.pages.length)
+      this.current = this.nb.pages.length - 1;
+    else if (i < this.current) this.current -= 1;
+    this.markDirty();
+    void this.renderPage();
+    return true;
   }
 
   // ---- export ---------------------------------------------------------------

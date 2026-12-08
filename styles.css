@@ -13,69 +13,74 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 5px;
+  padding: 7px 10px;
   background: #ffffff;
-  border-bottom: 2px solid #000;
+  border-bottom: 1px solid #dcdcdc;
 }
 .ip-footer {
   border-bottom: none;
-  border-top: 2px solid #000;
+  border-top: 1px solid #dcdcdc;
 }
 
 .ip-tool,
 .ip-nav {
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
-  padding: 10px 12px;
-  min-height: 42px;
-  min-width: 42px;
+  padding: 9px 13px;
+  min-height: 40px;
+  min-width: 40px;
   background: #fff;
-  color: #000;
-  border: 2px solid #000;
-  border-radius: 6px;
+  color: #1a1a1a;
+  border: 1px solid #cfcfcf;
+  border-radius: 9px;
   cursor: pointer;
   box-shadow: none !important;
   transition: none !important;
 }
 .ip-tool:hover,
 .ip-nav:hover {
-  background: #f0f0f0;
+  background: #f1f1f1;
 }
 .ip-tool.ip-active,
 .ip-nav.ip-active {
-  background: #000;
+  background: #1c1c1c;
   color: #fff;
+  border-color: #1c1c1c;
 }
 .ip-primary {
-  font-weight: 700;
+  font-weight: 600;
 }
 .ip-danger {
-  border-color: #000;
+  color: #a11;
+  border-color: #d9b3b3;
+}
+.ip-danger:hover {
+  background: #fbeaea;
 }
 
 .ip-size {
-  font-weight: 700;
-  min-width: 42px;
+  font-weight: 600;
+  min-width: 40px;
 }
 
 .ip-swatch {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
-  border: 2px solid #000;
+  border: 1px solid #999;
   cursor: pointer;
 }
 .ip-swatch.ip-active {
-  outline: 3px solid #000;
+  outline: 2px solid #1c1c1c;
   outline-offset: 2px;
 }
 
 .ip-sep {
-  width: 2px;
+  width: 1px;
   align-self: stretch;
-  background: #ddd;
-  margin: 2px 4px;
+  background: #e3e3e3;
+  margin: 3px 5px;
 }
 .ip-spacer {
   flex: 1;
@@ -92,7 +97,7 @@
   flex: 1;
   position: relative;
   overflow: hidden;
-  background: #e9e9e9;
+  background: #f3f3f3;
   touch-action: none;
 }
 
@@ -103,8 +108,8 @@
   transform-origin: 0 0;
   will-change: transform;
   background: #fff;
-  border: 1px solid #000;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  border: 1px solid #cccccc;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.14);
 }
 
 .ip-layer {
@@ -294,6 +299,23 @@
 .ip-ov-cellbar button {
   padding: 2px 8px;
   cursor: pointer;
+}
+.ip-ov-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ip-ov-addbtn {
+  padding: 7px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ip-ov-del.ip-ov-del-armed {
+  background: #a11;
+  color: #fff;
+  border-color: #a11;
 }
 .ip-ov-title {
   width: 100%;

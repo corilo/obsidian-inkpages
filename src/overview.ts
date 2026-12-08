@@ -12,6 +12,8 @@ export interface OverviewOpts {
   onRename: (i: number, title: string) => void;
   onTagClick: (tag: string) => void;
   onReorder: (from: number, to: number) => void;
+  onAddPage: (afterIndex: number) => void;
+  onDeletePage: (i: number) => boolean;
 }
 
 export class OverviewModal extends Modal {
@@ -29,7 +31,16 @@ export class OverviewModal extends Modal {
     contentEl.empty();
     contentEl.addClass("ip-overview");
 
-    contentEl.createEl("h3", { text: this.opts.title || "Contents" });
+    const head = contentEl.createDiv({ cls: "ip-ov-head" });
+    head.createEl("h3", { text: this.opts.title || "Contents" });
+    const addEnd = head.createEl("button", {
+      cls: "ip-ov-addbtn mod-cta",
+      text: "＋ Add page",
+    });
+    addEnd.onclick = () => {
+      this.opts.onAddPage(this.opts.pages.length - 1);
+      this.render();
+    };
 
     if (this.opts.tags.length || Object.keys(this.opts.props).length) {
       const meta = contentEl.createDiv({ cls: "ip-ov-meta" });
@@ -92,6 +103,37 @@ export class OverviewModal extends Modal {
       down.onclick = () => {
         if (i < this.opts.pages.length - 1) {
           this.opts.onReorder(i, i + 1);
+          this.render();
+        }
+      };
+      const add = bar.createEl("button", { cls: "ip-ov-add", text: "＋" });
+      add.setAttribute("aria-label", "Insert page after this one");
+      add.onclick = () => {
+        this.opts.onAddPage(i);
+        this.render();
+      };
+      const del = bar.createEl("button", { cls: "ip-ov-del", text: "🗑" });
+      del.setAttribute("aria-label", "Delete this page");
+      let armed = false;
+      let timer: number | undefined;
+      del.onclick = () => {
+        if (!armed) {
+          // two-tap confirm so a page isn't deleted by accident
+          armed = true;
+          del.addClass("ip-ov-del-armed");
+          del.setText("Delete?");
+          timer = window.setTimeout(() => {
+            armed = false;
+            del.removeClass("ip-ov-del-armed");
+            del.setText("🗑");
+          }, 3000);
+          return;
+        }
+        if (timer) window.clearTimeout(timer);
+        if (this.opts.onDeletePage(i)) {
+          if (this.opts.current > i) this.opts.current -= 1;
+          else if (this.opts.current >= this.opts.pages.length)
+            this.opts.current = this.opts.pages.length - 1;
           this.render();
         }
       };
