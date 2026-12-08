@@ -19,6 +19,7 @@ import {
   uid,
   PAGE_PX,
   UserTemplate,
+  PageSize,
 } from "./model";
 import { InkPagesView, VIEW_TYPE_INK } from "./view";
 import { TEMPLATE_LABELS, TEMPLATE_ORDER } from "./templates";
@@ -38,9 +39,12 @@ interface InkPagesSettings {
   lastMarkPreset: string;
   // the user's own templates (images / PDF pages)
   userTemplates: UserTemplate[];
+  // vault folder for InkPages assets (clip snapshots, template images)
+  assetFolder: string;
+  showTagMarkers: boolean;
   penOnly: boolean;
   defaultTemplate: TemplateId;
-  defaultPageSize: "a4" | "letter";
+  defaultPageSize: PageSize;
   onlineOCR: boolean;
   ocrLang: string;
   snapToGrid: boolean;
@@ -67,6 +71,8 @@ const DEFAULTS: InkPagesSettings = {
   lastPenPreset: "",
   lastMarkPreset: "",
   userTemplates: [],
+  assetFolder: "InkPages",
+  showTagMarkers: true,
   penOnly: true,
   defaultTemplate: "lined",
   defaultPageSize: "a4",
@@ -145,6 +151,53 @@ export default class InkPagesPlugin extends Plugin {
         }
       })
     );
+
+    // Keep the companion index note with its notebook when it is renamed or
+    // moved (Obsidian updates the links inside it).
+    this.registerEvent(
+      this.app.vault.on("rename", async (file, oldPath) => {
+        if (!(file instanceof TFile) || file.extension !== "ink") return;
+        const oldMd = oldPath.replace(/\.ink$/i, ".md");
+        const newMd = file.path.replace(/\.ink$/i, ".md");
+        const md = this.app.vault.getAbstractFileByPath(oldMd);
+        if (md instanceof TFile && !this.app.vault.getAbstractFileByPath(newMd)) {
+          try {
+            await this.app.fileManager.renameFile(md, newMd);
+          } catch (e) {
+            console.error("InkPages: could not move the index note", e);
+          }
+        }
+      })
+    );
+
+    // Right-click a notebook → open its index note
+    this.registerEvent(
+      this.app.workspace.on("file-menu", (menu, file) => {
+        if (file instanceof TFile && file.extension === "ink") {
+          menu.addItem((item) =>
+            item
+              .setTitle("Open InkPages index note")
+              .setIcon("file-text")
+              .onClick(async () => {
+                const md = this.app.vault.getAbstractFileByPath(file.path.replace(/\.ink$/i, ".md"));
+                if (md instanceof TFile) await this.app.workspace.getLeaf(true).openFile(md);
+                else new Notice("This notebook has no index note yet. Tag a page or open it and use Insert → Open index note.");
+              })
+          );
+        }
+      })
+    );
+
+    this.addCommand({
+      id: "inkpages-open-index-note",
+      name: "Open the index note of this notebook",
+      checkCallback: (checking) => {
+        const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+        if (!v) return false;
+        if (!checking) void v.openIndexNote();
+        return true;
+      },
+    });
 
     this.addSettingTab(new InkPagesSettingTab(this.app, this));
   }
@@ -408,10 +461,13 @@ class InkPagesSettingTab extends PluginSettingTab {
       .addDropdown((d) =>
         d
           .addOption("a4", "A4")
+          .addOption("a5", "A5")
+          .addOption("b5", "B5")
           .addOption("letter", "US Letter")
+          .addOption("legal", "US Legal")
           .setValue(this.plugin.settings.defaultPageSize)
           .onChange(async (v) => {
-            this.plugin.settings.defaultPageSize = v as "a4" | "letter";
+            this.plugin.settings.defaultPageSize = v as PageSize;
             await this.plugin.saveSettings();
           })
       );
@@ -455,6 +511,31 @@ class InkPagesSettingTab extends PluginSettingTab {
             this.plugin.settings.ocrLang = v.trim() || "en";
             await this.plugin.saveSettings();
           })
+      );
+
+    containerEl.createEl("h3", { text: "Tags & index notes" });
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text:
+        "Each notebook (Name.ink) has an index note (Name.md) next to it. Its properties and tags are the notebook's; InkPages keeps a generated block in it listing tagged pages, tagged selections (with a snapshot) and links, each linking back into the notebook. Write anything else in that note freely.",
+    });
+    new Setting(containerEl)
+      .setName("InkPages folder")
+      .setDesc("Where clip snapshots (…/clips) and your template images (…/templates) are stored.")
+      .addText((t) =>
+        t.setValue(this.plugin.settings.assetFolder).onChange(async (v) => {
+          this.plugin.settings.assetFolder = v.trim().replace(/^\/+|\/+$/g, "") || "InkPages";
+          await this.plugin.saveSettings();
+        })
+      );
+    new Setting(containerEl)
+      .setName("Show tag markers on pages")
+      .setDesc("Dotted outline + tag chip around tagged handwriting (screen only, never exported).")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.showTagMarkers).onChange(async (v) => {
+          this.plugin.settings.showTagMarkers = v;
+          await this.plugin.saveSettings();
+        })
       );
 
     containerEl.createEl("h3", { text: "Pages & pen" });

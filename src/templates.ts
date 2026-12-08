@@ -470,9 +470,12 @@ export function customGeometry(rule: RuleSpec, w: number, h: number): Geometry {
 
 // Geometry for any page, honouring custom rulings.
 export function geometryForPage(page: Page): Geometry {
-  if (page.template === "custom" && page.rule)
-    return customGeometry(page.rule, page.w, page.h);
-  return templateGeometry(page.template || "blank", page.w, page.h);
+  const g =
+    page.template === "custom" && page.rule
+      ? customGeometry(page.rule, page.w, page.h)
+      : templateGeometry(page.template || "blank", page.w, page.h);
+  if (page.bgColor) g.bg = page.bgColor;
+  return g;
 }
 
 export function drawGeometryToCanvas(

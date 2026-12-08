@@ -1,16 +1,48 @@
 import { App, Modal, Setting, setIcon } from "obsidian";
-import { Page, TemplateId, RuleSpec, RuleStyle, DEFAULT_RULE, UserTemplate } from "./model";
+import {
+  Page,
+  TemplateId,
+  RuleSpec,
+  RuleStyle,
+  DEFAULT_RULE,
+  UserTemplate,
+  PageSize,
+  Orientation,
+  PAGE_PX,
+  PAGE_SIZE_LABELS,
+  pageDims,
+  detectSize,
+} from "./model";
 import { geometryForPage, drawGeometryToCanvas, TEMPLATE_LABELS } from "./templates";
 
 export type ApplyScope = "page" | "all" | "default";
+
+// Page setup chosen in the dialog. size null = keep each page's size.
+export interface PageSetup {
+  size: PageSize | null;
+  orientation: Orientation;
+  bgColor: string;
+}
+
+export const PAPER_COLORS: { name: string; hex: string }[] = [
+  { name: "White", hex: "#ffffff" },
+  { name: "Cream", hex: "#f7f1e3" },
+  { name: "Warm grey", hex: "#efece6" },
+  { name: "Light grey", hex: "#ececec" },
+  { name: "Pale yellow", hex: "#fff8d6" },
+  { name: "Pale blue", hex: "#eaf2fb" },
+  { name: "Pale green", hex: "#ecf6ea" },
+  { name: "Pale pink", hex: "#fbecef" },
+];
 
 export interface TemplateGalleryOpts {
   page: Page;
   onApply: (
     scope: ApplyScope,
     template: TemplateId,
-    rule?: RuleSpec,
-    user?: UserTemplate
+    rule: RuleSpec | undefined,
+    user: UserTemplate | undefined,
+    setup: PageSetup
   ) => void;
   // the user's own templates + how to add/remove them and load their images
   userTemplates: UserTemplate[];
@@ -83,6 +115,11 @@ export class TemplateGalleryModal extends Modal {
   private template: TemplateId;
   private rule: RuleSpec;
   private user: UserTemplate | null = null;
+  private setup: PageSetup;
+  private sizeSel!: HTMLSelectElement;
+  private orientBtns: Partial<Record<Orientation, HTMLElement>> = {};
+  private colorDots: { el: HTMLElement; hex: string }[] = [];
+  private sizeNote!: HTMLElement;
   private previewCanvas!: HTMLCanvasElement;
   private presetBtns: { el: HTMLElement; p: Preset }[] = [];
   private userRow!: HTMLElement;
@@ -91,6 +128,12 @@ export class TemplateGalleryModal extends Modal {
   constructor(app: App, private opts: TemplateGalleryOpts) {
     super(app);
     const p = opts.page;
+    const det = detectSize(p.w, p.h);
+    this.setup = {
+      size: det ? det.size : null,
+      orientation: det ? det.orientation : p.w > p.h ? "landscape" : "portrait",
+      bgColor: p.bgColor || "#ffffff",
+    };
     if (p.template === "custom" && p.rule) {
       this.template = "custom";
       this.rule = { ...p.rule };
@@ -108,6 +151,52 @@ export class TemplateGalleryModal extends Modal {
     this.modalEl.addClass("ip-tpl-modal");
     const { contentEl } = this;
     contentEl.createEl("h3", { text: "Page template" });
+
+    // ---- page setup: size, orientation, background colour
+    const ps = contentEl.createDiv({ cls: "ip-ps" });
+    const sizeWrap = ps.createDiv({ cls: "ip-ps-item" });
+    sizeWrap.createDiv({ cls: "ip-tpl-section", text: "Page size" });
+    this.sizeSel = sizeWrap.createEl("select", { cls: "dropdown" });
+    if (!this.setup.size) this.sizeSel.createEl("option", { text: "Keep current size", value: "" });
+    for (const k of Object.keys(PAGE_PX) as PageSize[])
+      this.sizeSel.createEl("option", { text: PAGE_SIZE_LABELS[k], value: k });
+    this.sizeSel.value = this.setup.size || "";
+    this.sizeSel.onchange = () => {
+      this.setup.size = (this.sizeSel.value || null) as PageSize | null;
+      this.refresh();
+    };
+    const oWrap = ps.createDiv({ cls: "ip-ps-item" });
+    oWrap.createDiv({ cls: "ip-tpl-section", text: "Orientation" });
+    const oRow = oWrap.createDiv({ cls: "ip-ps-orient" });
+    for (const o of ["portrait", "landscape"] as Orientation[]) {
+      const b = oRow.createEl("button", { cls: "ip-ps-obtn" });
+      setIcon(b.createSpan(), o === "portrait" ? "rectangle-vertical" : "rectangle-horizontal");
+      b.createSpan({ text: o === "portrait" ? "Portrait" : "Landscape" });
+      b.onclick = () => {
+        this.setup.orientation = o;
+        if (!this.setup.size) {
+          // no preset chosen: rotate the current size
+          this.setup.size = (detectSize(this.opts.page.w, this.opts.page.h)?.size ?? "a4") as PageSize;
+          this.sizeSel.value = this.setup.size;
+        }
+        this.refresh();
+      };
+      this.orientBtns[o] = b;
+    }
+    const cWrap = ps.createDiv({ cls: "ip-ps-item" });
+    cWrap.createDiv({ cls: "ip-tpl-section", text: "Paper colour" });
+    const cRow = cWrap.createDiv({ cls: "ip-ps-colors" });
+    for (const c of PAPER_COLORS) {
+      const d = cRow.createEl("button", { cls: "ip-ps-color" });
+      d.style.background = c.hex;
+      d.setAttr("aria-label", c.name);
+      d.onclick = () => {
+        this.setup.bgColor = c.hex;
+        this.refresh();
+      };
+      this.colorDots.push({ el: d, hex: c.hex });
+    }
+    this.sizeNote = contentEl.createDiv({ cls: "ip-ps-note" });
 
     const top = contentEl.createDiv({ cls: "ip-tpl-top" });
     const prevWrap = top.createDiv({ cls: "ip-tpl-prevwrap" });
@@ -269,6 +358,21 @@ export class TemplateGalleryModal extends Modal {
     }
     for (const { el, t } of this.userBtns)
       el.toggleClass("ip-active", this.template === "image" && this.user === t);
+    // page setup controls
+    const img = this.template === "image";
+    this.sizeSel.disabled = img;
+    for (const o of Object.keys(this.orientBtns) as Orientation[]) {
+      const b = this.orientBtns[o]!;
+      b.toggleClass("ip-active", this.setup.orientation === o);
+      (b as HTMLButtonElement).disabled = img;
+    }
+    for (const { el, hex } of this.colorDots)
+      el.toggleClass("ip-active", hex.toLowerCase() === this.setup.bgColor.toLowerCase());
+    this.sizeNote.setText(
+      img
+        ? "Image templates keep the image's shape, so size and orientation don't apply."
+        : "Changing size or orientation doesn't scale existing writing."
+    );
     this.drawPreview();
   }
 
@@ -285,8 +389,13 @@ export class TemplateGalleryModal extends Modal {
 
   private drawPreview() {
     const p = this.opts.page;
-    const w = p.w;
+    let w = p.w;
     let h = p.h;
+    if (this.setup.size) {
+      const d = pageDims(this.setup.size, this.setup.orientation);
+      w = d.w;
+      h = d.h;
+    }
     const PREV = 240;
     if (this.template === "image" && this.user) {
       h = Math.round(w * (this.user.h / this.user.w));
@@ -294,7 +403,7 @@ export class TemplateGalleryModal extends Modal {
       cv.width = PREV;
       cv.height = Math.round(PREV * (h / w));
       const ctx = cv.getContext("2d")!;
-      ctx.fillStyle = "#fff";
+      ctx.fillStyle = this.setup.bgColor;
       ctx.fillRect(0, 0, cv.width, cv.height);
       void this.opts.loadImage(this.user.path).then((img) => {
         if (!img || this.user == null || this.template !== "image") return;
@@ -313,6 +422,9 @@ export class TemplateGalleryModal extends Modal {
     ctx.scale(s, s);
     const fake = {
       ...p,
+      w,
+      h,
+      bgColor: this.setup.bgColor,
       template: this.template,
       rule: this.template === "custom" ? this.rule : undefined,
     } as Page;
@@ -328,7 +440,8 @@ export class TemplateGalleryModal extends Modal {
       scope,
       this.template,
       this.template === "custom" ? this.rule : undefined,
-      this.template === "image" ? this.user! : undefined
+      this.template === "image" ? this.user! : undefined,
+      { ...this.setup }
     );
     this.close();
   }

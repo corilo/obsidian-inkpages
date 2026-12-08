@@ -920,3 +920,137 @@
 .ip-pagepick input {
   width: 90px;
 }
+
+/* ---- tags on pages / selections --------------------------------------- */
+.ip-cliplayer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.ip-clipbox {
+  position: absolute;
+  border: 2px dotted #8a8a8a;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.ip-clipchip {
+  position: absolute;
+  pointer-events: auto;
+  font-size: 22px;
+  line-height: 1.2;
+  height: auto;
+  padding: 2px 12px;
+  border-radius: 14px;
+  background: #fff;
+  color: #1c1c1c;
+  border: 1.5px solid #1c1c1c;
+  box-shadow: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ip-taglbl {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #777;
+  margin: 0 2px 0 6px;
+}
+.ip-pagetag {
+  border-style: solid;
+  font-weight: 600;
+}
+/* tag editor */
+.ip-tagmodal .ip-tm-current,
+.ip-tagmodal .ip-tm-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 12px;
+}
+.ip-tagmodal .ip-tm-inputrow {
+  display: flex;
+  gap: 6px;
+}
+.ip-tagmodal .ip-tm-inputrow input {
+  flex: 1;
+}
+.ip-tagmodal .ip-tm-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 10px;
+}
+.ip-tagmodal .ip-tm-empty {
+  color: var(--text-faint);
+  font-size: 13px;
+}
+.ip-tagmodal .ip-tm-sug {
+  border-style: dashed;
+}
+.ip-tagmodal .ip-tm-note {
+  width: 100%;
+  margin-top: 6px;
+}
+.ip-tagmodal .ip-tm-foot {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+
+/* ---- page setup (Paper dialog) ----------------------------------------- */
+.ip-ps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  align-items: flex-start;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.ip-ps-item .ip-tpl-section {
+  margin-top: 0;
+}
+.ip-ps-orient {
+  display: flex;
+  gap: 6px;
+}
+.ip-ps-obtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  padding: 6px 10px;
+}
+.ip-ps-obtn svg {
+  width: 16px;
+  height: 16px;
+}
+.ip-ps-obtn.ip-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.ip-ps-colors {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 330px;
+}
+.ip-ps-color {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid #777;
+  box-shadow: none;
+}
+.ip-ps-color.ip-active {
+  outline: 2.5px solid #1c1c1c;
+  outline-offset: 2px;
+}
+.ip-ps-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin: 6px 0 4px;
+}

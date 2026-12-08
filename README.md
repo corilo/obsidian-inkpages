@@ -43,6 +43,47 @@ tablet), in the spirit of BOOX Notes:
 Notebooks are saved as `.ink` files in your vault (plain JSON), so they sync
 through Obsidian Sync / your own sync like any other note.
 
+## How notebooks live in your vault
+
+```
+Notes/
+  Biology lecture.ink    ← the handwriting (opened by InkPages)
+  Biology lecture.md     ← its index note: properties, tags, and a generated
+                           list of tagged pages / selections / links
+  Other note.md          ← your regular notes can link into the notebook:
+                           [[Biology lecture.ink#p=<page id>|p.3]]
+InkPages/
+  clips/                 ← snapshots of tagged handwriting (shown in index notes)
+  templates/             ← your own page templates
+```
+
+- **The `.ink` file is the source of truth** for the handwriting. Obsidian
+  can't read it, so InkPages keeps an **index note** (`same name.md`, same
+  folder) that Obsidian *can* index.
+- The index note's **frontmatter** holds the notebook's tags and properties
+  (Properties panel, Dataview, search). Below it InkPages maintains one
+  **generated block** (between `inkpages:index` comments):
+  - **Pages**: every titled or tagged page, e.g.
+    `- [[Biology lecture.ink#p=…|p.3 · Photosynthesis]] #exam`
+  - **Tagged**: every tagged handwriting selection (with its tags, your
+    note and a snapshot image) and every typed text box containing a tag
+  - **Links**: the notes/URLs your link boxes point to, so they show up in
+    backlinks and the graph
+- Everything **outside** the generated block is yours. Write summaries, add
+  links, and embed the note anywhere. The block is rewritten (only when
+  something changed) a few seconds after you edit, and when the notebook
+  closes.
+- Because the tags are real tags in a real note, **tag search, the Tags
+  pane, the graph, backlinks and Dataview all work**, and each result line
+  links straight back to the exact page or selection.
+- **Deep links** open the notebook on the right page:
+  `#p=<page id>` (stable even if pages are reordered), `#c=<selection id>`
+  (also centres and outlines the selection) or `#page=3` (by number). The
+  link button in the bottom bar copies a link to the current page.
+- Renaming/moving a notebook moves its index note with it. The index note
+  is created the first time there's something to index (a tag, property,
+  page title or link), or via *Insert → Open index note*.
+
 ---
 
 ## Install (manual)
@@ -103,7 +144,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   - Apply to **this page**, **all pages**, or **set as default** for new pages.
 - **My templates**: *Import image / PDF page…* picks a file from the
   device (for a multi-page PDF you choose the page), or *From vault…* uses a
-  file already in the vault. The image is stored in `InkPages templates/`
+  file already in the vault. The image is stored in `InkPages/templates/`
   and becomes a reusable template (the page takes the image's shape). Tap
   ✕ twice to remove it from the list. The image file and pages already
   using it are kept.
@@ -143,18 +184,37 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Select** → draw a loop around strokes. Drag inside to move, a corner to
   resize, the top circle to rotate; Delete / Duplicate / Done is top-right.
 
+**Page setup**
+- **Paper** (left rail) also sets the **page size** (A4, A5, B5, US Letter,
+  US Legal), **orientation** (portrait / landscape) and **paper colour**
+  (white, cream, greys, pale yellow/blue/green/pink), with a live preview.
+- *Apply to this page*, *All pages*, or *Set as default* (new pages use it).
+- Existing writing isn't scaled when a page changes size. Imported PDF pages
+  keep the PDF's size; image templates keep the image's shape.
+- The exported PDF uses each page's own size and orientation.
+
 **Pages (overview)**
 - Thumbnails of every page with editable titles, jump links, reordering,
   **＋ Add page** (header, or the ＋ under any page to insert after it) and
   🗑 delete (tap twice to confirm), plus your tags.
 
-**Handwritten tags & properties**
-- **Insert → Tag** opens a box — write a word with your pen, tap **Recognize ✨**
-  (or type), and it's added as an Obsidian tag.
-- **Insert → Property** does the same for a key then a value (e.g. `subject: biology`).
-- These are written to a companion markdown note next to the notebook
-  (`<name>.md`), so Obsidian indexes them for search, graph, and Dataview. The
-  current tags/properties show in the strip under the top bar; tap one to remove.
+**Tags & properties**
+- **Tag a selection of handwriting**: **Select** (lasso) a few words or a
+  drawing → **# Tag** in the selection bar. Tap tags you already use
+  (this notebook's and your vault's most-used), type new ones (`idea, exam
+  prep` → `#idea #exam-prep`), or **✍ Handwrite** one. Add an optional note.
+  The selection gets a dotted outline and a tag chip (screen only). Tap the
+  chip to edit tags, copy a link, search the tag, or remove the tags. Moving
+  or resizing the strokes keeps them tagged.
+- **Tag typed text**: type `#tags` straight into a text box, or use the
+  **#** button on the text box's toolbar.
+- **Tag a page**: **#** in the bottom bar (or *Insert → Tag this page…*).
+  Page tags show in the strip under the top bar.
+- **Tag the whole notebook / set a property**: *Insert → Tag this notebook…*
+  and *Insert → Property…* (e.g. `subject: biology`). They go into the index
+  note's frontmatter.
+- All of these appear in the notebook's **index note** (see *How notebooks
+  live in your vault*), so they're searchable everywhere in Obsidian.
 - Recognition is **off by default**. Flip the *Online handwriting recognition*
   switch inside the box (or in settings) to use it. Note that it sends the ink you write in the box to
   Google Input Tools. You can always just type instead.

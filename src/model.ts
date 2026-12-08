@@ -67,6 +67,8 @@ export interface Stroke {
   // Pressure sensitivity for pen strokes, 0 (constant width) .. 1 (full taper,
   // the default for strokes saved before pen presets existed).
   ps?: number;
+  // ids of the tagged clips this stroke belongs to
+  cid?: string[];
   // Each point is [x, y, pressure]. Coordinates are in the page's own
   // pixel space (page.w x page.h), independent of on-screen zoom.
   points: number[][];
@@ -86,6 +88,21 @@ export interface TextBox {
   // When set, this box is a link: tapping it opens the target (a vault note
   // name/path for a wikilink, or an http(s) URL). Rendered as a link chip.
   link?: string;
+  // tags attached to this text box (besides any #hashtags typed in it)
+  tags?: string[];
+}
+
+// A tagged selection of handwriting. Its member strokes carry the clip id
+// (Stroke.cid), so the clip follows them when they are moved.
+export interface Clip {
+  id: string;
+  tags: string[];
+  note?: string;
+  created: string; // ISO date
+  // vault path of the PNG snapshot shown in the index note
+  snapshot?: string;
+  // signature of the member strokes when the snapshot was made
+  sig?: string;
 }
 
 // An image/attachment placed on a page (page-pixel coordinates). `path` is the
@@ -118,6 +135,11 @@ export interface Page {
   strokes: Stroke[];
   texts?: TextBox[];
   images?: ImageObj[];
+  // page-level tags and tagged handwriting selections
+  tags?: string[];
+  clips?: Clip[];
+  // page setup: background colour (template pages)
+  bgColor?: string;
 }
 
 // A saved zoom/pan view the user can jump back to. zoom is relative to
@@ -138,7 +160,9 @@ export interface SourceRef {
 
 export interface Notebook {
   version: number;
-  pageSize: "a4" | "letter";
+  pageSize: PageSize;
+  orientation?: Orientation; // for new pages (default portrait)
+  defaultBgColor?: string; // for new pages
   defaultTemplate: TemplateId;
   source?: SourceRef;
   pages: Page[];
@@ -154,10 +178,43 @@ export interface Notebook {
 
 // A4 and Letter in a ~150 DPI pixel space used for freshly-created template
 // pages. PDF pages compute their own h from the source aspect ratio.
-export const PAGE_PX = {
+export type PageSize = "a4" | "a5" | "b5" | "letter" | "legal";
+export type Orientation = "portrait" | "landscape";
+
+// Portrait sizes in a ~150 DPI page-pixel space.
+export const PAGE_PX: Record<PageSize, { w: number; h: number }> = {
   a4: { w: 1240, h: 1754 },
+  a5: { w: 874, h: 1240 },
+  b5: { w: 1039, h: 1476 },
   letter: { w: 1275, h: 1650 },
+  legal: { w: 1275, h: 2100 },
 };
+
+export const PAGE_SIZE_LABELS: Record<PageSize, string> = {
+  a4: "A4 (210 × 297 mm)",
+  a5: "A5 (148 × 210 mm)",
+  b5: "B5 (176 × 250 mm)",
+  letter: "US Letter (8.5 × 11 in)",
+  legal: "US Legal (8.5 × 14 in)",
+};
+
+// Page pixels -> PDF points (150 px per inch, 72 pt per inch).
+export const PX_TO_PT = 72 / 150;
+
+export function pageDims(size: PageSize, orientation: Orientation = "portrait") {
+  const d = PAGE_PX[size] || PAGE_PX.a4;
+  return orientation === "landscape" ? { w: d.h, h: d.w } : { w: d.w, h: d.h };
+}
+
+// Which preset (if any) a page's dimensions match.
+export function detectSize(w: number, h: number): { size: PageSize; orientation: Orientation } | null {
+  for (const k of Object.keys(PAGE_PX) as PageSize[]) {
+    const d = PAGE_PX[k];
+    if (d.w === w && d.h === h) return { size: k, orientation: "portrait" };
+    if (d.w === h && d.h === w) return { size: k, orientation: "landscape" };
+  }
+  return null;
+}
 
 // Points (1/72 inch) for PDF export.
 export const PAGE_PT = {
@@ -173,11 +230,13 @@ export function uid(): string {
 
 export function newTemplatePage(
   template: TemplateId,
-  size: "a4" | "letter",
-  rule?: RuleSpec
+  size: PageSize,
+  rule?: RuleSpec,
+  opts?: { orientation?: Orientation; bgColor?: string }
 ): Page {
-  const dim = PAGE_PX[size];
+  const dim = pageDims(size, opts?.orientation);
   return {
+    bgColor: opts?.bgColor,
     id: uid(),
     kind: "template",
     w: dim.w,
@@ -191,7 +250,7 @@ export function newTemplatePage(
 }
 
 export function emptyNotebook(
-  size: "a4" | "letter",
+  size: PageSize,
   template: TemplateId
 ): Notebook {
   return {

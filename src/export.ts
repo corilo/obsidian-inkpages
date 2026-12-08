@@ -5,7 +5,7 @@
 // has trouble on a given device.
 
 import { PDFDocument, rgb, LineCapStyle, StandardFonts } from "pdf-lib";
-import { Notebook, Page, PAGE_PT } from "./model";
+import { Notebook, Page, PAGE_PT, PX_TO_PT } from "./model";
 import { geometryForPage } from "./templates";
 import { penPathRuns, polylinePath } from "./ink";
 
@@ -153,6 +153,8 @@ async function drawTemplate(
   readBinary?: (path: string) => Promise<ArrayBuffer | null>
 ) {
   const Hpt = page.getHeight();
+  if (p.bgColor && p.bgColor.toLowerCase() !== "#ffffff")
+    page.drawRectangle({ x: 0, y: 0, width: page.getWidth(), height: Hpt, color: hexToRgb(p.bgColor) });
   // a user's own template image fills the page
   if (p.template === "image" && p.bgImage && readBinary) {
     try {
@@ -216,7 +218,7 @@ export async function exportNotebookToPdf(
     }
   }
 
-  const sizePt = PAGE_PT[nb.pageSize] || PAGE_PT.a4;
+  const sizePt = PAGE_PT.a4;
 
   for (const p of nb.pages) {
     if (p.kind === "pdf" && srcDoc && p.pdfPage) {
@@ -235,9 +237,10 @@ export async function exportNotebookToPdf(
     }
 
     // template page (or fallback)
-    // keep the page's own aspect ratio (image templates may not be A4)
-    const hPt = p.w && p.h ? sizePt.w * (p.h / p.w) : sizePt.h;
-    const page = out.addPage([sizePt.w, hPt]);
+    // each page keeps its own size/orientation (page px at 150 dpi -> pt)
+    const page = out.addPage(
+      p.w && p.h ? [p.w * PX_TO_PT, p.h * PX_TO_PT] : [sizePt.w, sizePt.h]
+    );
     const scale = page.getWidth() / p.w;
     if (p.kind === "template") await drawTemplate(out, page, p, scale, labelFont, readBinary);
     await drawPageImages(out, page, p, scale, readBinary);

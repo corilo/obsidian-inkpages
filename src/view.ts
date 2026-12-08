@@ -26,11 +26,24 @@ import {
   uid,
   PAGE_PX,
   UserTemplate,
+  Clip,
+  pageDims,
 } from "./model";
 import { TEMPLATE_LABELS, TEMPLATE_GROUPS } from "./templates";
-import { TemplateGalleryModal, ApplyScope } from "./templates-modal";
+import { TemplateGalleryModal, ApplyScope, PageSetup } from "./templates-modal";
 import { drawStroke, strokeHit, drawPenPieces, completePieces } from "./ink";
 import { withTimeout, errText } from "./util";
+import {
+  buildIndexBlock,
+  upsertBlock,
+  hasIndexableContent,
+  clipStrokes,
+  strokesBBox,
+  strokesSig,
+  hashtagsIn,
+  parseSubpath,
+} from "./index-note";
+import { editTags } from "./tag-modal";
 import {
   loadVaultImage,
   drawPageBackground,
@@ -94,6 +107,11 @@ export class InkPagesView extends TextFileView {
   ps = 0.5; // pressure sensitivity of the active pen preset
   textSize = 40;
   private presetRowEl?: HTMLElement;
+  private clipLayer?: HTMLElement;
+  private pendingJump: { pageId?: string; clipId?: string; pageNum?: number } | null = null;
+  private indexTimer: number | null = null;
+  private indexSyncing = false;
+  private indexAgain = false;
   private presetPop?: HTMLElement;
   private presetPopOff?: () => void;
 
@@ -182,7 +200,7 @@ export class InkPagesView extends TextFileView {
     if (this.toolbarEl) {
       this.updateToolButtons();
       void this.loadCompanionMeta();
-      void this.renderPage();
+      void this.renderPage().then(() => this.applyPendingJump());
     }
   }
   clear(): void {
@@ -195,6 +213,7 @@ export class InkPagesView extends TextFileView {
   private markDirty() {
     this.data = serializeNotebook(this.nb);
     this.requestSave();
+    this.scheduleIndexSync();
   }
 
   // ---- lifecycle ------------------------------------------------------------
@@ -212,8 +231,14 @@ export class InkPagesView extends TextFileView {
     await this.loadCompanionMeta();
     await this.renderPage();
     this.installKeyboardViewportFix();
+    void this.applyPendingJump();
+  }
+  async onUnloadFile(file: TFile) {
+    await this.flushIndexSync();
+    return super.onUnloadFile(file);
   }
   async onClose() {
+    await this.flushIndexSync();
     this.closePresetPop();
     this.removeKeyboardViewportFix();
     this.stageEl?.empty();
@@ -637,7 +662,10 @@ export class InkPagesView extends TextFileView {
     );
     menu.addSeparator();
     menu.addItem((i) =>
-      i.setTitle("Tag (handwrite or type)…").setIcon("hash").onClick(() => this.addTagFlow())
+      i.setTitle("Tag this page…").setIcon("hash").onClick(() => void this.tagPageFlow())
+    );
+    menu.addItem((i) =>
+      i.setTitle("Tag this notebook…").setIcon("tags").onClick(() => this.addTagFlow())
     );
     menu.addItem((i) =>
       i
@@ -647,6 +675,16 @@ export class InkPagesView extends TextFileView {
     );
     menu.addItem((i) =>
       i.setTitle("Date stamp").setIcon("calendar").onClick(() => this.insertDateStamp())
+    );
+    menu.addSeparator();
+    menu.addItem((i) =>
+      i.setTitle("Copy link to this page").setIcon("link").onClick(() => this.copyPageLink())
+    );
+    menu.addItem((i) =>
+      i
+        .setTitle("Open index note")
+        .setIcon("file-text")
+        .onClick(() => void this.openIndexNote())
     );
     menu.showAtMouseEvent(evt);
   }
@@ -693,6 +731,9 @@ export class InkPagesView extends TextFileView {
     this.iconBtn(f, "trash-2", "Delete page", () => this.deletePage()).addClass(
       "ip-danger"
     );
+    f.createDiv({ cls: "ip-sep" });
+    this.iconBtn(f, "hash", "Tag this page", () => void this.tagPageFlow());
+    this.iconBtn(f, "link", "Copy link to this page", () => this.copyPageLink());
 
     f.createDiv({ cls: "ip-spacer" });
     this.iconBtn(f, "zoom-out", "Zoom out", () => this.zoomBtn(0.8));
@@ -858,7 +899,10 @@ export class InkPagesView extends TextFileView {
   private makePage(template: TemplateId, user?: UserTemplate): Page {
     const rule =
       template === "custom" && this.nb.defaultRule ? { ...this.nb.defaultRule } : undefined;
-    const page = newTemplatePage(template, this.nb.pageSize, rule);
+    const page = newTemplatePage(template, this.nb.pageSize, rule, {
+      orientation: this.nb.orientation,
+      bgColor: this.nb.defaultBgColor,
+    });
     if (template === "image") {
       const path = user ? user.path : this.nb.defaultBgImage;
       const aspect = user ? user.h / user.w : this.nb.defaultBgAspect;
@@ -892,8 +936,8 @@ export class InkPagesView extends TextFileView {
     }
     new TemplateGalleryModal(this.app, {
       page: p,
-      onApply: (scope, template, rule, user) =>
-        this.applyTemplate(scope, template, rule, user),
+      onApply: (scope, template, rule, user, setup) =>
+        this.applyTemplate(scope, template, rule, user, setup),
       userTemplates: this.plugin.settings.userTemplates,
       onImport: (from) =>
         from === "device"
@@ -915,19 +959,29 @@ export class InkPagesView extends TextFileView {
     scope: ApplyScope,
     template: TemplateId,
     rule?: RuleSpec,
-    user?: UserTemplate
+    user?: UserTemplate,
+    setup?: PageSetup
   ) {
-    const std = PAGE_PX[this.nb.pageSize] || PAGE_PX.a4;
     const assign = (pg: Page) => {
+      const wasImage = !!pg.bgImage;
       pg.template = template;
       pg.rule = template === "custom" && rule ? { ...rule } : undefined;
+      if (setup) pg.bgColor = setup.bgColor.toLowerCase() === "#ffffff" ? undefined : setup.bgColor;
       if (template === "image" && user) {
         pg.bgImage = user.path;
         pg.h = Math.round(pg.w * (user.h / user.w));
-      } else {
-        // back from an image template: restore the standard page shape
-        if (pg.bgImage) pg.h = Math.round(pg.w * (std.h / std.w));
-        pg.bgImage = undefined;
+        return;
+      }
+      pg.bgImage = undefined;
+      if (setup && setup.size) {
+        const d = pageDims(setup.size, setup.orientation);
+        pg.w = d.w;
+        pg.h = d.h;
+      } else if (wasImage) {
+        // back from an image template: restore the notebook's page shape
+        const d = pageDims(this.nb.pageSize, this.nb.orientation);
+        pg.w = d.w;
+        pg.h = d.h;
       }
     };
     if (scope === "all") {
@@ -941,6 +995,12 @@ export class InkPagesView extends TextFileView {
       this.nb.defaultRule =
         template === "custom" && rule ? { ...rule } : undefined;
       this.nb.defaultBgImage = template === "image" && user ? user.path : undefined;
+      if (setup) {
+        if (setup.size) this.nb.pageSize = setup.size;
+        this.nb.orientation = setup.orientation;
+        this.nb.defaultBgColor =
+          setup.bgColor.toLowerCase() === "#ffffff" ? undefined : setup.bgColor;
+      }
       this.nb.defaultBgAspect = template === "image" && user ? user.h / user.w : undefined;
     }
     this.markDirty();
@@ -950,6 +1010,15 @@ export class InkPagesView extends TextFileView {
     const p = this.nb.pages[this.current];
     const copy: Page = JSON.parse(JSON.stringify(p));
     copy.id = uid();
+    // the copy's clips get their own ids (links point at the original)
+    for (const c of copy.clips || []) {
+      const nid = uid();
+      for (const st of copy.strokes)
+        if (st.cid) st.cid = st.cid.map((x) => (x === c.id ? nid : x));
+      c.id = nid;
+      c.snapshot = undefined;
+      c.sig = undefined;
+    }
     this.nb.pages.splice(this.current + 1, 0, copy);
     this.current += 1;
     this.markDirty();
@@ -1119,6 +1188,8 @@ export class InkPagesView extends TextFileView {
       this.deleteSelection();
     selBar.createEl("button", { text: "Duplicate" }).onclick = () =>
       this.duplicateSelection();
+    selBar.createEl("button", { text: "# Tag" }).onclick = () =>
+      void this.tagSelectionFlow();
     selBar.createEl("button", { text: "Done" }).onclick = () =>
       this.clearSelection();
     this.selBarEl = selBar;
@@ -1138,7 +1209,10 @@ export class InkPagesView extends TextFileView {
     this.renderTextLayer(p);
     this.updateTextLayerMode();
 
+    this.clipLayer = wrapper.createDiv({ cls: "ip-cliplayer" });
+
     this.redrawInk(p);
+    this.refreshMeta();
     live.onpointerdown = (e) => this.onPointerDown(e);
     live.onpointermove = (e) => this.onPointerMove(e);
     // pointerrawupdate fires as soon as input arrives (pointermove is batched
@@ -1196,6 +1270,7 @@ export class InkPagesView extends TextFileView {
     const ctx = this.ink.getContext("2d")!;
     ctx.clearRect(0, 0, this.ink.width, this.ink.height);
     for (const s of p.strokes) drawStroke(ctx, s);
+    this.renderClipLayer(p);
   }
   private clearLive() {
     if (!this.liveCanvas) return;
@@ -1853,6 +1928,7 @@ export class InkPagesView extends TextFileView {
     if (!p || !this.selection.length) return;
     const clones = this.selection.map((s) => {
       const c: Stroke = JSON.parse(JSON.stringify(s));
+      delete c.cid; // the copy isn't part of the tagged clip
       c.points = c.points.map((pt) => [pt[0] + 36, pt[1] + 36, pt[2] ?? 0.5]);
       return c;
     });
@@ -1955,10 +2031,34 @@ export class InkPagesView extends TextFileView {
     this.tagbarEl.empty();
     const tags = this.nb.tags ?? [];
     const props = this.nb.props ?? {};
+    const page = this.nb.pages[this.current];
+    const ptags = page?.tags ?? [];
     const strip = this.tagbarEl.parentElement;
-    const has = tags.length > 0 || Object.keys(props).length > 0;
+    const has = tags.length > 0 || Object.keys(props).length > 0 || ptags.length > 0;
     if (strip) strip.style.display = has ? "flex" : "none";
     if (!has) return;
+    if (ptags.length) {
+      this.tagbarEl.createSpan({ cls: "ip-taglbl", text: `Page ${this.current + 1}` });
+      for (const t of ptags) {
+        const chip = this.tagbarEl.createEl("button", { cls: "ip-chip ip-tagchip ip-pagetag", text: "#" + t });
+        chip.onclick = (e) => {
+          const m = new Menu();
+          m.addItem((i) => i.setTitle("Search this tag").onClick(() => this.openTagSearch(t)));
+          m.addItem((i) => i.setTitle("Edit page tags…").onClick(() => void this.tagPageFlow()));
+          m.addItem((i) =>
+            i.setTitle("Remove from this page").onClick(() => {
+              page.tags = (page.tags || []).filter((x) => x !== t);
+              if (!page.tags.length) page.tags = undefined;
+              this.refreshMeta();
+              this.markDirty();
+            })
+          );
+          m.showAtMouseEvent(e as MouseEvent);
+        };
+      }
+      if (tags.length || Object.keys(props).length)
+        this.tagbarEl.createSpan({ cls: "ip-taglbl", text: "Notebook" });
+    }
     for (const t of tags) {
       const chip = this.tagbarEl.createEl("button", {
         cls: "ip-chip ip-tagchip",
@@ -2082,6 +2182,369 @@ export class InkPagesView extends TextFileView {
     this.refreshMeta();
   }
 
+  // ---- tagging: selections, text boxes, pages --------------------------------
+  // Every tag used anywhere in this notebook (for quick re-use in the editor).
+  private notebookTags(): string[] {
+    const out = new Set<string>(this.nb.tags ?? []);
+    for (const p of this.nb.pages) {
+      (p.tags || []).forEach((t) => out.add(t));
+      for (const c of p.clips || []) c.tags.forEach((t) => out.add(t));
+      for (const tb of p.texts || []) {
+        (tb.tags || []).forEach((t) => out.add(t));
+        hashtagsIn(tb.text || "").forEach((t) => out.add(t));
+      }
+    }
+    return [...out];
+  }
+  private async tagSelectionFlow() {
+    const p = this.pageRef;
+    const sel = this.selection.slice();
+    if (!p || !sel.length) return;
+    // a selection that is exactly one existing clip edits that clip
+    const shared = (sel[0].cid || []).find(
+      (id) => sel.every((s) => s.cid?.includes(id)) && clipStrokes(p, id).length === sel.length
+    );
+    const existing = shared ? (p.clips || []).find((c) => c.id === shared) : undefined;
+    const r = await editTags(this.app, this.plugin, {
+      title: existing ? "Edit tags of this selection" : "Tag this selection",
+      tags: existing?.tags ?? [],
+      note: existing?.note,
+      withNote: true,
+      suggestions: this.notebookTags(),
+      removable: !!existing,
+    });
+    if (!r) return;
+    if (existing) {
+      if (!r.tags.length) await this.removeClip(p, existing);
+      else {
+        existing.tags = r.tags;
+        existing.note = r.note;
+      }
+    } else if (r.tags.length) {
+      const c: Clip = { id: uid(), tags: r.tags, note: r.note, created: new Date().toISOString() };
+      (p.clips ?? (p.clips = [])).push(c);
+      for (const s of sel) (s.cid ?? (s.cid = [])).push(c.id);
+      new Notice(`Tagged ${r.tags.map((t) => "#" + t).join(" ")} — listed in the index note.`);
+    }
+    this.clearSelection();
+    this.renderClipLayer(p);
+    this.markDirty();
+    await this.syncIndexNow();
+  }
+  private async editClipFlow(p: Page, c: Clip) {
+    const r = await editTags(this.app, this.plugin, {
+      title: "Edit tags of this selection",
+      tags: c.tags,
+      note: c.note,
+      withNote: true,
+      suggestions: this.notebookTags(),
+      removable: true,
+    });
+    if (!r) return;
+    if (!r.tags.length) await this.removeClip(p, c);
+    else {
+      c.tags = r.tags;
+      c.note = r.note;
+    }
+    this.renderClipLayer(p);
+    this.markDirty();
+    await this.syncIndexNow();
+  }
+  private async removeClip(p: Page, c: Clip) {
+    p.clips = (p.clips || []).filter((x) => x !== c);
+    for (const s of p.strokes)
+      if (s.cid) {
+        s.cid = s.cid.filter((x) => x !== c.id);
+        if (!s.cid.length) delete s.cid;
+      }
+    if (c.snapshot) await this.trashPath(c.snapshot);
+  }
+  private async trashPath(path: string) {
+    try {
+      const f = this.app.vault.getAbstractFileByPath(path);
+      if (f instanceof TFile) {
+        const fm: any = this.app.fileManager;
+        if (fm.trashFile) await fm.trashFile(f);
+        else await this.app.vault.trash(f, true);
+      }
+    } catch (e) {
+      console.error("InkPages: could not remove", path, e);
+    }
+  }
+  private async tagTextBoxFlow(p: Page, tb: TextBox) {
+    const r = await editTags(this.app, this.plugin, {
+      title: "Tag this text",
+      tags: tb.tags ?? [],
+      suggestions: this.notebookTags(),
+      removable: true,
+    });
+    if (!r) return;
+    tb.tags = r.tags.length ? r.tags : undefined;
+    this.renderClipLayer(p);
+    this.markDirty();
+    await this.syncIndexNow();
+  }
+  private async tagPageFlow() {
+    const p = this.nb.pages[this.current];
+    if (!p) return;
+    const r = await editTags(this.app, this.plugin, {
+      title: `Tag page ${this.current + 1}`,
+      tags: p.tags ?? [],
+      suggestions: this.notebookTags(),
+      removable: true,
+    });
+    if (!r) return;
+    p.tags = r.tags.length ? r.tags : undefined;
+    this.refreshMeta();
+    this.markDirty();
+    await this.syncIndexNow();
+  }
+
+  // On-page markers: a dotted outline + tag chip for each tagged clip, and a
+  // chip on tagged text boxes. Screen only (never exported).
+  private renderClipLayer(p: Page) {
+    const layer = this.clipLayer;
+    if (!layer) return;
+    layer.empty();
+    if (this.plugin.settings.showTagMarkers === false) return;
+    const chip = (x: number, y: number, tags: string[], onClick: (e: MouseEvent) => void) => {
+      const b = layer.createEl("button", { cls: "ip-clipchip", text: tags.map((t) => "#" + t).join(" ") });
+      b.style.left = Math.round(x) + "px";
+      b.style.top = Math.round(Math.max(0, y)) + "px";
+      b.onclick = (e) => onClick(e as MouseEvent);
+      b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    };
+    for (const c of p.clips || []) {
+      if (!c.tags.length) continue;
+      const bb = strokesBBox(clipStrokes(p, c.id));
+      if (!bb) continue;
+      const pad = 10;
+      const box = layer.createDiv({ cls: "ip-clipbox" });
+      box.style.left = bb[0] - pad + "px";
+      box.style.top = bb[1] - pad + "px";
+      box.style.width = bb[2] - bb[0] + pad * 2 + "px";
+      box.style.height = bb[3] - bb[1] + pad * 2 + "px";
+      chip(bb[0] - pad, bb[1] - pad - 36, c.tags, (e) => this.clipMenu(e, p, c));
+    }
+    for (const tb of p.texts || []) {
+      if (tb.link || !tb.tags || !tb.tags.length) continue;
+      chip(tb.x, tb.y - 36, tb.tags, (e) => {
+        const m = new Menu();
+        m.addItem((i) => i.setTitle("Edit tags…").setIcon("hash").onClick(() => void this.tagTextBoxFlow(p, tb)));
+        for (const t of tb.tags || [])
+          m.addItem((i) => i.setTitle(`Search #${t}`).setIcon("search").onClick(() => this.openTagSearch(t)));
+        m.showAtMouseEvent(e);
+      });
+    }
+  }
+  private clipMenu(e: MouseEvent, p: Page, c: Clip) {
+    const m = new Menu();
+    m.addItem((i) => i.setTitle("Edit tags…").setIcon("hash").onClick(() => void this.editClipFlow(p, c)));
+    m.addItem((i) => i.setTitle("Copy link").setIcon("link").onClick(() => this.copyClipLink(c)));
+    for (const t of c.tags)
+      m.addItem((i) => i.setTitle(`Search #${t}`).setIcon("search").onClick(() => this.openTagSearch(t)));
+    m.addItem((i) => i.setTitle("Open index note").setIcon("file-text").onClick(() => void this.openIndexNote()));
+    m.addItem((i) =>
+      i
+        .setTitle("Remove tags")
+        .setIcon("trash-2")
+        .onClick(async () => {
+          await this.removeClip(p, c);
+          this.renderClipLayer(p);
+          this.markDirty();
+          await this.syncIndexNow();
+        })
+    );
+    m.showAtMouseEvent(e);
+  }
+
+  // ---- links into the notebook ----------------------------------------------
+  private inkLinkText(sourcePath = ""): string {
+    if (!this.file) return "";
+    return this.app.metadataCache.fileToLinktext(this.file, sourcePath, false);
+  }
+  private async copyText(text: string, what: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      new Notice(`${what} copied — paste it into any note.`);
+    } catch (_) {
+      new Notice(text, 15000);
+    }
+  }
+  private copyPageLink() {
+    const p = this.nb.pages[this.current];
+    if (!p || !this.file) return;
+    const label = `${this.file.basename} p.${this.current + 1}${p.title ? " · " + p.title : ""}`;
+    void this.copyText(`[[${this.inkLinkText()}#p=${p.id}|${label}]]`, "Link to this page");
+  }
+  private copyClipLink(c: Clip) {
+    if (!this.file) return;
+    const idx = this.nb.pages.findIndex((p) => (p.clips || []).includes(c));
+    const label = `${this.file.basename} p.${idx + 1} ${c.tags.map((t) => "#" + t).join(" ")}`;
+    void this.copyText(`[[${this.inkLinkText()}#c=${c.id}|${label}]]`, "Link to this selection");
+  }
+  // Obsidian passes a link's "#…" part here: [[Notebook.ink#p=<id>]],
+  // [[Notebook.ink#c=<clip id>]] or [[Notebook.ink#page=3]].
+  setEphemeralState(state: any): void {
+    super.setEphemeralState(state);
+    const sub = state && typeof state.subpath === "string" ? state.subpath : "";
+    if (!sub) return;
+    const j = parseSubpath(sub);
+    if (j.pageId || j.clipId || j.pageNum) {
+      this.pendingJump = j;
+      void this.applyPendingJump();
+    }
+  }
+  private async applyPendingJump() {
+    const j = this.pendingJump;
+    if (!j || !this.toolbarEl || !this.nb || !this.nb.pages.length) return;
+    this.pendingJump = null;
+    const pages = this.nb.pages;
+    let idx = -1;
+    if (j.clipId) idx = pages.findIndex((p) => (p.clips || []).some((c) => c.id === j.clipId));
+    if (idx < 0 && j.pageId) idx = pages.findIndex((p) => p.id === j.pageId);
+    if (idx < 0 && j.pageNum) idx = j.pageNum - 1;
+    if (idx < 0 || idx >= pages.length) {
+      new Notice("InkPages: that page or selection no longer exists in this notebook.");
+      return;
+    }
+    if (idx !== this.current || this.pageRef !== pages[idx]) {
+      this.clearSelection();
+      this.current = idx;
+      await this.renderPage();
+    }
+    if (j.clipId) this.flashClip(j.clipId);
+  }
+  // Centre a clip on screen and outline it for a moment.
+  private flashClip(clipId: string) {
+    const p = this.pageRef;
+    if (!p || !this.liveCanvas) return;
+    const bb = strokesBBox(clipStrokes(p, clipId));
+    if (!bb) return;
+    const { w, h } = this.stageSize();
+    const cx = (bb[0] + bb[2]) / 2;
+    const cy = (bb[1] + bb[3]) / 2;
+    this.pan.x = w / 2 - cx * this.scale;
+    this.pan.y = h / 2 - cy * this.scale;
+    this.applyTransform();
+    const ctx = this.liveCtx();
+    const s = 1 / this.scale;
+    ctx.save();
+    ctx.strokeStyle = "#1c1c1c";
+    ctx.lineWidth = 4 * s;
+    ctx.strokeRect(bb[0] - 14, bb[1] - 14, bb[2] - bb[0] + 28, bb[3] - bb[1] + 28);
+    ctx.restore();
+    window.setTimeout(() => {
+      if (!this.drawing && !this.selection.length) this.clearLive();
+    }, 2500);
+  }
+
+  // ---- index note sync -------------------------------------------------------
+  private scheduleIndexSync() {
+    if (this.indexTimer) window.clearTimeout(this.indexTimer);
+    this.indexTimer = window.setTimeout(() => {
+      this.indexTimer = null;
+      void this.syncIndexNow();
+    }, 4000);
+  }
+  private async flushIndexSync() {
+    if (this.indexTimer) {
+      window.clearTimeout(this.indexTimer);
+      this.indexTimer = null;
+      await this.syncIndexNow();
+    }
+  }
+  async openIndexNote() {
+    await this.syncIndexNow(true);
+    const f = await this.getCompanionFile(true);
+    if (f) await this.app.workspace.getLeaf(true).openFile(f);
+  }
+  private clipFolder(): string {
+    return normalizePath(`${this.plugin.settings.assetFolder || "InkPages"}/clips`);
+  }
+  private async ensureFolder(path: string) {
+    const parts = path.split("/");
+    for (let i = 1; i <= parts.length; i++) {
+      const sub = parts.slice(0, i).join("/");
+      if (!(await this.app.vault.adapter.exists(sub))) {
+        try {
+          await this.app.vault.createFolder(sub);
+        } catch (_) {}
+      }
+    }
+  }
+  // (Re)render a clip's PNG snapshot when its strokes changed.
+  private async ensureClipSnapshot(p: Page, c: Clip): Promise<boolean> {
+    const strokes = clipStrokes(p, c.id);
+    if (!strokes.length) return false;
+    const sig = strokesSig(strokes);
+    if (c.snapshot && c.sig === sig && (await this.app.vault.adapter.exists(c.snapshot))) return false;
+    const bb = strokesBBox(strokes)!;
+    const pad = 16;
+    const bw = bb[2] - bb[0] + pad * 2;
+    const bh = bb[3] - bb[1] + pad * 2;
+    const k = Math.min(1, 700 / Math.max(bw, bh));
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(8, Math.round(bw * k));
+    cv.height = Math.max(8, Math.round(bh * k));
+    const ctx = cv.getContext("2d")!;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.scale(k, k);
+    ctx.translate(pad - bb[0], pad - bb[1]);
+    for (const s of strokes) drawStroke(ctx, s);
+    const png: ArrayBuffer | null = await new Promise((res) =>
+      cv.toBlob((b) => (b ? b.arrayBuffer().then(res, () => res(null)) : res(null)), "image/png")
+    );
+    if (!png) return false;
+    const folder = this.clipFolder();
+    await this.ensureFolder(folder);
+    const path = normalizePath(`${folder}/${c.id}.png`);
+    const existing = this.app.vault.getAbstractFileByPath(path);
+    if (existing instanceof TFile) await this.app.vault.modifyBinary(existing, png);
+    else await this.app.vault.createBinary(path, png);
+    c.snapshot = path;
+    c.sig = sig;
+    return true;
+  }
+  // Rebuild the generated block of the index note (only writes on change).
+  async syncIndexNow(force = false) {
+    if (!this.file || !this.nb) return;
+    if (this.indexSyncing) {
+      this.indexAgain = true;
+      return;
+    }
+    this.indexSyncing = true;
+    try {
+      let snapChanged = false;
+      for (const p of this.nb.pages)
+        for (const c of p.clips || [])
+          if (c.tags.length) snapChanged = (await this.ensureClipSnapshot(p, c)) || snapChanged;
+      if (snapChanged) {
+        this.data = serializeNotebook(this.nb);
+        this.requestSave();
+      }
+      let f = await this.getCompanionFile(false);
+      if (!f) {
+        if (!force && !hasIndexableContent(this.nb)) return;
+        f = await this.getCompanionFile(true);
+        if (!f) return;
+      }
+      const block = buildIndexBlock(this.nb, this.inkLinkText(f.path));
+      const cur = await this.app.vault.cachedRead(f);
+      if (upsertBlock(cur, block) !== cur)
+        await this.app.vault.process(f, (data) => upsertBlock(data, block));
+    } catch (e) {
+      console.error("InkPages: index note sync failed", e);
+    } finally {
+      this.indexSyncing = false;
+      if (this.indexAgain) {
+        this.indexAgain = false;
+        void this.syncIndexNow();
+      }
+    }
+  }
+
   // ---- overview (thumbnails + TOC + tags) -----------------------------------
   private drawThumb(page: Page, canvas: HTMLCanvasElement) {
     const maxW = 150;
@@ -2202,6 +2665,9 @@ export class InkPagesView extends TextFileView {
     const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
     const dec = bar.createSpan({ cls: "ip-th", text: "A−" });
     const inc = bar.createSpan({ cls: "ip-th", text: "A+" });
+    const tagB = bar.createSpan({ cls: "ip-th", text: "#" });
+    tagB.setAttr("aria-label", "Tag this text");
+    tagB.onclick = () => void this.tagTextBoxFlow(p, tb);
     const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕" });
 
     const body = el.createDiv({ cls: "ip-text-body" });
@@ -2219,6 +2685,7 @@ export class InkPagesView extends TextFileView {
       tb.text = body.innerText;
       this.markDirty();
     });
+    body.addEventListener("focusout", () => this.renderClipLayer(p));
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
 
     dec.onclick = () => {

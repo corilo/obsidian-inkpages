@@ -9,7 +9,9 @@ import { drawPageTemplateToCanvas } from "./templates";
 import { withTimeout, errText } from "./util";
 import type InkPagesPlugin from "./main";
 
-export const TEMPLATE_FOLDER = "InkPages templates";
+export function templateFolder(plugin: InkPagesPlugin): string {
+  return normalizePath(`${plugin.settings.assetFolder || "InkPages"}/templates`);
+}
 const IMAGE_EXT = ["png", "jpg", "jpeg", "webp", "gif", "bmp"];
 
 // ---- image loading (cached, blob URLs so canvases stay readable) ----------
@@ -57,7 +59,7 @@ export function loadVaultImage(app: App, path: string): Promise<HTMLImageElement
 export function drawPageBackground(ctx: CanvasRenderingContext2D, page: Page): boolean {
   if (page.template === "image") {
     ctx.save();
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = page.bgColor || "#ffffff";
     ctx.fillRect(0, 0, page.w, page.h);
     const img = page.bgImage ? cachedVaultImage(page.bgImage) : null;
     if (img) ctx.drawImage(img, 0, 0, page.w, page.h);
@@ -80,12 +82,16 @@ async function uniquePath(app: App, base: string, ext: string) {
   return p;
 }
 
-async function ensureFolder(app: App) {
-  if (!(await app.vault.adapter.exists(TEMPLATE_FOLDER))) {
-    try {
-      await app.vault.createFolder(TEMPLATE_FOLDER);
-    } catch (_) {
-      /* created concurrently */
+async function ensureFolder(app: App, folder: string) {
+  const parts = folder.split("/");
+  for (let i = 1; i <= parts.length; i++) {
+    const sub = parts.slice(0, i).join("/");
+    if (!(await app.vault.adapter.exists(sub))) {
+      try {
+        await app.vault.createFolder(sub);
+      } catch (_) {
+        /* created concurrently */
+      }
     }
   }
 }
@@ -135,8 +141,9 @@ async function saveImageTemplate(
     out = await canvasToPng(c);
     ext = "png";
   }
-  await ensureFolder(app);
-  const path = await uniquePath(app, `${TEMPLATE_FOLDER}/${safeName(name)}`, ext);
+  const folder = templateFolder(plugin);
+  await ensureFolder(app, folder);
+  const path = await uniquePath(app, `${folder}/${safeName(name)}`, ext);
   await app.vault.createBinary(path, out);
   return addToLibrary(plugin, name, path, img.naturalWidth, img.naturalHeight);
 }
@@ -173,9 +180,10 @@ async function pdfPageTemplate(
   // 1.5x the page pixel width: crisp when zoomed, still light on memory
   await withTimeout(renderPdfPage(doc.doc, n, c, 1860), 30000, "rendering the PDF page timed out");
   const png = await canvasToPng(c);
-  await ensureFolder(plugin.app);
+  const folder = templateFolder(plugin);
+  await ensureFolder(plugin.app, folder);
   const base = `${name} p${n}`;
-  const path = await uniquePath(plugin.app, `${TEMPLATE_FOLDER}/${safeName(base)}`, "png");
+  const path = await uniquePath(plugin.app, `${folder}/${safeName(base)}`, "png");
   await plugin.app.vault.createBinary(path, png);
   return addToLibrary(plugin, base, path, c.width, c.height);
 }
