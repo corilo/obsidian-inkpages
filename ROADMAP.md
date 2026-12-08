@@ -18,8 +18,12 @@ were already done or didn't hold up are noted at the bottom of this list.)*
 - [ ] **P1. Measure on a real Boox first** — turn on *Show pen latency stats*,
   write a page in each pen type, note the numbers (pen‑down → first ink,
   pen‑up time, save time) for fast and normal refresh. Every later speed item
-  is judged against these. No predicted/extrapolated points (they cause
-  overshoot on e‑ink) and no file‑format change unless the numbers demand it.
+  is judged against these. No file‑format change unless the numbers demand it.
+  *(Dec 2026: a video from the device shows ink ~150–200 ms behind the pen on
+  fast strokes, mostly WebView + e‑ink refresh. v0.22 adds an opt‑in "Draw
+  ahead of the pen" (25/50 ms extrapolation, capped, wiped every event and on
+  pen‑up). Still wanted: the stats numbers in Fast/Ultrafast refresh, with and
+  without it.)*
 - [x] **P2. Partial redraws for eraser & selection** — keep a bounding box per
   stroke; the eraser repaints only the area of the strokes it removed instead
   of the whole page. While moving / resizing / rotating a lasso selection,
@@ -110,7 +114,12 @@ stay as they are.
   z‑order (front/back), non‑uniform resize, rotate with angle snap.
 - [ ] **9. Shape recognition** — draw a rough shape, snap it to a clean one.
 - [ ] **10. Ruler / straight‑edge** + snapping to existing strokes & angles.
-- [ ] **11. Layers** — per‑page layers with show/hide/lock/reorder.
+- [x] **11. Layers** — per‑page layers with show/hide/lock/reorder.
+  *(v0.22: Layers panel on the rail; add, pick, hide, lock, rename, move,
+  merge down, delete with undo; eraser and lasso stay on the current layer;
+  hidden layers skipped in thumbnails and export.)*
+- [x] **11b. Lined areas** — drag a box on any page (PDF pages too) and add
+  lines / a grid inside it, on this page, all pages or a range. *(v0.22)*
 
 ### Objects & media
 - [ ] **12. Insert images** — from file (and camera where available); move,
@@ -158,7 +167,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.21)
+## Already shipped (v0.1 → v0.22)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -169,7 +178,8 @@ stay as they are.
       v0.16 writing‑latency pass; v0.17 eraser modes; v0.18 two‑page spread
       in landscape + scroll lock; v0.19 partial redraws for eraser and
       selection, page/desk contrast; v0.20 lines per page; v0.21 pages panel
-      (thumbnails, PDF outline, tags).
+      (thumbnails, PDF outline, tags); v0.22 lined areas, layers, draw
+      ahead of the pen.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

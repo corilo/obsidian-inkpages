@@ -58,6 +58,8 @@ interface InkPagesSettings {
   fastInk: boolean;
   // show pen latency numbers in the bottom bar
   showInputStats: boolean;
+  // draw a short guessed line ahead of the pen to hide display lag
+  penPredict: "off" | "short" | "long";
   defaultTemplate: TemplateId;
   defaultPageSize: PageSize;
   onlineOCR: boolean;
@@ -97,6 +99,7 @@ const DEFAULTS: InkPagesSettings = {
   scrollLock: false,
   fastInk: true,
   showInputStats: false,
+  penPredict: "off",
   defaultTemplate: "lined",
   defaultPageSize: "a4",
   onlineOCR: false,
@@ -482,6 +485,23 @@ class InkPagesSettingTab extends PluginSettingTab {
           this.plugin.settings.fastInk = v;
           await this.plugin.saveSettings();
         })
+      );
+
+    new Setting(containerEl)
+      .setName("Draw ahead of the pen")
+      .setDesc(
+        "While you write, draw a short guessed line from the last pen sample towards where the " +
+          "pen is heading, and replace it with the real ink as samples arrive. Hides part of the " +
+          "screen's lag; on sharp turns the guess can overshoot for a moment. Needs Low-latency ink."
+      )
+      .addDropdown((d) =>
+        d
+          .addOptions({ off: "Off", short: "A little (about 25 ms)", long: "More (about 50 ms)" })
+          .setValue(this.plugin.settings.penPredict || "off")
+          .onChange(async (v) => {
+            this.plugin.settings.penPredict = v as any;
+            await this.plugin.saveSettings();
+          })
       );
 
     new Setting(containerEl)

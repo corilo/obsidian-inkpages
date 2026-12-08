@@ -6,8 +6,9 @@
 
 import { PDFDocument, rgb, LineCapStyle, StandardFonts } from "pdf-lib";
 import { Notebook, Page, PAGE_PT, PX_TO_PT } from "./model";
-import { geometryForPage } from "./templates";
+import { geometryForPage, areaLines } from "./templates";
 import { penPathRuns, polylinePath, penOpts, pencilFlatColor } from "./ink";
+import { hiddenLayers, strokeVisible } from "./layers";
 
 function hexToRgb(hex: string) {
   let h = hex.replace("#", "").trim();
@@ -30,8 +31,9 @@ function scalePath(d: string, scale: number): string {
 
 function drawPageStrokes(page: any, p: Page, scale: number) {
   const Hpt = page.getHeight();
+  const hidden = hiddenLayers(p); // hidden layers are left out of the PDF
   for (const s of p.strokes) {
-    if (!s.points.length) continue;
+    if (!s.points.length || !strokeVisible(hidden, s)) continue;
     if (s.tool === "highlighter") {
       const d = scalePath(polylinePath(s.points), scale);
       page.drawSvgPath(d, {
@@ -146,6 +148,19 @@ async function drawPageImages(
   }
 }
 
+function drawLinesPdf(page: any, lines: ReturnType<typeof areaLines>, scale: number) {
+  const Hpt = page.getHeight();
+  for (const l of lines) {
+    page.drawLine({
+      start: { x: l.x1 * scale, y: Hpt - l.y1 * scale },
+      end: { x: l.x2 * scale, y: Hpt - l.y2 * scale },
+      thickness: Math.max(0.3, l.width * scale),
+      color: hexToRgb(l.color),
+      dashArray: l.dash ? l.dash.map((n) => n * scale) : undefined,
+    });
+  }
+}
+
 async function drawTemplate(
   out: PDFDocument,
   page: any,
@@ -174,15 +189,7 @@ async function drawTemplate(
     }
   }
   const g = geometryForPage(p);
-  for (const l of g.lines) {
-    page.drawLine({
-      start: { x: l.x1 * scale, y: Hpt - l.y1 * scale },
-      end: { x: l.x2 * scale, y: Hpt - l.y2 * scale },
-      thickness: Math.max(0.3, l.width * scale),
-      color: hexToRgb(l.color),
-      dashArray: l.dash ? l.dash.map((n) => n * scale) : undefined,
-    });
-  }
+  drawLinesPdf(page, g.lines, scale);
   for (const d of g.dots) {
     page.drawCircle({
       x: d.x * scale,
@@ -228,6 +235,7 @@ export async function exportNotebookToPdf(
         const [copied] = await out.copyPages(srcDoc, [p.pdfPage - 1]);
         out.addPage(copied);
         const scale = copied.getWidth() / p.w;
+        drawLinesPdf(copied, areaLines(p), scale);
         await drawPageImages(out, copied, p, scale, readBinary);
         drawPageStrokes(copied, p, scale);
         drawPageTexts(copied, p, scale, font);

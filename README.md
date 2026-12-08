@@ -21,6 +21,19 @@ tablet), in the spirit of BOOX Notes:
   dashed / dotted), color, and an optional red margin rule. (Pages made
   before v0.20 keep their exact spacing until you change their ruling.)
   Apply it to this page, all pages, or set it as the default for new pages.
+- **Lined areas on any page, PDF pages included** (v0.22) — *Insert → Lined
+  area…*, drag a box over the part of the page that needs room to write
+  (a margin, the space under a question), and choose how many lines, an
+  optional grid, style and colour, with a live preview. Add it to this page,
+  all pages, or a page range; it is drawn under your ink, shows in
+  thumbnails and in the exported PDF, and can be removed (this page / all
+  pages) from the Insert menu. Undo works for all of it.
+- **Layers, per page** (v0.22) — the **Layers** button on the left rail
+  opens a small panel: add layers, pick the one you write on, **hide** or
+  **lock** a layer, rename, move up/down, merge into the layer below, or
+  delete (with undo). The eraser and lasso only touch the layer you're on;
+  hidden layers are left out of thumbnails and the PDF export. A page with a
+  single layer stores nothing extra.
 - **Handwriting** with pressure-sensitive pen, highlighter, and a stroke eraser.
 - **Pinch-zoom & pan with your fingers** while the pen keeps drawing, plus
   **saved views** (★) you can name and jump back to.
@@ -131,7 +144,8 @@ the correctly-named `inkpages/` folder — just unzip it into
 
 **Screen layout (BOOX Notes style)**
 - **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
-  Text | **Insert** · **Paper** (page template gallery) · **Pages** (thumbnails, outline, tags).
+  Text · **Layers** (the badge shows which layer you're on when a page has
+  more than one) | **Insert** · **Paper** (page template gallery) · **Pages** (thumbnails, outline, tags).
 - **Top strip**: your **pen presets**, undo / redo, Export.
 - **Bottom bar**: ‹ page › · add page (pick template) · duplicate · delete ·
   zoom − / + / fit · ★ saved views.
@@ -237,6 +251,17 @@ the correctly-named `inkpages/` folder — just unzip it into
     Older notebooks are converted when you open them.
   - Pen and touch events on the page no longer bubble up to Obsidian's
     own gesture handlers.
+  - **Draw ahead of the pen** (v0.22, *Settings*, off by default): draws a
+    short guessed line from the last pen sample in the direction the pen is
+    moving (about 25 or 50 ms ahead, at most ~7 mm), and replaces it with the
+    real ink as samples arrive. It hides part of the screen's lag; on sharp
+    turns the guess can overshoot for a moment. It is never saved.
+  - Where the rest of the lag comes from: a slow-motion video of a Boox
+    (Dec 2026) showed the ink about 150–200 ms behind the pen tip on fast
+    strokes. InkPages' own work per pen sample is well under a millisecond;
+    the rest is Android's WebView compositor and the e-ink refresh. That is
+    why the refresh mode above matters most. BOOX's own Notes app draws through
+    a native pen path that web apps such as Obsidian can't use.
   - *Settings → Show pen latency stats* prints, after each stroke, how long
     pen events waited (`wait avg/max`), the draw time, the pen's sample
     rate and whether the low-latency layer is active. *Settings →

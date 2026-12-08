@@ -5,7 +5,7 @@
 
 import { App, Modal, FuzzySuggestModal, Notice, TFile, normalizePath } from "obsidian";
 import { Page, UserTemplate } from "./model";
-import { drawPageTemplateToCanvas } from "./templates";
+import { drawPageTemplateToCanvas, drawPageAreas } from "./templates";
 import { withTimeout, errText } from "./util";
 import type InkPagesPlugin from "./main";
 
@@ -64,6 +64,7 @@ export function drawPageBackground(ctx: CanvasRenderingContext2D, page: Page): b
     const img = page.bgImage ? cachedVaultImage(page.bgImage) : null;
     if (img) ctx.drawImage(img, 0, 0, page.w, page.h);
     ctx.restore();
+    drawPageAreas(ctx, page);
     return !!img || !page.bgImage;
   }
   drawPageTemplateToCanvas(ctx, page);

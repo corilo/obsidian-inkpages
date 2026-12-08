@@ -78,6 +78,8 @@ export interface Stroke {
   pen?: PenType;
   // ids of the tagged clips this stroke belongs to
   cid?: string[];
+  // layer id (see Page.layers); missing = BASE_LAYER
+  layer?: string;
   // Each point is [x, y, pressure]. Coordinates are in the page's own
   // pixel space (page.w x page.h), independent of on-screen zoom.
   points: number[][];
@@ -127,6 +129,28 @@ export interface ImageObj {
   path: string;
 }
 
+// Ruled lines drawn only inside a rectangle of a page (e.g. the blank
+// margin of a PDF page). Page pixels; the rule's line count spreads the
+// lines over the rectangle's height.
+export interface LinedArea {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  rule: RuleSpec;
+}
+
+// A layer of handwriting on a page. Strokes name their layer (Stroke.layer);
+// strokes without one are on the page's first layer, BASE_LAYER.
+export interface Layer {
+  id: string;
+  name: string;
+  hidden?: boolean;
+  locked?: boolean;
+}
+export const BASE_LAYER = "base";
+
 export interface Page {
   id: string;
   kind: PageKind;
@@ -153,6 +177,12 @@ export interface Page {
   links?: string[];
   // page setup: background colour (template pages)
   bgColor?: string;
+  // ruled areas drawn on top of the page background, under the ink
+  areas?: LinedArea[];
+  // handwriting layers, bottom to top (absent = one layer, BASE_LAYER).
+  // p.strokes is always kept sorted by layer, so drawing in array order
+  // draws the layers in order.
+  layers?: Layer[];
 }
 
 // A saved zoom/pan view the user can jump back to. zoom is relative to

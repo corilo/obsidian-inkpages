@@ -29,8 +29,11 @@ import {
   UserTemplate,
   Clip,
   pageDims,
+  LinedArea,
+  Layer,
+  BASE_LAYER,
 } from "./model";
-import { TEMPLATE_LABELS, TEMPLATE_GROUPS } from "./templates";
+import { TEMPLATE_LABELS, TEMPLATE_GROUPS, drawPageAreas, linesInRect, drawLines } from "./templates";
 import { TemplateGalleryModal, ApplyScope, PageSetup } from "./templates-modal";
 import {
   drawStroke,
@@ -44,6 +47,7 @@ import {
   forgetBounds,
   unionRect,
   rectsOverlap,
+  penWidth,
 } from "./ink";
 import { withTimeout, errText } from "./util";
 import {
@@ -88,7 +92,18 @@ import { exportNotebookToPdf } from "./export";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { snapToTemplate, snapAngle } from "./snap";
 import { captureHandwrittenText } from "./capture";
-import { PagesPanel, OutlineEntry } from "./pages-panel";
+import { PagesPanel, OutlineEntry, TextPrompt } from "./pages-panel";
+import { AreaModal, AreaChoice } from "./area-modal";
+import {
+  pageLayers,
+  layerIdOf,
+  sortStrokes,
+  insertStroke,
+  hiddenLayers,
+  strokeVisible,
+  newLayer,
+  tidyLayers,
+} from "./layers";
 import { openBibleInsert } from "./bible/modal";
 import type InkPagesPlugin from "./main";
 
@@ -114,6 +129,8 @@ interface TransformState {
 const SEL_PAD = 14; // screen px
 const HANDLE = 9; // screen px half-size
 const ROT_OFF = 34; // screen px
+
+type LayerSnap = { layers: Layer[] | undefined; strokes: Stroke[]; ids: (string | undefined)[] };
 
 export class InkPagesView extends TextFileView {
   plugin: InkPagesPlugin;
@@ -174,6 +191,18 @@ export class InkPagesView extends TextFileView {
   // width only when a notebook opens, on "Fit width", when the two-page view
   // is switched, and when the screen width changes (refitNext).
   private viewReady = false;
+  // "Lined area": waiting for a box to be dragged, and the box being dragged
+  private areaPickOn = false;
+  // layers: the layer you're working on per page, the rail button, popover
+  private activeLayerOf = new WeakMap<Page, string>();
+  private layersBtn?: HTMLElement;
+  private layersEl: HTMLElement | null = null;
+  private layersOutside = (e: PointerEvent) => {
+    const t = e.target as Node;
+    if (this.layersEl && !this.layersEl.contains(t) && !this.layersBtn?.contains(t) && !(t as HTMLElement).closest?.(".menu, .modal-container"))
+      this.closeLayers();
+  };
+  private areaPick: { a: number[]; b: number[] } | null = null;
   // pages panel (thumbnails / outline / tags) and its caches
   private panel: PagesPanel | null = null;
   private pagesBtn?: HTMLElement;
@@ -201,6 +230,12 @@ export class InkPagesView extends TextFileView {
   private fastOn = false; // the stroke in progress is drawn on the fast layer
   private fastDirty = false; // fast layer still shows committed strokes
   private fastClearPending = false;
+  // "draw ahead of the pen": a guessed segment past the last sample, on its
+  // own layer so it can be wiped each event without touching real ink
+  private predInk?: HTMLCanvasElement;
+  private predCtx?: CanvasRenderingContext2D;
+  private predBox: Rect | null = null;
+  private recent: { x: number; y: number; t: number }[] = [];
   private liveTouched = false; // page live canvas has something on it
   // ---- saving off the writing path ----
   private savePending = false;
@@ -831,6 +866,8 @@ export class InkPagesView extends TextFileView {
     er.createDiv({ cls: "ip-sidebtn-dot" });
     this.sideBtn(side, "lasso", "Select", () => this.setTool("select"), "select");
     this.sideBtn(side, "type", "Text", () => this.setTool("text"), "text");
+    this.layersBtn = this.sideBtn(side, "layers", "Layers", () => this.toggleLayers());
+    this.layersBtn.createDiv({ cls: "ip-sidebtn-badge" });
     side.createDiv({ cls: "ip-side-sep" });
     this.sideBtn(side, "plus-circle", "Insert", (e) => this.insertMenu(e));
     this.sideBtn(side, "layout-grid", "Paper", () => this.openTemplateGallery());
@@ -868,6 +905,19 @@ export class InkPagesView extends TextFileView {
     menu.addItem((i) =>
       i.setTitle("Bible verse…").setIcon("book-open").onClick(() => this.insertVerseFlow())
     );
+    menu.addItem((i) =>
+      i.setTitle("Lined area… (drag a box)").setIcon("align-justify").onClick(() => this.startAreaPick())
+    );
+    const pa = this.pageRef?.areas?.length || 0;
+    const allA = this.nb.pages.reduce((n, p) => n + (p.areas?.length || 0), 0);
+    if (pa)
+      menu.addItem((i) =>
+        i.setTitle(`Remove lined areas on this page (${pa})`).setIcon("eraser").onClick(() => this.removeAreas(false))
+      );
+    if (allA > pa)
+      menu.addItem((i) =>
+        i.setTitle(`Remove lined areas on all pages (${allA})`).setIcon("eraser").onClick(() => this.removeAreas(true))
+      );
     menu.addSeparator();
     menu.addItem((i) =>
       i.setTitle("Tag this page…").setIcon("hash").onClick(() => void this.tagPageFlow())
@@ -1410,6 +1460,8 @@ export class InkPagesView extends TextFileView {
     this.initTransform(false, !this.refitNext);
     this.refitNext = false;
     this.syncPanel();
+    this.updateLayerBadge();
+    if (this.layersEl) this.renderLayers();
   }
   private async buildSlot(spread: HTMLElement, index: number, gen: number): Promise<Slot | null> {
     const p = this.nb.pages[index];
@@ -1469,6 +1521,7 @@ export class InkPagesView extends TextFileView {
               );
             }
           }
+          drawPageAreas(bg.getContext("2d")!, p);
         } catch (e) {
           if (gen !== this.renderGen) return null;
           console.error("InkPages: render page failed", e);
@@ -1751,7 +1804,8 @@ export class InkPagesView extends TextFileView {
     if (!this.drawing) this.fastClearNow();
     const ctx = this.ink.getContext("2d")!;
     ctx.clearRect(0, 0, this.ink.width, this.ink.height);
-    for (const s of p.strokes) drawStroke(ctx, s);
+    const hidden = hiddenLayers(p);
+    for (const s of p.strokes) if (strokeVisible(hidden, s)) drawStroke(ctx, s);
     this.renderClipLayer(p);
     this.redrawCount.full++;
   }
@@ -1788,9 +1842,10 @@ export class InkPagesView extends TextFileView {
     }
     const sx = sc.getContext("2d")!;
     sx.clearRect(x0, y0, w, h);
+    const hidden = hiddenLayers(p);
     for (const s of p.strokes) {
       if (skip && skip.has(s)) continue;
-      if (rectsOverlap(strokeBounds(s), area)) drawStroke(sx, s);
+      if (strokeVisible(hidden, s) && rectsOverlap(strokeBounds(s), area)) drawStroke(sx, s);
     }
     const ctx = this.ink.getContext("2d")!;
     ctx.clearRect(x0, y0, w, h);
@@ -1838,6 +1893,22 @@ export class InkPagesView extends TextFileView {
       this.fastInk = c;
       this.fastCtx = ctx;
       this.fastDirty = false;
+      this.predInk?.remove();
+      this.predInk = this.predCtx = undefined;
+    }
+    if (this.predictMs() > 0 && (!this.predInk || !this.predInk.isConnected)) {
+      const c = st.createEl("canvas", { cls: "ip-fastink ip-predink" });
+      let ctx: CanvasRenderingContext2D | null = null;
+      try {
+        ctx = c.getContext("2d", { desynchronized: true } as any) as CanvasRenderingContext2D | null;
+      } catch (_) {}
+      if (!ctx) ctx = c.getContext("2d");
+      if (ctx) {
+        ctx.save();
+        this.predInk = c;
+        this.predCtx = ctx;
+        this.predBox = null;
+      } else c.remove();
     }
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1, Math.round(st.clientWidth * dpr));
@@ -1850,6 +1921,15 @@ export class InkPagesView extends TextFileView {
       c.style.height = st.clientHeight + "px";
       this.fastCtx!.save();
       this.fastDirty = false;
+    }
+    const pc = this.predInk;
+    if (pc && (pc.width !== w || pc.height !== h)) {
+      pc.width = w;
+      pc.height = h;
+      pc.style.width = st.clientWidth + "px";
+      pc.style.height = st.clientHeight + "px";
+      this.predCtx!.save();
+      this.predBox = null;
     }
     return this.fastCtx!;
   }
@@ -1868,9 +1948,86 @@ export class InkPagesView extends TextFileView {
     ctx.beginPath();
     ctx.rect(0, 0, live.width, live.height);
     ctx.clip();
+    const pc = this.predCtx;
+    if (pc) {
+      this.predClear();
+      pc.restore();
+      pc.save();
+      pc.setTransform(k, 0, 0, k, (r.left - sr.left) * dpr, (r.top - sr.top) * dpr);
+      pc.beginPath();
+      pc.rect(0, 0, live.width, live.height);
+      pc.clip();
+    }
+    this.recent = [];
     return true;
   }
+  private predictMs() {
+    if (this.plugin.settings.fastInk === false) return 0;
+    const m = this.plugin.settings.penPredict;
+    return m === "short" ? 25 : m === "long" ? 50 : 0;
+  }
+  private predClear() {
+    const b = this.predBox;
+    if (!b || !this.predCtx) return;
+    this.predCtx.clearRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+    this.predBox = null;
+  }
+  // From the end of the painted ink (the midpoint before the last sample)
+  // through the last sample to where the pen should be \`ms\` from now, by
+  // the velocity of the last ~30 ms of samples. Capped, and dropped when the
+  // pen is (nearly) still.
+  private drawPrediction() {
+    const ms = this.predictMs();
+    const ctx = this.predCtx;
+    this.predClear();
+    if (!ms || !ctx || !this.fastOn || this.tool !== "pen") return;
+    const pts = this.cur;
+    const rc = this.recent;
+    if (pts.length < 2 || rc.length < 2) return;
+    const last = rc[rc.length - 1];
+    let k = rc.length - 2;
+    while (k > 0 && last.t - rc[k].t < 30) k--;
+    const dt = last.t - rc[k].t;
+    if (dt <= 0 || dt > 120) return;
+    const vx = (last.x - rc[k].x) / dt;
+    const vy = (last.y - rc[k].y) / dt;
+    const live = this.liveCanvas!;
+    const scale = live.width / PAGE_PX.a4.w;
+    const sp = Math.hypot(vx, vy);
+    if (sp < 0.05 * scale) return; // px per ms: the pen is basically still
+    let dx = vx * ms;
+    let dy = vy * ms;
+    const cap = 45 * scale;
+    const d = Math.hypot(dx, dy);
+    if (d > cap) (dx *= cap / d), (dy *= cap / d);
+    const a = pts[pts.length - 2];
+    const b = pts[pts.length - 1];
+    const sx = (a[0] + b[0]) / 2;
+    const sy = (a[1] + b[1]) / 2;
+    const ex = b[0] + dx;
+    const ey = b[1] + dy;
+    const w = Math.max(1, penWidth(this.size, b[2] || 0.5, this.ps));
+    ctx.save();
+    ctx.strokeStyle = this.color;
+    ctx.lineWidth = w;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(b[0], b[1]);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.restore();
+    const pad = w + 2;
+    this.predBox = [
+      Math.min(sx, b[0], ex) - pad,
+      Math.min(sy, b[1], ey) - pad,
+      Math.max(sx, b[0], ex) + pad,
+      Math.max(sy, b[1], ey) + pad,
+    ];
+  }
   private fastClearNow() {
+    this.predClear();
     this.fastClearPending = false;
     if (!this.fastCtx || !this.fastInk || !this.fastDirty) return;
     const ctx = this.fastCtx;
@@ -2037,10 +2194,18 @@ export class InkPagesView extends TextFileView {
       if (ev.timeStamp <= this.lastSampleTs) continue;
       this.lastSampleTs = ev.timeStamp;
       this.pushPoint(ev);
+      const q = this.cur[this.cur.length - 1];
+      if (q) {
+        this.recent.push({ x: q[0], y: q[1], t: ev.timeStamp });
+        if (this.recent.length > 16) this.recent.shift();
+      }
       this.stats.samples++;
       added = true;
     }
-    if (added) this.drawFreeLive();
+    if (added) {
+      this.drawFreeLive();
+      if (this.predCtx) this.drawPrediction();
+    }
   }
 
   // ---- touch gestures -------------------------------------------------------
@@ -2243,8 +2408,10 @@ export class InkPagesView extends TextFileView {
   private eraserMode() {
     return this.plugin.settings.eraserMode || "stroke";
   }
+  // Can the eraser take this stroke? Same colour filter, and with layers
+  // only strokes on the layer you're working on.
   private colorOk(s: Stroke) {
-    return !this.eraseColor || s.color.toLowerCase() === this.eraseColor;
+    return this.canEdit(s) && (!this.eraseColor || s.color.toLowerCase() === this.eraseColor);
   }
   private queueInkRedraw() {
     if (this.inkRedrawQueued) return;
@@ -2404,7 +2571,7 @@ export class InkPagesView extends TextFileView {
     const p = this.pageRef;
     if (!p) return;
     const color = this.eraseColor;
-    const count = p.strokes.filter((s) => !color || s.color.toLowerCase() === color).length;
+    const count = p.strokes.filter((s) => this.colorOk(s)).length;
     if (!count) {
       new Notice(color ? `No ${this.colorTitle(color).toLowerCase()} ink on this page.` : "This page has no ink.");
       return;
@@ -2416,7 +2583,7 @@ export class InkPagesView extends TextFileView {
       `This removes ${count} stroke${count === 1 ? "" : "s"}. Text boxes and images stay. Undo brings the ink back.`,
       "Clear",
       () => {
-        const removed = this.removeStrokes(p, (s) => !color || s.color.toLowerCase() === color);
+        const removed = this.removeStrokes(p, (s) => this.colorOk(s));
         this.clearSelection();
         this.redrawInk(p);
         this.pushEraseUndo(p, removed);
@@ -2430,6 +2597,15 @@ export class InkPagesView extends TextFileView {
     const live = this.liveCanvas!;
     const p = this.pageRef!;
     e.preventDefault();
+    // (the lasso still works: it can pick text boxes and images, and skips
+    // strokes on other layers by itself)
+    if (!this.areaPickOn && this.tool !== "select" && p.layers && p.layers.length > 1) {
+      const l = this.activeLayer(p);
+      if (l.locked || l.hidden) {
+        new Notice(`"${l.name}" is ${l.locked ? "locked" : "hidden"}. Pick another layer, or ${l.locked ? "unlock" : "show"} it, in Layers.`);
+        return;
+      }
+    }
     this.activePointerId = e.pointerId;
     try {
       live.setPointerCapture(e.pointerId);
@@ -2442,6 +2618,11 @@ export class InkPagesView extends TextFileView {
   }
   private beginGesture(e: PointerEvent) {
     let [x, y] = this.toPage(e);
+    if (this.areaPickOn) {
+      this.areaPick = { a: [x, y], b: [x, y] };
+      this.drawAreaPick();
+      return;
+    }
 
     if (this.tool === "eraser") {
       this.drawing = true;
@@ -2470,6 +2651,11 @@ export class InkPagesView extends TextFileView {
     if (e.pointerId !== this.activePointerId) return;
     e.preventDefault();
     const [x, y] = this.toPage(e);
+    if (this.areaPick) {
+      this.areaPick.b = [x, y];
+      this.drawAreaPick();
+      return;
+    }
 
     if (this.tool === "eraser") {
       if (!this.drawing) return;
@@ -2497,6 +2683,7 @@ export class InkPagesView extends TextFileView {
 
   private penUp(e: PointerEvent) {
     if (e.pointerId !== this.activePointerId) return;
+    this.predClear(); // the guess must never outlive the stroke
     try {
       this.liveCanvas!.releasePointerCapture(e.pointerId);
     } catch (_) {}
@@ -2508,6 +2695,10 @@ export class InkPagesView extends TextFileView {
   private endGesture(e: PointerEvent) {
     const p = this.pageRef!;
     const [x, y] = this.toPage(e);
+    if (this.areaPick) {
+      this.finishAreaPick();
+      return;
+    }
 
     if (this.tool === "eraser") {
       if (this.drawing) this.finishErase(p);
@@ -2597,15 +2788,23 @@ export class InkPagesView extends TextFileView {
     );
   }
   private commitStroke(p: Page, stroke: Stroke) {
-    p.strokes.push(stroke);
-    if (this.ink) drawStroke(this.ink.getContext("2d")!, stroke);
+    if (p.layers && p.layers.length > 1) {
+      const l = this.activeLayer(p);
+      if (l.id !== BASE_LAYER) stroke.layer = l.id;
+    }
+    const at = insertStroke(p, stroke);
+    if (this.ink) {
+      // on top of everything: just draw it; under a higher layer: repaint there
+      if (at === p.strokes.length - 1) drawStroke(this.ink.getContext("2d")!, stroke);
+      else this.redrawInkRect(p, strokeBounds(stroke));
+    }
     this.pushUndo({
       page: p,
       undo: () => {
         const i = p.strokes.indexOf(stroke);
         if (i >= 0) p.strokes.splice(i, 1);
       },
-      do: () => p.strokes.push(stroke),
+      do: () => insertStroke(p, stroke),
     });
     this.markDirty(false);
   }
@@ -2878,6 +3077,7 @@ export class InkPagesView extends TextFileView {
     this.lasso = null;
     const sel: Stroke[] = [];
     for (const s of p.strokes) {
+      if (!this.canEdit(s)) continue;
       let inside = 0;
       for (const pt of s.points)
         if (this.pointInPoly(poly, pt[0], pt[1])) inside++;
@@ -2932,7 +3132,7 @@ export class InkPagesView extends TextFileView {
       c.points = c.points.map((pt) => [pt[0] + 36, pt[1] + 36, pt[2] ?? 0.5]);
       return c;
     });
-    for (const c of clones) p.strokes.push(c);
+    for (const c of clones) insertStroke(p, c);
     this.pushUndo({
       page: p,
       undo: () =>
@@ -2940,7 +3140,7 @@ export class InkPagesView extends TextFileView {
           const i = p.strokes.indexOf(c);
           if (i >= 0) p.strokes.splice(i, 1);
         }),
-      do: () => clones.forEach((c) => p.strokes.push(c)),
+      do: () => clones.forEach((c) => insertStroke(p, c)),
     });
     this.selection = clones;
     this.redrawInk(p);
@@ -2979,12 +3179,15 @@ export class InkPagesView extends TextFileView {
   }
   private afterHistory(c: UndoCmd) {
     this.touchPage(c.page);
+    sortStrokes(c.page);
     const idx = this.nb.pages.indexOf(c.page);
     this.clearSelection();
     if (idx >= 0 && idx !== this.current) {
       this.current = idx;
       void this.renderPage();
     } else if (idx >= 0) this.redrawInk(c.page);
+    this.updateLayerBadge();
+    if (this.layersEl) this.renderLayers();
     this.markDirty();
   }
 
@@ -3717,6 +3920,7 @@ export class InkPagesView extends TextFileView {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, w, h);
       ctx.drawImage(pdfBg, 0, 0, w, h);
+      drawPageAreas(ctx, page);
     } else {
       ctx.fillStyle = "#f3f3f3";
       ctx.fillRect(0, 0, w, h);
@@ -3724,7 +3928,8 @@ export class InkPagesView extends TextFileView {
       ctx.font = `${Math.round(w / 12)}px sans-serif`;
       ctx.fillText(`PDF p.${page.pdfPage ?? "?"}`, w * 0.1, h * 0.14);
     }
-    for (const st of page.strokes) drawStroke(ctx, st);
+    const hiddenL = hiddenLayers(page);
+    for (const st of page.strokes) if (strokeVisible(hiddenL, st)) drawStroke(ctx, st);
     ctx.textBaseline = "top";
     for (const tb of page.texts || []) {
       ctx.fillStyle = tb.color;
@@ -4293,6 +4498,353 @@ export class InkPagesView extends TextFileView {
         return await this.app.vault.adapter.readBinary(np);
     } catch (_) {}
     return null;
+  }
+
+  // ---- layers -----------------------------------------------------------------
+  private activeLayer(p: Page): Layer {
+    const ls = pageLayers(p);
+    const id = this.activeLayerOf.get(p);
+    // default: the top layer you can write on
+    return (
+      ls.find((l) => l.id === id) ||
+      [...ls].reverse().find((l) => !l.hidden && !l.locked) ||
+      ls[ls.length - 1]
+    );
+  }
+  // With more than one layer, the eraser and lasso only touch strokes on the
+  // layer you're working on (and not when it's locked or hidden).
+  private canEdit(s: Stroke) {
+    const p = this.pageRef;
+    if (!p || !p.layers || p.layers.length < 2) return true;
+    const l = this.activeLayer(p);
+    return !l.locked && !l.hidden && layerIdOf(s) === l.id;
+  }
+  private updateLayerBadge() {
+    const b = this.layersBtn;
+    const p = this.pageRef;
+    if (!b || !p) return;
+    const ls = pageLayers(p);
+    const badge = b.querySelector(".ip-sidebtn-badge") as HTMLElement | null;
+    const multi = ls.length > 1;
+    const l = this.activeLayer(p);
+    if (badge) {
+      badge.style.display = multi ? "" : "none";
+      badge.setText(String(ls.indexOf(l) + 1));
+    }
+    b.setAttr("aria-label", multi ? `Layers (working on ${l.name})` : "Layers");
+  }
+  private toggleLayers() {
+    if (this.layersEl) this.closeLayers();
+    else this.openLayers();
+  }
+  private closeLayers() {
+    this.layersEl?.remove();
+    this.layersEl = null;
+    this.layersBtn?.removeClass("ip-active");
+    document.removeEventListener("pointerdown", this.layersOutside, true);
+  }
+  private openLayers() {
+    this.closeLayers();
+    const el = this.contentEl.createDiv({ cls: "ip-layers" });
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    this.layersEl = el;
+    this.layersBtn?.addClass("ip-active");
+    const b = this.layersBtn?.getBoundingClientRect();
+    const r = this.contentEl.getBoundingClientRect();
+    if (b) {
+      el.style.left = Math.round(b.right - r.left + 8) + "px";
+      el.style.top = Math.max(8, Math.round(b.top - r.top - 40)) + "px";
+    }
+    document.addEventListener("pointerdown", this.layersOutside, true);
+    this.renderLayers();
+  }
+  private layersChanged(p: Page, redraw = true) {
+    tidyLayers(p);
+    sortStrokes(p);
+    this.touchPage(p);
+    if (redraw) {
+      this.clearSelection();
+      this.redrawInk(p);
+    }
+    this.markDirty();
+    this.updateLayerBadge();
+    if (this.layersEl) this.renderLayers();
+  }
+  private renderLayers() {
+    const el = this.layersEl;
+    const p = this.pageRef;
+    if (!el || !p) return;
+    el.empty();
+    const head = el.createDiv({ cls: "ip-layers-head" });
+    head.createSpan({ cls: "ip-layers-title", text: `Layers · page ${this.current + 1}` });
+    const x = head.createEl("button", { cls: "ip-layers-x" });
+    setIcon(x, "x");
+    x.setAttr("aria-label", "Close");
+    x.onclick = () => this.closeLayers();
+    const ls = pageLayers(p);
+    const active = this.activeLayer(p);
+    const counts = new Map<string, number>();
+    for (const s of p.strokes) counts.set(layerIdOf(s), (counts.get(layerIdOf(s)) || 0) + 1);
+    const list = el.createDiv({ cls: "ip-layers-list" });
+    // top layer first, like a stack of sheets
+    for (let k = ls.length - 1; k >= 0; k--) {
+      const l = ls[k];
+      const row = list.createDiv({ cls: "ip-layer-row" });
+      if (l === active) row.addClass("ip-active");
+      const eye = row.createEl("button", { cls: "ip-layer-ic" });
+      setIcon(eye, l.hidden ? "eye-off" : "eye");
+      eye.setAttr("aria-label", l.hidden ? `Show ${l.name}` : `Hide ${l.name}`);
+      eye.onclick = () => {
+        const real = this.ensurePageLayers(p).find((y) => y.id === l.id)!;
+        real.hidden = !real.hidden || undefined;
+        this.layersChanged(p);
+      };
+      const lock = row.createEl("button", { cls: "ip-layer-ic" });
+      setIcon(lock, l.locked ? "lock" : "unlock");
+      lock.setAttr("aria-label", l.locked ? `Unlock ${l.name}` : `Lock ${l.name}`);
+      lock.onclick = () => {
+        const real = this.ensurePageLayers(p).find((y) => y.id === l.id)!;
+        real.locked = !real.locked || undefined;
+        this.layersChanged(p, false);
+      };
+      const name = row.createEl("button", { cls: "ip-layer-name" });
+      name.createSpan({ text: l.name });
+      name.createSpan({ cls: "ip-layer-count", text: String(counts.get(l.id) || 0) });
+      name.onclick = () => {
+        this.activeLayerOf.set(p, l.id);
+        this.clearSelection();
+        this.updateLayerBadge();
+        this.renderLayers();
+      };
+      const more = row.createEl("button", { cls: "ip-layer-ic" });
+      setIcon(more, "more-vertical");
+      more.setAttr("aria-label", `${l.name} options`);
+      more.onclick = (e) => this.layerMenu(e as MouseEvent, p, l.id);
+    }
+    const add = el.createEl("button", { cls: "ip-layers-add" });
+    setIcon(add.createSpan({ cls: "ip-layers-add-ic" }), "plus");
+    add.createSpan({ text: "New layer" });
+    add.onclick = () => {
+      const l = newLayer(p);
+      this.activeLayerOf.set(p, l.id);
+      this.layersChanged(p, false);
+    };
+    el.createDiv({
+      cls: "ip-layers-note",
+      text: "You write, erase and select on the highlighted layer. Text boxes and images aren't on layers.",
+    });
+  }
+  private ensurePageLayers(p: Page): Layer[] {
+    if (!p.layers || !p.layers.length) p.layers = [{ id: BASE_LAYER, name: "Layer 1" }];
+    return p.layers;
+  }
+  private layerMenu(e: MouseEvent, p: Page, id: string) {
+    const ls = pageLayers(p);
+    const k = ls.findIndex((l) => l.id === id);
+    const l = ls[k];
+    const m = new Menu();
+    m.addItem((i) =>
+      i
+        .setTitle("Rename…")
+        .setIcon("pencil")
+        .onClick(() =>
+          new TextPrompt(this.app, "Layer name", l.name, "Layer name", (t) => {
+            if (!t) return;
+            this.ensurePageLayers(p)[k].name = t;
+            this.layersChanged(p, false);
+          }).open()
+        )
+    );
+    if (k < ls.length - 1)
+      m.addItem((i) => i.setTitle("Move up").setIcon("arrow-up").onClick(() => this.moveLayer(p, k, k + 1)));
+    if (k > 0) m.addItem((i) => i.setTitle("Move down").setIcon("arrow-down").onClick(() => this.moveLayer(p, k, k - 1)));
+    if (k > 0)
+      m.addItem((i) =>
+        i.setTitle(`Merge into "${ls[k - 1].name}"`).setIcon("merge").onClick(() => this.mergeLayerDown(p, k))
+      );
+    if (ls.length > 1) {
+      m.addSeparator();
+      m.addItem((i) =>
+        i.setTitle("Delete layer…").setIcon("trash-2").onClick(() => {
+          const n = p.strokes.filter((s) => layerIdOf(s) === id).length;
+          new ConfirmModal(
+            this.app,
+            `Delete "${l.name}"?`,
+            n ? `Its ${n} stroke${n === 1 ? "" : "s"} are deleted too. Undo brings them back.` : "The layer is empty.",
+            "Delete",
+            () => this.deleteLayer(p, k)
+          ).open();
+        })
+      );
+    }
+    m.showAtMouseEvent(e);
+  }
+  private moveLayer(p: Page, from: number, to: number) {
+    this.layerEdit(p, () => {
+      const ls = this.ensurePageLayers(p);
+      const [l] = ls.splice(from, 1);
+      ls.splice(to, 0, l);
+    });
+  }
+  // Undoable layer edits: snapshot the layer list and the strokes' layers.
+  private layerSnapshot(p: Page): LayerSnap {
+    return {
+      layers: p.layers ? p.layers.map((l) => ({ ...l })) : undefined,
+      strokes: p.strokes.slice(),
+      ids: p.strokes.map((s) => s.layer),
+    };
+  }
+  private restoreLayers(p: Page, snap: LayerSnap) {
+    p.layers = snap.layers ? snap.layers.map((l) => ({ ...l })) : undefined;
+    if (!p.layers) delete p.layers;
+    p.strokes.splice(0, p.strokes.length, ...snap.strokes);
+    snap.strokes.forEach((s, i) => {
+      if (snap.ids[i]) s.layer = snap.ids[i];
+      else delete s.layer;
+    });
+  }
+  private layerEdit(p: Page, change: () => void) {
+    const before = this.layerSnapshot(p);
+    change();
+    tidyLayers(p);
+    sortStrokes(p);
+    const after = this.layerSnapshot(p);
+    this.pushUndo({ page: p, undo: () => this.restoreLayers(p, before), do: () => this.restoreLayers(p, after) });
+    this.layersChanged(p);
+  }
+  private mergeLayerDown(p: Page, k: number) {
+    this.layerEdit(p, () => {
+      const ls = this.ensurePageLayers(p);
+      const top = ls[k],
+        below = ls[k - 1];
+      for (const s of p.strokes)
+        if (layerIdOf(s) === top.id) {
+          if (below.id === BASE_LAYER) delete s.layer;
+          else s.layer = below.id;
+        }
+      ls.splice(k, 1);
+      this.activeLayerOf.set(p, below.id);
+    });
+  }
+  private deleteLayer(p: Page, k: number) {
+    this.layerEdit(p, () => {
+      const ls = this.ensurePageLayers(p);
+      const gone = ls[k];
+      for (let i = p.strokes.length - 1; i >= 0; i--) if (layerIdOf(p.strokes[i]) === gone.id) p.strokes.splice(i, 1);
+      ls.splice(k, 1);
+      if (this.activeLayerOf.get(p) === gone.id) this.activeLayerOf.delete(p);
+    });
+  }
+
+  // ---- lined areas -------------------------------------------------------------
+  private startAreaPick() {
+    this.clearSelection();
+    if (this.tool === "text") this.setTool("pen");
+    this.areaPickOn = true;
+    new Notice("Drag a box over the part of the page that should get lines.");
+  }
+  private areaRect(): [number, number, number, number] | null {
+    const a = this.areaPick,
+      p = this.pageRef;
+    if (!a || !p) return null;
+    const x0 = Math.max(0, Math.min(a.a[0], a.b[0])),
+      y0 = Math.max(0, Math.min(a.a[1], a.b[1]));
+    const x1 = Math.min(p.w, Math.max(a.a[0], a.b[0])),
+      y1 = Math.min(p.h, Math.max(a.a[1], a.b[1]));
+    return [Math.round(x0), Math.round(y0), Math.round(x1 - x0), Math.round(y1 - y0)];
+  }
+  // The box being dragged (and, from the dialog, a preview of its lines).
+  private drawAreaPick(rule?: RuleSpec) {
+    const r = this.areaRect();
+    if (!this.liveCanvas || !r) return;
+    const ctx = this.liveCtx();
+    ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
+    if (rule) drawLines(ctx, linesInRect(rule, r[0], r[1], r[2], r[3]));
+    ctx.save();
+    ctx.strokeStyle = "#1c1c1c";
+    ctx.setLineDash([10 / this.scale, 6 / this.scale]);
+    ctx.lineWidth = 2 / this.scale;
+    ctx.strokeRect(r[0], r[1], r[2], r[3]);
+    ctx.restore();
+  }
+  private finishAreaPick() {
+    const r = this.areaRect();
+    this.areaPickOn = false;
+    if (!r || r[2] < 30 || r[3] < 30) {
+      this.areaPick = null;
+      this.clearLive();
+      new Notice("That box is too small — choose Lined area again and drag a bigger box.");
+      return;
+    }
+    // park the dialog away from the box so its preview stays visible
+    const lr = this.liveCanvas?.getBoundingClientRect();
+    const midY = lr ? lr.top + ((r[1] + r[3] / 2) / (this.liveCanvas!.width / lr.width)) : 0;
+    new AreaModal(this.app, {
+      h: r[3],
+      atTop: midY > window.innerHeight / 2,
+      pageNum: this.current + 1,
+      pageCount: this.nb.pages.length,
+      onPreview: (rule) => this.drawAreaPick(rule),
+      onDone: (c) => {
+        this.areaPick = null;
+        this.clearLive();
+        if (c) this.addAreas(c, r);
+      },
+    }).open();
+  }
+  private addAreas(c: AreaChoice, r: [number, number, number, number]) {
+    const n = this.nb.pages.length;
+    const idx =
+      c.scope === "page"
+        ? [this.current]
+        : c.scope === "all"
+          ? [...Array(n).keys()]
+          : [...Array(c.to - c.from + 1).keys()].map((k) => k + c.from - 1);
+    const added: { page: Page; area: LinedArea }[] = [];
+    for (const i of idx) {
+      const p = this.nb.pages[i];
+      if (!p) continue;
+      // same place on every page, kept inside pages of another size
+      const x = Math.min(r[0], Math.max(0, p.w - 30)),
+        y = Math.min(r[1], Math.max(0, p.h - 30));
+      const w = Math.min(r[2], p.w - x),
+        h = Math.min(r[3], p.h - y);
+      if (w < 30 || h < 30) continue;
+      const area: LinedArea = { id: uid(), x, y, w, h, rule: { ...c.rule } };
+      added.push({ page: p, area });
+    }
+    if (!added.length) return;
+    const apply = (on: boolean) => {
+      for (const { page, area } of added) {
+        if (on) (page.areas ??= []).push(area);
+        else {
+          page.areas = (page.areas || []).filter((a) => a !== area);
+          if (!page.areas.length) delete page.areas;
+        }
+        this.touchPage(page);
+      }
+      void this.renderPage();
+    };
+    apply(true);
+    this.pushUndo({ page: this.nb.pages[this.current], undo: () => apply(false), do: () => apply(true) });
+    this.markDirty();
+    new Notice(added.length === 1 ? "Lines added." : `Lines added to ${added.length} pages.`);
+  }
+  private removeAreas(all: boolean) {
+    const pages = all ? this.nb.pages : this.pageRef ? [this.pageRef] : [];
+    const saved = pages.filter((p) => p.areas?.length).map((p) => ({ page: p, areas: p.areas! }));
+    if (!saved.length) return;
+    const apply = (on: boolean) => {
+      for (const s of saved) {
+        if (on) s.page.areas = s.areas;
+        else delete s.page.areas;
+        this.touchPage(s.page);
+      }
+      void this.renderPage();
+    };
+    apply(false);
+    this.pushUndo({ page: this.nb.pages[this.current], undo: () => apply(true), do: () => apply(false) });
+    this.markDirty();
   }
 
   // ---- pages panel ----------------------------------------------------------

@@ -500,14 +500,44 @@ export function customGeometry(rule: RuleSpec, w: number, h: number): Geometry {
   return g;
 }
 
-// Geometry for any page, honouring custom rulings.
+// Geometry for any page, honouring custom rulings and lined areas.
 export function geometryForPage(page: Page): Geometry {
   const g =
     page.template === "custom" && page.rule
       ? customGeometry(page.rule, page.w, page.h)
       : templateGeometry(page.template || "blank", page.w, page.h);
   if (page.bgColor) g.bg = page.bgColor;
+  g.lines.push(...areaLines(page));
   return g;
+}
+
+// The lines of a page's lined areas (page pixels).
+export function areaLines(page: Page): Line[] {
+  const out: Line[] = [];
+  for (const a of page.areas || []) out.push(...linesInRect(a.rule, a.x, a.y, a.w, a.h));
+  return out;
+}
+export function linesInRect(rule: RuleSpec, x: number, y: number, w: number, h: number): Line[] {
+  const g = customGeometry({ ...rule, margin: 0, marginLine: false }, Math.round(w), Math.round(h));
+  return g.lines.map((l) => ({ ...l, x1: l.x1 + x, x2: l.x2 + x, y1: l.y1 + y, y2: l.y2 + y }));
+}
+export function drawLines(ctx: CanvasRenderingContext2D, lines: Line[]) {
+  ctx.save();
+  for (const l of lines) {
+    ctx.strokeStyle = l.color;
+    ctx.lineWidth = l.width;
+    ctx.setLineDash(l.dash || []);
+    ctx.beginPath();
+    ctx.moveTo(l.x1, l.y1);
+    ctx.lineTo(l.x2, l.y2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+// Draw a page's lined areas onto a canvas in page pixels (for backgrounds
+// that don't come from geometryForPage: PDF pages and image templates).
+export function drawPageAreas(ctx: CanvasRenderingContext2D, page: Page) {
+  if (page.areas?.length) drawLines(ctx, areaLines(page));
 }
 
 export function drawGeometryToCanvas(

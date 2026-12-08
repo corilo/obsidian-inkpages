@@ -282,7 +282,7 @@ export class PagesPanel {
         .setIcon("pencil")
         .onClick(() => {
           const p = this.host.pages()[i];
-          new TitleModal(this.host.app, i + 1, p.title || "", (t) => {
+          new TextPrompt(this.host.app, `Title of page ${i + 1}`, p.title || "", "Untitled page", (t) => {
             this.host.rename(i, t);
             this.refresh();
           }).open();
@@ -405,16 +405,22 @@ export class PagesPanel {
   }
 }
 
-// Small prompt for a page title.
-class TitleModal extends Modal {
-  constructor(app: App, private num: number, private value: string, private onSave: (t: string) => void) {
+// Small one-line text prompt (page title, layer name).
+export class TextPrompt extends Modal {
+  constructor(
+    app: App,
+    private heading: string,
+    private value: string,
+    private placeholder: string,
+    private onSave: (t: string) => void
+  ) {
     super(app);
   }
   onOpen() {
     const { contentEl } = this;
     contentEl.addClass("ip-confirm");
-    contentEl.createEl("h3", { text: `Title of page ${this.num}` });
-    const inp = contentEl.createEl("input", { cls: "ip-title-input", attr: { type: "text", placeholder: "Untitled page" } });
+    contentEl.createEl("h3", { text: this.heading });
+    const inp = contentEl.createEl("input", { cls: "ip-title-input", attr: { type: "text", placeholder: this.placeholder } });
     inp.value = this.value;
     const row = contentEl.createDiv({ cls: "ip-confirm-row" });
     row.createEl("button", { text: "Cancel" }).onclick = () => this.close();
