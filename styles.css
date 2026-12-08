@@ -1,6 +1,45 @@
 /* InkPages — high-contrast, flat, e-ink friendly (no gradients/animations). */
 
-.inkpages-root {
+/* Every rule below starts with ":root body". That is on purpose: Obsidian
+   styles all <button>s itself (dark grey in the dark theme) with selectors
+   like "button:not(.clickable-icon):hover", which outrank a plain class.
+   The prefix makes InkPages' own rules win, so its controls look and read
+   the same in the light and the dark theme. */
+
+/* The notebook view is always light (paper + e-ink style), whatever the
+   Obsidian theme: point Obsidian's colour variables at light values inside
+   it, so anything Obsidian still styles there (inputs, sliders, any button
+   we don't style) comes out light with dark text too. */
+:root body .inkpages-root {
+  color-scheme: light;
+  --background-primary: #ffffff;
+  --background-primary-alt: #fafafa;
+  --background-secondary: #f3f3f3;
+  --background-secondary-alt: #fafafa;
+  --background-modifier-border: #d0d0d0;
+  --background-modifier-border-hover: #b0b0b0;
+  --background-modifier-border-focus: #555555;
+  --background-modifier-hover: rgba(0, 0, 0, 0.07);
+  --background-modifier-active-hover: rgba(0, 0, 0, 0.1);
+  --background-modifier-form-field: #ffffff;
+  --text-normal: #1a1a1a;
+  --text-muted: #4d4d4d;
+  --text-faint: #7a7a7a;
+  --text-on-accent: #ffffff;
+  --text-accent: #1f61c4;
+  --interactive-normal: #ffffff;
+  --interactive-hover: #ececec;
+  --interactive-accent: #1c1c1c;
+  --interactive-accent-hover: #000000;
+  --icon-color: #2a2a2a;
+  --icon-color-hover: #000000;
+  --icon-color-active: #000000;
+  --icon-color-focused: #000000;
+  --input-shadow: none;
+  --input-shadow-hover: none;
+}
+
+:root body .inkpages-root {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -10,8 +49,8 @@
 }
 
 /* ---- top strip + footer (slim, monochrome) ---- */
-.ip-topbar,
-.ip-footer {
+:root body .ip-topbar,
+:root body .ip-footer {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -20,13 +59,13 @@
   background: #ffffff;
   border-bottom: 1px solid #e2e2e2;
 }
-.ip-footer {
+:root body .ip-footer {
   border-bottom: none;
   border-top: 1px solid #e2e2e2;
 }
 
 /* icon button for top strip + footer */
-.ip-iconbtn {
+:root body .ip-iconbtn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -42,29 +81,29 @@
   box-shadow: none !important;
   transition: none !important;
 }
-.ip-iconbtn:hover {
+:root body .ip-iconbtn:hover {
   background: #f0f0f0;
 }
-.ip-iconbtn .ip-ic {
+:root body .ip-iconbtn .ip-ic {
   display: inline-flex;
 }
-.ip-iconbtn .svg-icon,
-.ip-sidebtn-ic .svg-icon {
+:root body .ip-iconbtn .svg-icon,
+:root body .ip-sidebtn-ic .svg-icon {
   width: 21px;
   height: 21px;
 }
-.ip-iconbtn-lbl {
+:root body .ip-iconbtn-lbl {
   font-size: 13px;
 }
-.ip-iconbtn.ip-danger {
+:root body .ip-iconbtn.ip-danger {
   color: #b23030;
 }
-.ip-iconbtn.ip-danger:hover {
+:root body .ip-iconbtn.ip-danger:hover {
   background: #fbeaea;
 }
 
 /* pen size buttons */
-.ip-sizebtn {
+:root body .ip-sizebtn {
   font-weight: 600;
   font-size: 14px;
   min-width: 38px;
@@ -75,35 +114,35 @@
   border-radius: 8px;
   cursor: pointer;
 }
-.ip-sizebtn.ip-active {
+:root body .ip-sizebtn.ip-active {
   background: #1c1c1c;
   color: #fff;
   border-color: #1c1c1c;
 }
 
-.ip-swatch {
+:root body .ip-swatch {
   width: 26px;
   height: 26px;
   border-radius: 50%;
   border: 1px solid #999;
   cursor: pointer;
 }
-.ip-swatch.ip-active {
+:root body .ip-swatch.ip-active {
   outline: 2px solid #1c1c1c;
   outline-offset: 2px;
 }
 
-.ip-sep {
+:root body .ip-sep {
   width: 1px;
   align-self: stretch;
   background: #e3e3e3;
   margin: 3px 5px;
 }
-.ip-spacer {
+:root body .ip-spacer {
   flex: 1;
 }
 
-.ip-pagelabel {
+:root body .ip-pagelabel {
   min-width: 56px;
   text-align: center;
   font-weight: 600;
@@ -111,12 +150,12 @@
 }
 
 /* ---- body: left tool rail + stage ---- */
-.ip-body {
+:root body .ip-body {
   display: flex;
   flex: 1;
   min-height: 0;
 }
-.ip-side {
+:root body .ip-side {
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -127,7 +166,7 @@
   border-right: 1px solid #e2e2e2;
   overflow-y: auto;
 }
-.ip-sidebtn {
+:root body .ip-sidebtn {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -142,32 +181,32 @@
   box-shadow: none !important;
   transition: none !important;
 }
-.ip-sidebtn:hover {
+:root body .ip-sidebtn:hover {
   background: #f0f0f0;
 }
-.ip-sidebtn.ip-active {
+:root body .ip-sidebtn.ip-active {
   background: #1c1c1c;
   color: #fff;
 }
-.ip-sidebtn-ic {
+:root body .ip-sidebtn-ic {
   display: inline-flex;
 }
-.ip-sidebtn-ic .svg-icon {
+:root body .ip-sidebtn-ic .svg-icon {
   width: 24px;
   height: 24px;
 }
-.ip-sidebtn-lbl {
+:root body .ip-sidebtn-lbl {
   font-size: 11px;
   line-height: 1;
 }
-.ip-side-sep {
+:root body .ip-side-sep {
   height: 1px;
   background: #e3e3e3;
   margin: 6px 10px;
 }
 
 /* ---- tag strip (hidden when empty) ---- */
-.ip-tagstrip {
+:root body .ip-tagstrip {
   display: none;
   align-items: center;
   gap: 6px;
@@ -176,7 +215,7 @@
   border-bottom: 1px solid #eee;
 }
 
-.ip-stage {
+:root body .ip-stage {
   flex: 1;
   position: relative;
   overflow: hidden;
@@ -184,20 +223,20 @@
   touch-action: none;
 }
 /* the desk around the page (settings: Background around the page) */
-.inkpages-root.ip-desk-light .ip-stage {
+:root body .inkpages-root.ip-desk-light .ip-stage {
   background: #ececec;
 }
-.inkpages-root.ip-desk-medium .ip-stage,
-.inkpages-root.ip-desk-auto .ip-stage {
+:root body .inkpages-root.ip-desk-medium .ip-stage,
+:root body .inkpages-root.ip-desk-auto .ip-stage {
   background: #bdbdbd;
 }
-.inkpages-root.ip-desk-dark .ip-stage,
-.theme-dark .inkpages-root.ip-desk-auto .ip-stage {
+:root body .inkpages-root.ip-desk-dark .ip-stage,
+:root body.theme-dark .inkpages-root.ip-desk-auto .ip-stage {
   background: #3a3a3a;
 }
 
 /* the pages on screen (one, or two side by side); zoom/pan applies here */
-.ip-spread {
+:root body .ip-spread {
   position: absolute;
   top: 0;
   left: 0;
@@ -207,7 +246,7 @@
   align-items: flex-start;
   gap: 48px; /* page pixels: the "gutter" between the two pages */
 }
-.ip-page {
+:root body .ip-page {
   position: relative;
   flex: 0 0 auto;
   background: #fff;
@@ -217,36 +256,36 @@
   box-shadow: 0 0 0 calc(1.5px / var(--ip-k, 1)) #555555;
 }
 /* in a spread, the page you're working on gets a clear (e-ink friendly) frame */
-.ip-spread.ip-two .ip-page-active {
+:root body .ip-spread.ip-two .ip-page-active {
   outline: 8px solid #1c1c1c;
   outline-offset: 4px;
 }
-.ip-footer .ip-on {
+:root body .ip-footer .ip-on {
   background: #1c1c1c;
   color: #fff;
   border-radius: 6px;
 }
-.ip-curpage {
+:root body .ip-curpage {
   font-weight: 700;
   text-decoration: underline;
 }
 
-.ip-layer {
+:root body .ip-layer {
   display: block;
   width: 100%;
   height: auto;
 }
-.ip-bg {
+:root body .ip-bg {
   position: relative;
   z-index: 1;
 }
-.ip-ink {
+:root body .ip-ink {
   position: absolute;
   inset: 0;
   z-index: 2;
   pointer-events: none;
 }
-.ip-fastink {
+:root body .ip-fastink {
   /* low-latency layer for the stroke being written (screen space) */
   position: absolute;
   top: 0;
@@ -254,7 +293,7 @@
   z-index: 20;
   pointer-events: none;
 }
-.ip-stats {
+:root body .ip-stats {
   font-size: 11px;
   color: #444;
   font-variant-numeric: tabular-nums;
@@ -263,7 +302,7 @@
   text-overflow: ellipsis;
   max-width: 46%;
 }
-.ip-live {
+:root body .ip-live {
   position: absolute;
   inset: 0;
   z-index: 3;
@@ -272,7 +311,7 @@
 }
 
 /* metadata bar (tags / properties) */
-.ip-metabar {
+:root body .ip-metabar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -281,17 +320,17 @@
   background: #fff;
   border-bottom: 2px solid #000;
 }
-.ip-tagbar {
+:root body .ip-tagbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
 }
-.ip-meta-empty {
+:root body .ip-meta-empty {
   color: #888;
   font-size: 13px;
 }
-.ip-chip {
+:root body .ip-chip {
   font-size: 13px;
   padding: 5px 9px;
   border: 2px solid #000;
@@ -300,15 +339,15 @@
   color: #000;
   cursor: pointer;
 }
-.ip-tagchip {
+:root body .ip-tagchip {
   background: #eef3fb;
 }
-.ip-propchip {
+:root body .ip-propchip {
   background: #f2f2f2;
 }
 
 /* selection action bar */
-.ip-selbar {
+:root body .ip-selbar {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -320,7 +359,7 @@
   border-radius: 8px;
   padding: 4px;
 }
-.ip-selbar button {
+:root body .ip-selbar button {
   font-size: 14px;
   padding: 8px 10px;
   border: 1px solid #000;
@@ -330,7 +369,7 @@
 }
 
 /* capture modal */
-.ip-capture-canvas {
+:root body .ip-capture-canvas {
   width: 100%;
   height: auto;
   border: 2px solid #000;
@@ -339,68 +378,68 @@
   touch-action: none;
   margin: 6px 0;
 }
-.ip-capture-row {
+:root body .ip-capture-row {
   display: flex;
   gap: 8px;
   margin: 4px 0;
 }
-.ip-capture-row button {
+:root body .ip-capture-row button {
   padding: 8px 12px;
 }
-.ip-capture-chips {
+:root body .ip-capture-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin: 6px 0;
 }
-.ip-capture-foot {
+:root body .ip-capture-foot {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 10px;
 }
-.ip-capture-foot button {
+:root body .ip-capture-foot button {
   padding: 9px 16px;
 }
 
 /* overview / contents modal */
-.ip-overview-modal {
+:root body .ip-overview-modal {
   width: min(960px, 94vw);
 }
-.ip-overview {
+:root body .ip-overview {
   max-height: 80vh;
   overflow: auto;
 }
-.ip-ov-meta {
+:root body .ip-ov-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 10px;
 }
-.ip-ov-section {
+:root body .ip-ov-section {
   font-weight: 700;
   margin: 8px 0 4px;
 }
-.ip-ov-toc {
+:root body .ip-ov-toc {
   margin-bottom: 14px;
 }
-.ip-ov-tocrow {
+:root body .ip-ov-tocrow {
   padding: 2px 0;
 }
-.ip-ov-link {
+:root body .ip-ov-link {
   cursor: pointer;
   color: var(--text-accent, #1f61c4);
   text-decoration: none;
 }
-.ip-ov-link:hover {
+:root body .ip-ov-link:hover {
   text-decoration: underline;
 }
-.ip-ov-grid {
+:root body .ip-ov-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 12px;
 }
-.ip-ov-cell {
+:root body .ip-ov-cell {
   border: 1px solid var(--background-modifier-border, #ccc);
   border-radius: 8px;
   padding: 6px;
@@ -408,66 +447,66 @@
   flex-direction: column;
   gap: 4px;
 }
-.ip-ov-current {
+:root body .ip-ov-current {
   border-color: #1f61c4;
   box-shadow: 0 0 0 2px #1f61c4 inset;
 }
-.ip-ov-thumbwrap {
+:root body .ip-ov-thumbwrap {
   display: flex;
   justify-content: center;
   background: #fff;
   border: 1px solid #ddd;
 }
-.ip-ov-thumb {
+:root body .ip-ov-thumb {
   width: 100%;
   height: auto;
   cursor: pointer;
 }
-.ip-ov-cellbar {
+:root body .ip-ov-cellbar {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.ip-ov-num {
+:root body .ip-ov-num {
   font-weight: 700;
   flex: 1;
 }
-.ip-ov-cellbar button {
+:root body .ip-ov-cellbar button {
   padding: 2px 8px;
   cursor: pointer;
 }
-.ip-ov-head {
+:root body .ip-ov-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
-.ip-ov-addbtn {
+:root body .ip-ov-addbtn {
   padding: 7px 12px;
   border-radius: 8px;
   cursor: pointer;
   white-space: nowrap;
 }
-.ip-ov-del.ip-ov-del-armed {
+:root body .ip-ov-del.ip-ov-del-armed {
   background: #a11;
   color: #fff;
   border-color: #a11;
 }
-.ip-ov-title {
+:root body .ip-ov-title {
   width: 100%;
   font-size: 13px;
   padding: 4px 6px;
 }
 
 /* bible */
-.ip-bible-sugg .ip-bible-title {
+:root body .ip-bible-sugg .ip-bible-title {
   font-weight: 600;
 }
-.ip-bible-sugg .ip-bible-note {
+:root body .ip-bible-sugg .ip-bible-note {
   font-size: 12px;
   opacity: 0.7;
 }
-.ip-bible-preview {
+:root body .ip-bible-preview {
   max-height: 40vh;
   overflow: auto;
   margin: 8px 0;
@@ -477,36 +516,36 @@
   white-space: pre-wrap;
   line-height: 1.5;
 }
-.ip-bible-preview .ip-bible-title {
+:root body .ip-bible-preview .ip-bible-title {
   font-weight: 700;
   margin-bottom: 4px;
 }
 
 /* text boxes on the canvas */
-.ip-textlayer {
+:root body .ip-textlayer {
   position: absolute;
   inset: 0;
   z-index: 4;
   pointer-events: none;
 }
-.ip-textlayer.ip-text-mode {
+:root body .ip-textlayer.ip-text-mode {
   pointer-events: auto;
   cursor: text;
 }
-.ip-text {
+:root body .ip-text {
   position: absolute;
   pointer-events: none;
   border: 1px dashed transparent;
 }
-.ip-text-mode .ip-text {
+:root body .ip-text-mode .ip-text {
   pointer-events: auto;
   border-color: rgba(31, 97, 196, 0.35);
 }
-.ip-text-mode .ip-text.ip-text-active {
+:root body .ip-text-mode .ip-text.ip-text-active {
   border-color: #1f61c4;
   border-style: solid;
 }
-.ip-text-body {
+:root body .ip-text-body {
   outline: none;
   white-space: pre-wrap;
   word-break: break-word;
@@ -514,7 +553,7 @@
   min-height: 1em;
   min-width: 10px;
 }
-.ip-text-bar {
+:root body .ip-text-bar {
   display: none;
   position: absolute;
   top: -34px;
@@ -525,10 +564,10 @@
   padding: 2px;
   white-space: nowrap;
 }
-.ip-text-mode .ip-text.ip-text-active .ip-text-bar {
+:root body .ip-text-mode .ip-text.ip-text-active .ip-text-bar {
   display: flex;
 }
-.ip-th {
+:root body .ip-th {
   color: #fff;
   font-size: 15px;
   line-height: 1;
@@ -537,13 +576,13 @@
   user-select: none;
   border-radius: 4px;
 }
-.ip-th:hover {
+:root body .ip-th:hover {
   background: rgba(255, 255, 255, 0.2);
 }
-.ip-th.ip-move {
+:root body .ip-th.ip-move {
   cursor: move;
 }
-.ip-text-resize {
+:root body .ip-text-resize {
   display: none;
   position: absolute;
   right: -7px;
@@ -555,69 +594,69 @@
   border-radius: 50%;
   cursor: nwse-resize;
 }
-.ip-text-mode .ip-text.ip-text-active .ip-text-resize {
+:root body .ip-text-mode .ip-text.ip-text-active .ip-text-resize {
   display: block;
 }
 
 /* ---- template gallery modal ---- */
-.ip-tpl-modal {
+:root body .ip-tpl-modal {
   max-width: 560px;
   width: 92vw;
 }
-.ip-tpl-top {
+:root body .ip-tpl-top {
   display: flex;
   gap: 16px;
   align-items: flex-start;
   margin-bottom: 8px;
 }
-.ip-tpl-prevwrap {
+:root body .ip-tpl-prevwrap {
   flex: 0 0 auto;
 }
-.ip-tpl-preview {
+:root body .ip-tpl-preview {
   display: block;
   border-radius: 4px;
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
   background: #fff;
 }
-.ip-tpl-presets-wrap {
+:root body .ip-tpl-presets-wrap {
   flex: 1 1 auto;
   min-width: 0;
 }
-.ip-tpl-section {
+:root body .ip-tpl-section {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-muted);
   margin: 10px 0 6px;
 }
-.ip-tpl-presets {
+:root body .ip-tpl-presets {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
-.ip-tpl-preset {
+:root body .ip-tpl-preset {
   padding: 7px 8px;
   font-size: 13px;
   border-radius: 6px;
   cursor: pointer;
   text-align: left;
 }
-.ip-tpl-preset.ip-active {
+:root body .ip-tpl-preset.ip-active {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
 }
-.ip-tpl-swatches {
+:root body .ip-tpl-swatches {
   display: flex;
   gap: 8px;
 }
-.ip-tpl-swatches .ip-swatch {
+:root body .ip-tpl-swatches .ip-swatch {
   width: 22px;
   height: 22px;
   border-radius: 50%;
   cursor: pointer;
   border: 2px solid var(--background-modifier-border);
 }
-.ip-tpl-foot {
+:root body .ip-tpl-foot {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -626,25 +665,25 @@
 }
 
 /* ---- images / attachments ---- */
-.ip-imglayer {
+:root body .ip-imglayer {
   position: absolute;
   inset: 0;
   z-index: 1; /* behind the ink, so you write on top of images */
   pointer-events: none;
 }
-.ip-imglayer.ip-img-edit {
+:root body .ip-imglayer.ip-img-edit {
   z-index: 5; /* in Text mode, bring images forward to move/resize */
   pointer-events: none; /* only the images themselves take clicks */
 }
-.ip-imgobj {
+:root body .ip-imgobj {
   position: absolute;
   pointer-events: none;
 }
-.ip-img-edit .ip-imgobj {
+:root body .ip-img-edit .ip-imgobj {
   pointer-events: auto;
   outline: 1px dashed #1f61c4;
 }
-.ip-imgobj img {
+:root body .ip-imgobj img {
   width: 100%;
   height: 100%;
   display: block;
@@ -652,7 +691,7 @@
   -webkit-user-drag: none;
   user-select: none;
 }
-.ip-img-bar {
+:root body .ip-img-bar {
   display: none;
   position: absolute;
   top: -30px;
@@ -662,10 +701,10 @@
   border-radius: 6px;
   padding: 2px;
 }
-.ip-img-edit .ip-imgobj .ip-img-bar {
+:root body .ip-img-edit .ip-imgobj .ip-img-bar {
   display: flex;
 }
-.ip-img-resize {
+:root body .ip-img-resize {
   display: none;
   position: absolute;
   right: -8px;
@@ -677,15 +716,15 @@
   border-radius: 50%;
   cursor: nwse-resize;
 }
-.ip-img-edit .ip-imgobj .ip-img-resize {
+:root body .ip-img-edit .ip-imgobj .ip-img-resize {
   display: block;
 }
 
 /* ---- link chips ---- */
-.ip-linkbox {
+:root body .ip-linkbox {
   height: auto;
 }
-.ip-linkchip {
+:root body .ip-linkchip {
   pointer-events: auto; /* tappable even when not in Text mode */
   display: inline-block;
   background: #eaf0fb;
@@ -698,18 +737,18 @@
   white-space: nowrap;
   line-height: 1.3;
 }
-.ip-text-mode .ip-linkbox .ip-text-bar {
+:root body .ip-text-mode .ip-linkbox .ip-text-bar {
   display: flex;
 }
 
 /* ---- pen presets (top bar) ------------------------------------------- */
-.ip-presets {
+:root body .ip-presets {
   display: flex;
   align-items: flex-end;
   gap: 4px;
   flex-wrap: wrap;
 }
-.ip-preset {
+:root body .ip-preset {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -725,31 +764,31 @@
   cursor: pointer;
   height: auto;
 }
-.ip-preset-w {
+:root body .ip-preset-w {
   font-size: 10px;
   line-height: 1;
   color: #333;
   font-variant-numeric: tabular-nums;
 }
-.ip-preset-ic svg {
+:root body .ip-preset-ic svg {
   width: 24px;
   height: 24px;
   stroke-width: 1.8;
 }
-.ip-preset-col {
+:root body .ip-preset-col {
   width: 18px;
   height: 4px;
   border-radius: 2px;
   border: 1px solid #888;
 }
-.ip-preset.ip-active .ip-preset-ic {
+:root body .ip-preset.ip-active .ip-preset-ic {
   background: #1c1c1c;
   color: #fff;
   border-radius: 6px;
   padding: 2px 4px;
 }
 /* small pointer under the active preset, like BOOX */
-.ip-preset.ip-active::after {
+:root body .ip-preset.ip-active::after {
   content: "";
   position: absolute;
   bottom: -2px;
@@ -759,13 +798,13 @@
   border-bottom-color: #1c1c1c;
   border-top: 0;
 }
-.ip-preset-add {
+:root body .ip-preset-add {
   align-self: center;
   padding: 6px;
 }
 
 /* ---- preset pop-up ------------------------------------------------------ */
-.ip-preset-pop {
+:root body .ip-preset-pop {
   position: absolute;
   z-index: 50;
   background: #fff;
@@ -778,16 +817,16 @@
   max-height: calc(100% - 70px);
   overflow-y: auto;
 }
-.ip-pp-head {
+:root body .ip-pp-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding-bottom: 6px;
 }
-.ip-pp-title {
+:root body .ip-pp-title {
   font-weight: 600;
 }
-.ip-pp-types {
+:root body .ip-pp-types {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -795,19 +834,19 @@
   border-bottom: 1px solid #ccc;
   padding: 8px 0;
 }
-.ip-pp-preview {
+:root body .ip-pp-preview {
   display: block;
   width: 100%;
   height: auto;
   aspect-ratio: 7 / 1;
   margin: 6px 0 2px;
 }
-.ip-pp-vsep {
+:root body .ip-pp-vsep {
   width: 1px;
   align-self: stretch;
   background: #bbb;
 }
-.ip-pp-type {
+:root body .ip-pp-type {
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -822,45 +861,45 @@
   height: auto;
   cursor: pointer;
 }
-.ip-pp-type-ic svg {
+:root body .ip-pp-type-ic svg {
   width: 26px;
   height: 26px;
 }
-.ip-pp-type-lbl {
+:root body .ip-pp-type-lbl {
   font-size: 11px;
   white-space: nowrap;
 }
-.ip-pp-type.ip-active .ip-pp-type-ic {
+:root body .ip-pp-type.ip-active .ip-pp-type-ic {
   background: #1c1c1c;
   color: #fff;
   border-radius: 6px;
   padding: 2px 6px;
 }
-.ip-pp-sec {
+:root body .ip-pp-sec {
   padding: 10px 0 6px;
   border-bottom: 1px solid #ccc;
 }
-.ip-pp-sec:last-child {
+:root body .ip-pp-sec:last-child {
   border-bottom: none;
 }
-.ip-pp-row {
+:root body .ip-pp-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
 }
-.ip-pp-val {
+:root body .ip-pp-val {
   font-variant-numeric: tabular-nums;
   min-width: 58px;
   text-align: center;
 }
-.ip-pp-stepper {
+:root body .ip-pp-stepper {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-.ip-pp-step {
+:root body .ip-pp-step {
   width: 34px;
   height: 30px;
   padding: 0;
@@ -873,7 +912,7 @@
   box-shadow: none;
   color: #1c1c1c;
 }
-.ip-pp-slider {
+:root body .ip-pp-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 100%;
@@ -883,15 +922,15 @@
   cursor: pointer;
 }
 /* tapered track for line width */
-.ip-pp-wedge {
+:root body .ip-pp-wedge {
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'%3E%3Cpath d='M0 9.5 L92 2 Q100 2 100 10 Q100 18 92 18 L0 10.5 Z' fill='%231c1c1c'/%3E%3C/svg%3E")
     no-repeat center / 100% 22px;
 }
-.ip-pp-slider::-webkit-slider-runnable-track {
+:root body .ip-pp-slider::-webkit-slider-runnable-track {
   background: transparent;
   height: 28px;
 }
-.ip-pp-slider::-webkit-slider-thumb {
+:root body .ip-pp-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 28px;
   height: 28px;
@@ -899,20 +938,20 @@
   background: #fff;
   border: 2px solid #1c1c1c;
 }
-.ip-pp-slider::-moz-range-thumb {
+:root body .ip-pp-slider::-moz-range-thumb {
   width: 24px;
   height: 24px;
   border-radius: 50%;
   background: #fff;
   border: 2px solid #1c1c1c;
 }
-.ip-pp-colors {
+:root body .ip-pp-colors {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   gap: 10px 6px;
   justify-items: center;
 }
-.ip-pp-color {
+:root body .ip-pp-color {
   width: 30px;
   height: 30px;
   padding: 0;
@@ -921,10 +960,10 @@
   box-shadow: none;
   cursor: pointer;
 }
-.ip-pp-custom {
+:root body .ip-pp-custom {
   margin-top: 10px;
 }
-.ip-pp-addcolor {
+:root body .ip-pp-addcolor {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -932,88 +971,88 @@
   border-style: dashed;
   color: #333;
 }
-.ip-pp-addcolor svg {
+:root body .ip-pp-addcolor svg {
   width: 18px;
   height: 18px;
 }
-.ip-pp-picker {
+:root body .ip-pp-picker {
   position: absolute;
   width: 1px;
   height: 1px;
   opacity: 0;
   pointer-events: none;
 }
-.ip-pp-color.ip-active {
+:root body .ip-pp-color.ip-active {
   outline: 2.5px solid #1c1c1c;
   outline-offset: 3px;
 }
 
 /* ---- template gallery: my templates ------------------------------------ */
-.ip-tpl-prevwrap {
+:root body .ip-tpl-prevwrap {
   position: sticky;
   top: 0;
 }
-.ip-tpl-user {
+:root body .ip-tpl-user {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   height: auto;
 }
-.ip-tpl-user > span:first-child {
+:root body .ip-tpl-user > span:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ip-tpl-user-x {
+:root body .ip-tpl-user-x {
   display: inline-flex;
   flex: 0 0 auto;
   border-radius: 50%;
   padding: 2px;
 }
-.ip-tpl-user-x svg {
+:root body .ip-tpl-user-x svg {
   width: 14px;
   height: 14px;
 }
-.ip-tpl-user-x.ip-armed {
+:root body .ip-tpl-user-x.ip-armed {
   background: #c62828;
   color: #fff;
 }
-.ip-tpl-import {
+:root body .ip-tpl-import {
   display: flex;
   align-items: center;
   gap: 6px;
   border-style: dashed;
   height: auto;
 }
-.ip-tpl-import svg {
+:root body .ip-tpl-import svg {
   width: 16px;
   height: 16px;
 }
-.ip-pagepick {
+:root body .ip-pagepick {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 14px;
 }
-.ip-pagepick input {
+:root body .ip-pagepick input {
   width: 90px;
 }
 
 /* ---- tags on pages / selections --------------------------------------- */
-.ip-cliplayer {
+:root body .ip-cliplayer {
   position: absolute;
   inset: 0;
   z-index: 4;
   pointer-events: none;
 }
-.ip-clipbox {
+:root body .ip-clipbox {
   position: absolute;
   border: 2px dotted #8a8a8a;
   border-radius: 10px;
   pointer-events: none;
 }
-.ip-clipchip {
+:root body .ip-clipchip {
   position: absolute;
   pointer-events: auto;
   font-size: 22px;
@@ -1028,51 +1067,51 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.ip-taglbl {
+:root body .ip-taglbl {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: #777;
   margin: 0 2px 0 6px;
 }
-.ip-pagetag {
+:root body .ip-pagetag {
   border-style: solid;
   font-weight: 600;
 }
 /* tag editor */
-.ip-tagmodal .ip-tm-current,
-.ip-tagmodal .ip-tm-suggest {
+:root body .ip-tagmodal .ip-tm-current,
+:root body .ip-tagmodal .ip-tm-suggest {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin: 8px 0 12px;
 }
-.ip-tagmodal .ip-tm-inputrow {
+:root body .ip-tagmodal .ip-tm-inputrow {
   display: flex;
   gap: 6px;
 }
-.ip-tagmodal .ip-tm-inputrow input {
+:root body .ip-tagmodal .ip-tm-inputrow input {
   flex: 1;
 }
-.ip-tagmodal .ip-tm-label {
+:root body .ip-tagmodal .ip-tm-label {
   font-size: 12px;
   color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin-top: 10px;
 }
-.ip-tagmodal .ip-tm-empty {
+:root body .ip-tagmodal .ip-tm-empty {
   color: var(--text-faint);
   font-size: 13px;
 }
-.ip-tagmodal .ip-tm-sug {
+:root body .ip-tagmodal .ip-tm-sug {
   border-style: dashed;
 }
-.ip-tagmodal .ip-tm-note {
+:root body .ip-tagmodal .ip-tm-note {
   width: 100%;
   margin-top: 6px;
 }
-.ip-tagmodal .ip-tm-foot {
+:root body .ip-tagmodal .ip-tm-foot {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
@@ -1080,7 +1119,7 @@
 }
 
 /* ---- page setup (Paper dialog) ----------------------------------------- */
-.ip-ps {
+:root body .ip-ps {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 22px;
@@ -1088,35 +1127,35 @@
   padding-bottom: 6px;
   border-bottom: 1px solid var(--background-modifier-border);
 }
-.ip-ps-item .ip-tpl-section {
+:root body .ip-ps-item .ip-tpl-section {
   margin-top: 0;
 }
-.ip-ps-orient {
+:root body .ip-ps-orient {
   display: flex;
   gap: 6px;
 }
-.ip-ps-obtn {
+:root body .ip-ps-obtn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: auto;
   padding: 6px 10px;
 }
-.ip-ps-obtn svg {
+:root body .ip-ps-obtn svg {
   width: 16px;
   height: 16px;
 }
-.ip-ps-obtn.ip-active {
+:root body .ip-ps-obtn.ip-active {
   background: var(--interactive-accent);
   color: var(--text-on-accent);
 }
-.ip-ps-colors {
+:root body .ip-ps-colors {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
   max-width: 330px;
 }
-.ip-ps-color {
+:root body .ip-ps-color {
   width: 30px;
   height: 30px;
   padding: 0;
@@ -1124,50 +1163,50 @@
   border: 1.5px solid #777;
   box-shadow: none;
 }
-.ip-ps-color.ip-active {
+:root body .ip-ps-color.ip-active {
   outline: 2.5px solid #1c1c1c;
   outline-offset: 2px;
 }
-.ip-ps-note {
+:root body .ip-ps-note {
   font-size: 12px;
   color: var(--text-muted);
   margin: 6px 0 4px;
 }
 
 /* ---- link pills above tagged/linked selections ---------------------------- */
-.ip-cliprow {
+:root body .ip-cliprow {
   position: absolute;
   display: flex;
   gap: 6px;
   flex-wrap: nowrap;
   pointer-events: none;
 }
-.ip-cliprow .ip-clipchip {
+:root body .ip-cliprow .ip-clipchip {
   position: static;
   pointer-events: auto;
 }
-.ip-linkpill {
+:root body .ip-linkpill {
   text-decoration: underline;
   font-weight: 600;
   background: #f2f2f2;
 }
-.ip-morepill {
+:root body .ip-morepill {
   padding: 2px 10px;
   font-weight: 700;
 }
-.ip-pagelink {
+:root body .ip-pagelink {
   text-decoration: underline;
 }
-.ip-lp-path {
+:root body .ip-lp-path {
   font-size: 12px;
   color: var(--text-muted);
 }
 
 /* ---- eraser: colour-filter dot on the rail button, confirm dialog ---- */
-.ip-sidebtn {
+:root body .ip-sidebtn {
   position: relative;
 }
-.ip-sidebtn-dot {
+:root body .ip-sidebtn-dot {
   position: absolute;
   top: 6px;
   right: 10px;
@@ -1177,17 +1216,17 @@
   border: 1.5px solid #fff;
   box-shadow: 0 0 0 1px #333;
 }
-.ip-confirm p {
+:root body .ip-confirm p {
   margin: 0 0 16px;
 }
-.ip-confirm-row {
+:root body .ip-confirm-row {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
 }
 
 /* the number next to "Lines per page" / "Vertical lines" */
-.ip-tpl-count {
+:root body .ip-tpl-count {
   min-width: 3.5em;
   text-align: right;
   font-weight: 600;
