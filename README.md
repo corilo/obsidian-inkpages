@@ -7,8 +7,14 @@ tablet), in the spirit of BOOX Notes:
 - **Add pages from templates** — lined, narrow-ruled, grid, dot grid, Cornell,
   music staff, or blank.
 - **Handwriting** with pressure-sensitive pen, highlighter, and a stroke eraser.
-- **Shapes** — straight line, rectangle, ellipse/circle, arrow.
-- **Lasso select** — loop around strokes to move, duplicate, or delete them.
+- **Pinch-zoom & pan with your fingers** while the pen keeps drawing, plus
+  **saved views** (★) you can name and jump back to.
+- **Shapes** — straight line, rectangle, ellipse/circle, arrow, with optional
+  **snapping** to the template grid and 45° angles.
+- **Lasso select** — loop around strokes to **move, resize, rotate**,
+  duplicate, or delete them.
+- **Overview / table of contents** — thumbnail grid, per-page titles, jump
+  links, reordering, and your tags.
 - **Handwritten tags & properties** — write a tag or a property with the pen,
   recognize it to text, and it's saved as real Obsidian metadata (searchable).
 - **Palm rejection** (stylus-only mode) so your hand resting on the screen
@@ -67,11 +73,24 @@ the correctly-named `inkpages/` folder — just unzip it into
   and zoom.
 - The eraser removes whole strokes it touches (fast and clean on e-ink).
 
+**Navigation & views**
+- **Fingers**: one finger pans/scrolls, two fingers pinch to zoom. The pen
+  still draws (set *Stylus only* off to also draw with one finger).
+- Footer **★ Views** → *Save current view…* to remember the current page +
+  zoom + position under a name; pick it later to jump straight back.
+
 **Shapes & selection**
 - Toolbar **◇ Shapes** → pick line / rectangle / ellipse / arrow, then drag.
-- **⬚ Select** → draw a loop around some strokes. A blue box appears with
-  **Delete / Duplicate / Done**, and you can drag inside the box to move the
-  selection.
+  Endpoints snap to the template grid and lines/arrows snap to 45° (toggle in
+  settings).
+- **⬚ Select** → draw a loop around some strokes. A blue box with handles
+  appears: drag **inside** to move, drag a **corner** to resize, drag the
+  **top circle** to rotate; the **Delete / Duplicate / Done** bar is top-right.
+
+**Overview / contents**
+- Metabar **▦ Overview** opens a panel with a thumbnail of every page, an
+  editable **title** per page, **jump links**, up/down **reordering**, and your
+  tags (tap a tag to search the vault for it).
 
 **Handwritten tags & properties**
 - **✍ Tag** opens a box — write a word with your pen, tap **Recognize ✨**

@@ -31,11 +31,24 @@ export interface Page {
   // page pixel space (strokes are stored in this coordinate system)
   w: number;
   h: number;
+  // optional title, used by the table of contents / overview
+  title?: string;
   // for template pages
   template?: TemplateId;
   // for pdf pages: 1-based page number inside the source PDF
   pdfPage?: number;
   strokes: Stroke[];
+}
+
+// A saved zoom/pan view the user can jump back to. zoom is relative to
+// "fit width" (1 = fit). cx/cy are the page-pixel point kept at screen centre,
+// so the view is portable across screen sizes.
+export interface Favorite {
+  name: string;
+  page: number;
+  zoom: number;
+  cx: number;
+  cy: number;
 }
 
 export interface SourceRef {
@@ -53,6 +66,7 @@ export interface Notebook {
   // so the toolbar can show it without a cache lookup.
   tags?: string[];
   props?: Record<string, string>;
+  favorites?: Favorite[];
 }
 
 // A4 and Letter in a ~150 DPI pixel space used for freshly-created template
@@ -113,6 +127,7 @@ export function parseNotebook(data: string): Notebook {
     if (!nb.version) nb.version = 2;
     if (!nb.tags) nb.tags = [];
     if (!nb.props) nb.props = {};
+    if (!nb.favorites) nb.favorites = [];
     for (const p of nb.pages) {
       if (!p.strokes) p.strokes = [];
       if (!p.id) p.id = uid();

@@ -12,6 +12,7 @@ import {
   Stroke,
   Tool,
   TemplateId,
+  Favorite,
   parseNotebook,
   serializeNotebook,
   newTemplatePage,
@@ -26,7 +27,9 @@ import {
 import { drawStroke, strokeHit } from "./ink";
 import { exportNotebookToPdf } from "./export";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
+import { snapToTemplate, snapAngle } from "./snap";
 import { captureHandwrittenText } from "./capture";
+import { OverviewModal } from "./overview";
 import type InkPagesPlugin from "./main";
 
 export const VIEW_TYPE_INK = "inkpages-view";
@@ -39,6 +42,19 @@ interface UndoCmd {
   undo: () => void;
 }
 
+interface TransformState {
+  mode: "scale" | "rotate";
+  cx: number;
+  cy: number;
+  snapshot: number[][][];
+  startDist?: number;
+  startAng?: number;
+}
+
+const SEL_PAD = 14; // screen px
+const HANDLE = 9; // screen px half-size
+const ROT_OFF = 34; // screen px
+
 export class InkPagesView extends TextFileView {
   plugin: InkPagesPlugin;
   nb: Notebook;
@@ -48,10 +64,12 @@ export class InkPagesView extends TextFileView {
   shape: ShapeKind = "rect";
   color = "#111111";
   size = 4;
-  zoom = 1;
+
+  // view transform (page-pixel -> screen-pixel)
+  private scale = 1;
+  private pan = { x: 0, y: 0 };
 
   private toolbarEl!: HTMLElement;
-  private metabarEl!: HTMLElement;
   private tagbarEl!: HTMLElement;
   private stageEl!: HTMLElement;
   private pageLabelEl!: HTMLElement;
@@ -59,21 +77,30 @@ export class InkPagesView extends TextFileView {
 
   private bg?: HTMLCanvasElement;
   private ink?: HTMLCanvasElement;
-  private live?: HTMLCanvasElement;
+  private liveCanvas?: HTMLCanvasElement;
   private wrapper?: HTMLElement;
   private selBarEl?: HTMLElement;
+  private pageRef?: Page;
 
+  // drawing state (pen / mouse / finger-draw)
   private drawing = false;
   private activePointerId: number | null = null;
   private cur: number[][] = [];
   private shapeStart: [number, number] | null = null;
 
-  // selection state
+  // selection
   private selection: Stroke[] = [];
   private lasso: number[][] | null = null;
   private moving = false;
   private moveLast: [number, number] = [0, 0];
   private moveTotal: [number, number] = [0, 0];
+  private transform: TransformState | null = null;
+
+  // touch gesture state
+  private touch = new Map<number, { x: number; y: number }>();
+  private touchDrawId: number | null = null;
+  private panPrev: { x: number; y: number } | null = null;
+  private gesturePrev: { dist: number; mx: number; my: number } | null = null;
 
   private undoStack: UndoCmd[] = [];
   private redoStack: UndoCmd[] = [];
@@ -101,7 +128,6 @@ export class InkPagesView extends TextFileView {
   getViewData(): string {
     return serializeNotebook(this.nb);
   }
-
   setViewData(data: string, clear: boolean): void {
     this.nb = parseNotebook(data);
     this.tool = "pen";
@@ -120,7 +146,6 @@ export class InkPagesView extends TextFileView {
       void this.renderPage();
     }
   }
-
   clear(): void {
     this.nb = parseNotebook("");
     this.current = 0;
@@ -128,7 +153,6 @@ export class InkPagesView extends TextFileView {
     this.redoStack = [];
     this.selection = [];
   }
-
   private markDirty() {
     this.data = serializeNotebook(this.nb);
     this.requestSave();
@@ -147,7 +171,6 @@ export class InkPagesView extends TextFileView {
     await this.loadCompanionMeta();
     await this.renderPage();
   }
-
   async onClose() {
     this.stageEl?.empty();
   }
@@ -157,23 +180,25 @@ export class InkPagesView extends TextFileView {
     const bar = root.createDiv({ cls: "ip-toolbar" });
     this.toolbarEl = bar;
 
-    const mkTool = (id: EditorTool, label: string, onClick?: () => void) => {
+    const mkTool = (id: EditorTool, label: string) => {
       const b = bar.createEl("button", { cls: "ip-tool", text: label });
-      b.onclick = onClick ?? (() => this.setTool(id));
+      b.onclick = () => this.setTool(id);
       this.toolButtons[id] = b;
       return b;
     };
     mkTool("pen", "✎ Pen");
     mkTool("highlighter", "▭ Highlight");
-    mkTool("shape", "◇ Shapes", undefined).onclick = (e) =>
-      this.shapeMenu(e as MouseEvent);
+    this.toolButtons["shape"] = bar.createEl("button", {
+      cls: "ip-tool",
+      text: "◇ Shapes",
+    });
+    this.toolButtons["shape"].onclick = (e) => this.shapeMenu(e as MouseEvent);
     mkTool("eraser", "⌫ Erase");
     mkTool("select", "⬚ Select");
 
     bar.createDiv({ cls: "ip-sep" });
 
-    const colors = ["#111111", "#1f61c4", "#c62828", "#2e7d32"];
-    for (const c of colors) {
+    for (const c of ["#111111", "#1f61c4", "#c62828", "#2e7d32"]) {
       const sw = bar.createDiv({ cls: "ip-swatch" });
       sw.style.background = c;
       sw.onclick = () => this.setColor(c);
@@ -181,7 +206,6 @@ export class InkPagesView extends TextFileView {
     }
 
     bar.createDiv({ cls: "ip-sep" });
-
     const sizes: [string, number][] = [
       ["S", 2.5],
       ["M", 4],
@@ -194,45 +218,35 @@ export class InkPagesView extends TextFileView {
     }
 
     bar.createDiv({ cls: "ip-sep" });
-
-    const undoB = bar.createEl("button", { cls: "ip-tool", text: "↶" });
-    undoB.onclick = () => this.undo();
-    const redoB = bar.createEl("button", { cls: "ip-tool", text: "↷" });
-    redoB.onclick = () => this.redo();
+    bar.createEl("button", { cls: "ip-tool", text: "↶" }).onclick = () =>
+      this.undo();
+    bar.createEl("button", { cls: "ip-tool", text: "↷" }).onclick = () =>
+      this.redo();
 
     bar.createDiv({ cls: "ip-spacer" });
-
-    const exportB = bar.createEl("button", {
-      cls: "ip-tool ip-primary",
-      text: "⤓ Export PDF",
-    });
-    exportB.onclick = () => this.exportPdf();
+    bar.createEl("button", { cls: "ip-tool ip-primary", text: "⤓ Export" }).onclick =
+      () => this.exportPdf();
   }
 
   private buildMetabar(root: HTMLElement) {
     const bar = root.createDiv({ cls: "ip-metabar" });
-    this.metabarEl = bar;
-
-    const tagB = bar.createEl("button", { cls: "ip-tool", text: "✍ Tag" });
-    tagB.onclick = () => this.addTagFlow();
-    const propB = bar.createEl("button", { cls: "ip-tool", text: "✍ Property" });
-    propB.onclick = () => this.addPropertyFlow();
-
+    bar.createEl("button", { cls: "ip-tool", text: "✍ Tag" }).onclick = () =>
+      this.addTagFlow();
+    bar.createEl("button", { cls: "ip-tool", text: "✍ Property" }).onclick =
+      () => this.addPropertyFlow();
+    bar.createEl("button", { cls: "ip-tool", text: "▦ Overview" }).onclick =
+      () => this.openOverview();
     bar.createDiv({ cls: "ip-sep" });
     this.tagbarEl = bar.createDiv({ cls: "ip-tagbar" });
   }
 
   private updateToolButtons() {
-    for (const t of ["pen", "highlighter", "eraser", "shape", "select"]) {
+    for (const t of ["pen", "highlighter", "eraser", "shape", "select"])
       this.toolButtons[t]?.toggleClass("ip-active", this.tool === t);
-    }
-    for (const key of Object.keys(this.toolButtons)) {
-      if (key.startsWith("c:")) {
+    for (const key of Object.keys(this.toolButtons))
+      if (key.startsWith("c:"))
         this.toolButtons[key].toggleClass("ip-active", key === "c:" + this.color);
-      }
-    }
   }
-
   private setTool(t: EditorTool) {
     this.tool = t;
     this.clearSelection();
@@ -250,10 +264,9 @@ export class InkPagesView extends TextFileView {
     this.plugin.settings.penSize = v;
     this.plugin.saveSettings();
   }
-
   private shapeMenu(evt: MouseEvent) {
     const menu = new Menu();
-    for (const k of SHAPE_ORDER) {
+    for (const k of SHAPE_ORDER)
       menu.addItem((item) =>
         item
           .setTitle(SHAPE_LABELS[k])
@@ -265,14 +278,12 @@ export class InkPagesView extends TextFileView {
             this.updateToolButtons();
           })
       );
-    }
     menu.showAtMouseEvent(evt);
   }
 
-  // ---- footer / page nav ----------------------------------------------------
+  // ---- footer ---------------------------------------------------------------
   private buildFooter(root: HTMLElement) {
     const f = root.createDiv({ cls: "ip-footer" });
-
     f.createEl("button", { cls: "ip-nav", text: "◀" }).onclick = () =>
       this.go(this.current - 1);
     this.pageLabelEl = f.createDiv({ cls: "ip-pagelabel", text: "1 / 1" });
@@ -280,34 +291,29 @@ export class InkPagesView extends TextFileView {
       this.go(this.current + 1);
 
     f.createDiv({ cls: "ip-sep" });
-
     f.createEl("button", { cls: "ip-nav", text: "＋ Page" }).onclick = (e) =>
       this.addPageMenu(e);
     f.createEl("button", { cls: "ip-nav", text: "⊞ Template" }).onclick = (e) =>
       this.changeTemplateMenu(e);
     f.createEl("button", { cls: "ip-nav", text: "⧉" }).onclick = () =>
       this.duplicatePage();
-    f.createEl("button", { cls: "ip-nav", text: "↑" }).onclick = () =>
-      this.movePage(-1);
-    f.createEl("button", { cls: "ip-nav", text: "↓" }).onclick = () =>
-      this.movePage(1);
     f.createEl("button", { cls: "ip-nav ip-danger", text: "🗑" }).onclick = () =>
       this.deletePage();
 
     f.createDiv({ cls: "ip-sep" });
-
     f.createEl("button", { cls: "ip-nav", text: "＋⊕" }).onclick = () =>
-      this.setZoom(this.zoom * 1.25);
+      this.zoomBtn(1.25);
     f.createEl("button", { cls: "ip-nav", text: "－⊖" }).onclick = () =>
-      this.setZoom(this.zoom / 1.25);
+      this.zoomBtn(0.8);
     f.createEl("button", { cls: "ip-nav", text: "Fit" }).onclick = () =>
-      this.setZoom(1);
+      this.initTransform(true);
+    f.createEl("button", { cls: "ip-nav", text: "★ Views" }).onclick = (e) =>
+      this.viewsMenu(e as MouseEvent);
   }
 
   private updatePageLabel() {
     this.pageLabelEl.setText(`${this.current + 1} / ${this.nb.pages.length}`);
   }
-
   private go(index: number) {
     if (index < 0 || index >= this.nb.pages.length) return;
     this.clearSelection();
@@ -315,29 +321,115 @@ export class InkPagesView extends TextFileView {
     void this.renderPage();
   }
 
-  private setZoom(z: number) {
-    this.zoom = Math.max(0.4, Math.min(5, z));
-    this.applyZoom();
+  // ---- view transform -------------------------------------------------------
+  private stageSize() {
+    return {
+      w: this.stageEl.clientWidth || 800,
+      h: this.stageEl.clientHeight || 1000,
+    };
+  }
+  private fitScale(): number {
+    if (!this.bg) return 1;
+    const { w } = this.stageSize();
+    return (w - 24) / this.bg.width;
+  }
+  private applyTransform() {
+    if (!this.wrapper) return;
+    this.wrapper.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.scale})`;
+  }
+  private initTransform(refresh = false) {
+    if (!this.bg) return;
+    const { w } = this.stageSize();
+    this.scale = this.fitScale();
+    this.pan.x = Math.max(12, (w - this.bg.width * this.scale) / 2);
+    this.pan.y = 12;
+    this.applyTransform();
+    if (refresh) void 0;
+  }
+  private clampScale(s: number) {
+    return Math.max(0.05, Math.min(16, s));
+  }
+  private zoomAround(px: number, py: number, factor: number) {
+    const ns = this.clampScale(this.scale * factor);
+    const cx = (px - this.pan.x) / this.scale;
+    const cy = (py - this.pan.y) / this.scale;
+    this.pan.x = px - cx * ns;
+    this.pan.y = py - cy * ns;
+    this.scale = ns;
+    this.applyTransform();
+  }
+  private zoomBtn(factor: number) {
+    const { w, h } = this.stageSize();
+    this.zoomAround(w / 2, h / 2, factor);
   }
 
-  private applyZoom() {
-    if (!this.wrapper || !this.bg) return;
-    const containerW = this.stageEl.clientWidth || 800;
-    const fit = Math.min(containerW - 24, this.bg.width);
-    this.wrapper.style.width = `${Math.round(fit * this.zoom)}px`;
+  // ---- saved views (favorites) ----------------------------------------------
+  private viewsMenu(evt: MouseEvent) {
+    const menu = new Menu();
+    const favs = this.nb.favorites ?? [];
+    if (!favs.length)
+      menu.addItem((i) => i.setTitle("No saved views yet").setDisabled(true));
+    favs.forEach((fav, idx) => {
+      menu.addItem((i) =>
+        i
+          .setTitle(`★ ${fav.name}  (p.${fav.page + 1})`)
+          .onClick(() => this.applyFavorite(fav))
+      );
+      menu.addItem((i) =>
+        i.setTitle(`   ✕ delete "${fav.name}"`).onClick(() => {
+          this.nb.favorites!.splice(idx, 1);
+          this.markDirty();
+        })
+      );
+    });
+    menu.addSeparator();
+    menu.addItem((i) =>
+      i.setTitle("＋ Save current view…").onClick(() => this.saveCurrentView())
+    );
+    menu.showAtMouseEvent(evt);
+  }
+  private async saveCurrentView() {
+    const { w, h } = this.stageSize();
+    const fit = this.fitScale();
+    const zoom = this.scale / fit;
+    const cx = (w / 2 - this.pan.x) / this.scale;
+    const cy = (h / 2 - this.pan.y) / this.scale;
+    const name = await captureHandwrittenText(this.app, this.plugin, {
+      title: "Name this view",
+      applyLabel: "Save",
+    });
+    if (!name) return;
+    (this.nb.favorites ?? (this.nb.favorites = [])).push({
+      name,
+      page: this.current,
+      zoom,
+      cx,
+      cy,
+    });
+    this.markDirty();
+    new Notice(`Saved view "${name}"`);
+  }
+  private async applyFavorite(fav: Favorite) {
+    if (fav.page !== this.current && fav.page < this.nb.pages.length) {
+      this.current = fav.page;
+      await this.renderPage();
+    }
+    const { w, h } = this.stageSize();
+    this.scale = this.clampScale(this.fitScale() * fav.zoom);
+    this.pan.x = w / 2 - fav.cx * this.scale;
+    this.pan.y = h / 2 - fav.cy * this.scale;
+    this.applyTransform();
   }
 
   // ---- page operations ------------------------------------------------------
   private addPageMenu(evt: MouseEvent) {
     const menu = new Menu();
-    for (const t of TEMPLATE_ORDER) {
+    for (const t of TEMPLATE_ORDER)
       menu.addItem((item) =>
         item.setTitle(TEMPLATE_LABELS[t]).onClick(() => this.addPage(t))
       );
-    }
     menu.showAtMouseEvent(evt);
   }
-
   private addPage(template: TemplateId) {
     const page = newTemplatePage(template, this.nb.pageSize);
     this.nb.pages.splice(this.current + 1, 0, page);
@@ -346,7 +438,6 @@ export class InkPagesView extends TextFileView {
     this.markDirty();
     void this.renderPage();
   }
-
   private changeTemplateMenu(evt: MouseEvent) {
     const p = this.nb.pages[this.current];
     if (!p || p.kind !== "template") {
@@ -354,7 +445,7 @@ export class InkPagesView extends TextFileView {
       return;
     }
     const menu = new Menu();
-    for (const t of TEMPLATE_ORDER) {
+    for (const t of TEMPLATE_ORDER)
       menu.addItem((item) =>
         item
           .setTitle(TEMPLATE_LABELS[t])
@@ -365,10 +456,8 @@ export class InkPagesView extends TextFileView {
             void this.renderPage();
           })
       );
-    }
     menu.showAtMouseEvent(evt);
   }
-
   private duplicatePage() {
     const p = this.nb.pages[this.current];
     const copy: Page = JSON.parse(JSON.stringify(p));
@@ -378,17 +467,13 @@ export class InkPagesView extends TextFileView {
     this.markDirty();
     void this.renderPage();
   }
-
-  private movePage(dir: number) {
-    const to = this.current + dir;
+  private reorderPage(from: number, to: number) {
     if (to < 0 || to >= this.nb.pages.length) return;
-    const [p] = this.nb.pages.splice(this.current, 1);
+    const [p] = this.nb.pages.splice(from, 1);
     this.nb.pages.splice(to, 0, p);
-    this.current = to;
+    if (this.current === from) this.current = to;
     this.markDirty();
-    void this.renderPage();
   }
-
   private deletePage() {
     if (this.nb.pages.length <= 1) {
       new Notice("A notebook needs at least one page.");
@@ -433,16 +518,16 @@ export class InkPagesView extends TextFileView {
     this.resetDrawState();
     const p = this.nb.pages[this.current];
     if (!p) return;
+    this.pageRef = p;
 
     const wrapper = this.stageEl.createDiv({ cls: "ip-page" });
     this.wrapper = wrapper;
-
     const bg = wrapper.createEl("canvas", { cls: "ip-layer ip-bg" });
     const ink = wrapper.createEl("canvas", { cls: "ip-layer ip-ink" });
     const live = wrapper.createEl("canvas", { cls: "ip-layer ip-live" });
     this.bg = bg;
     this.ink = ink;
-    this.live = live;
+    this.liveCanvas = live;
 
     if (p.kind === "pdf") {
       const doc = await this.ensureSourceDoc();
@@ -456,9 +541,7 @@ export class InkPagesView extends TextFileView {
           console.error("InkPages: render page failed", e);
           this.fallbackBlank(bg, p);
         }
-      } else {
-        this.fallbackBlank(bg, p);
-      }
+      } else this.fallbackBlank(bg, p);
     } else {
       bg.width = p.w;
       bg.height = p.h;
@@ -469,8 +552,9 @@ export class InkPagesView extends TextFileView {
     ink.height = bg.height;
     live.width = bg.width;
     live.height = bg.height;
+    wrapper.style.width = `${bg.width}px`;
+    wrapper.style.height = `${bg.height}px`;
 
-    // selection action bar (hidden until a selection exists)
     const selBar = wrapper.createDiv({ cls: "ip-selbar" });
     selBar.style.display = "none";
     selBar.createEl("button", { text: "Delete" }).onclick = () =>
@@ -482,8 +566,12 @@ export class InkPagesView extends TextFileView {
     this.selBarEl = selBar;
 
     this.redrawInk(p);
-    this.attachPointer(live, p);
-    this.applyZoom();
+    live.onpointerdown = (e) => this.onPointerDown(e);
+    live.onpointermove = (e) => this.onPointerMove(e);
+    live.onpointerup = (e) => this.onPointerUp(e);
+    live.onpointercancel = (e) => this.onPointerUp(e);
+
+    this.initTransform();
     this.updatePageLabel();
   }
 
@@ -497,214 +585,280 @@ export class InkPagesView extends TextFileView {
     ctx.font = "28px sans-serif";
     ctx.fillText("PDF preview unavailable — ink still exports.", 40, 60);
   }
-
   private redrawInk(p: Page) {
     if (!this.ink) return;
     const ctx = this.ink.getContext("2d")!;
     ctx.clearRect(0, 0, this.ink.width, this.ink.height);
     for (const s of p.strokes) drawStroke(ctx, s);
   }
-
   private clearLive() {
-    if (!this.live) return;
-    const ctx = this.live.getContext("2d")!;
-    ctx.clearRect(0, 0, this.live.width, this.live.height);
+    if (!this.liveCanvas) return;
+    const ctx = this.liveCanvas.getContext("2d")!;
+    ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
+  }
+  private liveCtx() {
+    return this.liveCanvas!.getContext("2d")!;
   }
 
   // ---- pointer dispatch -----------------------------------------------------
-  private attachPointer(live: HTMLCanvasElement, p: Page) {
-    const liveCtx = live.getContext("2d")!;
+  private toPage(e: PointerEvent): [number, number] {
+    const c = this.liveCanvas!;
+    const r = c.getBoundingClientRect();
+    return [
+      (e.clientX - r.left) * (c.width / r.width),
+      (e.clientY - r.top) * (c.height / r.height),
+    ];
+  }
+  private toStage(e: PointerEvent): { x: number; y: number } {
+    const r = this.stageEl.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
 
-    const allowed = (e: PointerEvent) =>
-      this.plugin.settings.penOnly
-        ? e.pointerType === "pen" || e.pointerType === "mouse"
-        : true;
+  private onPointerDown(e: PointerEvent) {
+    if (e.pointerType === "touch") return this.touchDown(e);
+    this.penDown(e);
+  }
+  private onPointerMove(e: PointerEvent) {
+    if (e.pointerType === "touch") return this.touchMove(e);
+    this.penMove(e);
+  }
+  private onPointerUp(e: PointerEvent) {
+    if (e.pointerType === "touch") return this.touchUp(e);
+    this.penUp(e);
+  }
 
-    const toPage = (e: PointerEvent): [number, number] => {
-      const r = live.getBoundingClientRect();
-      return [
-        (e.clientX - r.left) * (live.width / r.width),
-        (e.clientY - r.top) * (live.height / r.height),
-      ];
+  // ---- touch gestures -------------------------------------------------------
+  private fingerDraws(): boolean {
+    return !this.plugin.settings.penOnly;
+  }
+  private computePinch() {
+    const vals = [...this.touch.values()];
+    const a = vals[0];
+    const b = vals[1];
+    return {
+      dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+      mx: (a.x + b.x) / 2,
+      my: (a.y + b.y) / 2,
     };
-
-    const pushPoint = (e: PointerEvent) => {
-      const [x, y] = toPage(e);
-      let pr = (e as any).pressure;
-      if (!pr || pr <= 0) pr = 0.5;
-      this.cur.push([x, y, pr]);
-    };
-
-    const redrawFreeLive = () => {
-      liveCtx.clearRect(0, 0, live.width, live.height);
-      if (this.cur.length) {
-        drawStroke(liveCtx, {
-          tool: this.tool === "highlighter" ? "highlighter" : "pen",
-          color: this.color,
-          size: this.size,
-          points: this.cur,
-        });
+  }
+  private touchDown(e: PointerEvent) {
+    const sp = this.toStage(e);
+    this.touch.set(e.pointerId, sp);
+    if (this.touch.size >= 2) {
+      if (this.touchDrawId != null) {
+        // abort an in-progress finger stroke in favour of the pinch
+        this.cur = [];
+        this.drawing = false;
+        this.clearLive();
+        this.touchDrawId = null;
       }
-    };
+      this.panPrev = null;
+      this.gesturePrev = this.computePinch();
+      return;
+    }
+    if (this.fingerDraws()) {
+      this.touchDrawId = e.pointerId;
+      this.penDown(e);
+    } else {
+      this.panPrev = sp;
+      this.gesturePrev = null;
+    }
+  }
+  private touchMove(e: PointerEvent) {
+    if (!this.touch.has(e.pointerId)) return;
+    const sp = this.toStage(e);
+    this.touch.set(e.pointerId, sp);
+    if (this.touchDrawId === e.pointerId) {
+      this.penMove(e);
+      return;
+    }
+    if (this.touch.size >= 2) {
+      const now = this.computePinch();
+      if (this.gesturePrev) {
+        this.zoomAround(now.mx, now.my, now.dist / this.gesturePrev.dist);
+        this.pan.x += now.mx - this.gesturePrev.mx;
+        this.pan.y += now.my - this.gesturePrev.my;
+        this.applyTransform();
+      }
+      this.gesturePrev = now;
+    } else if (this.touch.size === 1 && this.panPrev) {
+      this.pan.x += sp.x - this.panPrev.x;
+      this.pan.y += sp.y - this.panPrev.y;
+      this.panPrev = sp;
+      this.applyTransform();
+    }
+  }
+  private touchUp(e: PointerEvent) {
+    this.touch.delete(e.pointerId);
+    if (this.touchDrawId === e.pointerId) {
+      this.penUp(e);
+      this.touchDrawId = null;
+    }
+    if (this.touch.size === 1) {
+      this.panPrev = [...this.touch.values()][0];
+      this.gesturePrev = null;
+    } else if (this.touch.size === 0) {
+      this.panPrev = null;
+      this.gesturePrev = null;
+    } else {
+      this.gesturePrev = this.computePinch();
+    }
+  }
 
-    const drawShapeLive = (bx: number, by: number) => {
-      if (!this.shapeStart) return;
-      liveCtx.clearRect(0, 0, live.width, live.height);
-      const pts = buildShape(this.shape, this.shapeStart[0], this.shapeStart[1], bx, by);
-      drawStroke(liveCtx, {
-        tool: "pen",
-        kind: "poly",
+  // ---- pen / mouse / finger-draw tool logic ---------------------------------
+  private pushPoint(e: PointerEvent) {
+    const [x, y] = this.toPage(e);
+    let pr = (e as any).pressure;
+    if (!pr || pr <= 0) pr = 0.5;
+    this.cur.push([x, y, pr]);
+  }
+  private redrawFreeLive() {
+    const ctx = this.liveCtx();
+    ctx.clearRect(0, 0, this.liveCanvas!.width, this.liveCanvas!.height);
+    if (this.cur.length)
+      drawStroke(ctx, {
+        tool: this.tool === "highlighter" ? "highlighter" : "pen",
         color: this.color,
         size: this.size,
-        points: pts,
+        points: this.cur,
       });
-    };
-
-    const eraseAt = (e: PointerEvent) => {
-      const [x, y] = toPage(e);
-      const radius = 22 * (live.width / PAGE_PX.a4.w);
-      const removed: { index: number; stroke: Stroke }[] = [];
-      for (let i = p.strokes.length - 1; i >= 0; i--) {
-        if (strokeHit(p.strokes[i], x, y, radius)) {
-          removed.push({ index: i, stroke: p.strokes[i] });
-          p.strokes.splice(i, 1);
-        }
+  }
+  private snapPt(x: number, y: number): [number, number] {
+    if (!this.plugin.settings.snapToGrid || !this.pageRef) return [x, y];
+    const t = 18;
+    return snapToTemplate(this.pageRef, x, y, t);
+  }
+  private drawShapeLive(bx: number, by: number) {
+    if (!this.shapeStart) return;
+    const ctx = this.liveCtx();
+    ctx.clearRect(0, 0, this.liveCanvas!.width, this.liveCanvas!.height);
+    const pts = buildShape(this.shape, this.shapeStart[0], this.shapeStart[1], bx, by);
+    drawStroke(ctx, {
+      tool: "pen",
+      kind: "poly",
+      color: this.color,
+      size: this.size,
+      points: pts,
+    });
+  }
+  private eraseAt(x: number, y: number) {
+    const p = this.pageRef!;
+    const radius = 22 * (this.liveCanvas!.width / PAGE_PX.a4.w);
+    const removed: { index: number; stroke: Stroke }[] = [];
+    for (let i = p.strokes.length - 1; i >= 0; i--)
+      if (strokeHit(p.strokes[i], x, y, radius)) {
+        removed.push({ index: i, stroke: p.strokes[i] });
+        p.strokes.splice(i, 1);
       }
-      if (removed.length) {
-        this.redrawInk(p);
-        this.pushUndo({
-          page: p,
-          undo: () =>
-            removed
-              .slice()
-              .sort((a, b) => a.index - b.index)
-              .forEach((r) => p.strokes.splice(r.index, 0, r.stroke)),
-          do: () =>
-            removed.forEach((r) => {
-              const i = p.strokes.indexOf(r.stroke);
-              if (i >= 0) p.strokes.splice(i, 1);
-            }),
-        });
-        this.markDirty();
-      }
-    };
+    if (removed.length) {
+      this.redrawInk(p);
+      this.pushUndo({
+        page: p,
+        undo: () =>
+          removed
+            .slice()
+            .sort((a, b) => a.index - b.index)
+            .forEach((r) => p.strokes.splice(r.index, 0, r.stroke)),
+        do: () =>
+          removed.forEach((r) => {
+            const i = p.strokes.indexOf(r.stroke);
+            if (i >= 0) p.strokes.splice(i, 1);
+          }),
+      });
+      this.markDirty();
+    }
+  }
 
-    live.onpointerdown = (e) => {
-      if (!allowed(e)) return;
-      e.preventDefault();
-      this.activePointerId = e.pointerId;
+  private penDown(e: PointerEvent) {
+    const live = this.liveCanvas!;
+    const p = this.pageRef!;
+    e.preventDefault();
+    this.activePointerId = e.pointerId;
+    try {
       live.setPointerCapture(e.pointerId);
-      const [x, y] = toPage(e);
+    } catch (_) {}
+    let [x, y] = this.toPage(e);
 
-      if (this.tool === "eraser") {
-        this.drawing = true;
-        eraseAt(e);
-      } else if (this.tool === "shape") {
-        this.drawing = true;
-        this.shapeStart = [x, y];
-        drawShapeLive(x, y);
-      } else if (this.tool === "select") {
-        if (this.selection.length && this.pointInSelBBox(x, y)) {
-          this.moving = true;
-          this.moveLast = [x, y];
-          this.moveTotal = [0, 0];
-        } else {
-          this.clearSelection();
-          this.lasso = [[x, y]];
-          this.drawLasso(liveCtx);
+    if (this.tool === "eraser") {
+      this.drawing = true;
+      this.eraseAt(x, y);
+    } else if (this.tool === "shape") {
+      this.drawing = true;
+      [x, y] = this.snapPt(x, y);
+      this.shapeStart = [x, y];
+      this.drawShapeLive(x, y);
+    } else if (this.tool === "select") {
+      this.handleSelectDown(x, y);
+    } else {
+      this.drawing = true;
+      this.cur = [];
+      this.pushPoint(e);
+      this.redrawFreeLive();
+    }
+  }
+
+  private penMove(e: PointerEvent) {
+    if (e.pointerId !== this.activePointerId) return;
+    e.preventDefault();
+    const [x, y] = this.toPage(e);
+
+    if (this.tool === "eraser") {
+      if (this.drawing) this.eraseAt(x, y);
+    } else if (this.tool === "shape") {
+      if (this.drawing) {
+        let [ex, ey] = this.snapPt(x, y);
+        if ((this.shape === "line" || this.shape === "arrow") && this.shapeStart) {
+          [ex, ey] = snapAngle(this.shapeStart[0], this.shapeStart[1], ex, ey);
         }
-      } else {
-        this.drawing = true;
-        this.cur = [];
-        pushPoint(e);
-        redrawFreeLive();
+        this.drawShapeLive(ex, ey);
+        (this as any)._shapeEnd = [ex, ey];
       }
-    };
+    } else if (this.tool === "select") {
+      this.handleSelectMove(x, y);
+    } else {
+      if (!this.drawing) return;
+      const coalesced =
+        (e as any).getCoalescedEvents && (e as any).getCoalescedEvents().length
+          ? ((e as any).getCoalescedEvents() as PointerEvent[])
+          : [e];
+      for (const ev of coalesced) this.pushPoint(ev);
+      this.redrawFreeLive();
+    }
+  }
 
-    live.onpointermove = (e) => {
-      if (e.pointerId !== this.activePointerId) return;
-      e.preventDefault();
-      const [x, y] = toPage(e);
+  private penUp(e: PointerEvent) {
+    if (e.pointerId !== this.activePointerId) return;
+    try {
+      this.liveCanvas!.releasePointerCapture(e.pointerId);
+    } catch (_) {}
+    const p = this.pageRef!;
+    const [x, y] = this.toPage(e);
 
-      if (this.tool === "eraser") {
-        if (this.drawing) eraseAt(e);
-      } else if (this.tool === "shape") {
-        if (this.drawing) drawShapeLive(x, y);
-      } else if (this.tool === "select") {
-        if (this.moving) {
-          const dx = x - this.moveLast[0];
-          const dy = y - this.moveLast[1];
-          this.translateSelection(dx, dy);
-          this.moveLast = [x, y];
-          this.moveTotal = [this.moveTotal[0] + dx, this.moveTotal[1] + dy];
-          this.redrawInk(p);
-          this.drawSelChrome(liveCtx);
-        } else if (this.lasso) {
-          this.lasso.push([x, y]);
-          this.drawLasso(liveCtx);
+    if (this.tool === "eraser") {
+      this.drawing = false;
+    } else if (this.tool === "shape") {
+      if (this.drawing && this.shapeStart) {
+        const end = (this as any)._shapeEnd || [x, y];
+        if (Math.hypot(end[0] - this.shapeStart[0], end[1] - this.shapeStart[1]) > 4) {
+          this.commitStroke(p, {
+            tool: "pen",
+            kind: "poly",
+            color: this.color,
+            size: this.size,
+            points: buildShape(this.shape, this.shapeStart[0], this.shapeStart[1], end[0], end[1]),
+          });
         }
-      } else {
-        if (!this.drawing) return;
-        const coalesced =
-          (e as any).getCoalescedEvents &&
-          (e as any).getCoalescedEvents().length
-            ? ((e as any).getCoalescedEvents() as PointerEvent[])
-            : [e];
-        for (const ev of coalesced) pushPoint(ev);
-        redrawFreeLive();
+        this.clearLive();
       }
-    };
-
-    const end = (e: PointerEvent) => {
-      if (e.pointerId !== this.activePointerId) return;
-      try {
-        live.releasePointerCapture(e.pointerId);
-      } catch (_) {}
-      const [x, y] = toPage(e);
-
-      if (this.tool === "eraser") {
-        this.drawing = false;
-      } else if (this.tool === "shape") {
-        if (this.drawing && this.shapeStart) {
-          const pts = buildShape(this.shape, this.shapeStart[0], this.shapeStart[1], x, y);
-          if (this.distance(this.shapeStart, [x, y]) > 4) {
-            this.commitStroke(p, {
-              tool: "pen",
-              kind: "poly",
-              color: this.color,
-              size: this.size,
-              points: pts,
-            });
-          }
-          this.clearLive();
-        }
-        this.drawing = false;
-        this.shapeStart = null;
-      } else if (this.tool === "select") {
-        if (this.moving) {
-          this.moving = false;
-          const [dx, dy] = this.moveTotal;
-          if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-            const sel = this.selection.slice();
-            this.pushUndo({
-              page: p,
-              undo: () => this.translateStrokes(sel, -dx, -dy),
-              do: () => this.translateStrokes(sel, dx, dy),
-            });
-            this.markDirty();
-          }
-        } else if (this.lasso) {
-          this.finishLasso(p);
-          this.drawSelChrome(liveCtx);
-        }
-      } else {
-        this.finishFreeStroke(p);
-      }
-      this.activePointerId = null;
-    };
-
-    live.onpointerup = end;
-    live.onpointercancel = end;
+      this.drawing = false;
+      this.shapeStart = null;
+      (this as any)._shapeEnd = null;
+    } else if (this.tool === "select") {
+      this.handleSelectUp(x, y);
+    } else {
+      this.finishFreeStroke(p);
+    }
+    this.activePointerId = null;
   }
 
   private resetDrawState() {
@@ -714,8 +868,12 @@ export class InkPagesView extends TextFileView {
     this.shapeStart = null;
     this.moving = false;
     this.lasso = null;
+    this.transform = null;
+    this.touch.clear();
+    this.touchDrawId = null;
+    this.panPrev = null;
+    this.gesturePrev = null;
   }
-
   private finishFreeStroke(p: Page) {
     this.drawing = false;
     if (!this.cur.length) {
@@ -732,7 +890,6 @@ export class InkPagesView extends TextFileView {
     this.clearLive();
     this.commitStroke(p, stroke);
   }
-
   private commitStroke(p: Page, stroke: Stroke) {
     p.strokes.push(stroke);
     if (this.ink) drawStroke(this.ink.getContext("2d")!, stroke);
@@ -747,41 +904,198 @@ export class InkPagesView extends TextFileView {
     this.markDirty();
   }
 
-  private distance(a: [number, number], b: number[]) {
-    return Math.hypot(a[0] - b[0], a[1] - b[1]);
-  }
-
-  // ---- selection ------------------------------------------------------------
+  // ---- selection: lasso, move, resize, rotate -------------------------------
   private selBBox(): [number, number, number, number] | null {
     if (!this.selection.length) return null;
-    let minX = Infinity,
-      minY = Infinity,
-      maxX = -Infinity,
-      maxY = -Infinity;
+    let a = Infinity,
+      b = Infinity,
+      c = -Infinity,
+      d = -Infinity;
     for (const s of this.selection)
       for (const pt of s.points) {
-        minX = Math.min(minX, pt[0]);
-        minY = Math.min(minY, pt[1]);
-        maxX = Math.max(maxX, pt[0]);
-        maxY = Math.max(maxY, pt[1]);
+        a = Math.min(a, pt[0]);
+        b = Math.min(b, pt[1]);
+        c = Math.max(c, pt[0]);
+        d = Math.max(d, pt[1]);
       }
-    return [minX, minY, maxX, maxY];
+    return [a, b, c, d];
+  }
+  private handles() {
+    const bb = this.selBBox();
+    if (!bb) return null;
+    const pad = SEL_PAD / this.scale;
+    const x0 = bb[0] - pad,
+      y0 = bb[1] - pad,
+      x1 = bb[2] + pad,
+      y1 = bb[3] + pad;
+    return {
+      bb: [x0, y0, x1, y1] as number[],
+      tl: [x0, y0],
+      tr: [x1, y0],
+      br: [x1, y1],
+      bl: [x0, y1],
+      rot: [(x0 + x1) / 2, y0 - ROT_OFF / this.scale],
+      cx: (x0 + x1) / 2,
+      cy: (y0 + y1) / 2,
+    };
+  }
+  private pointInSelBBox(x: number, y: number) {
+    const h = this.handles();
+    if (!h) return false;
+    return x >= h.bb[0] && x <= h.bb[2] && y >= h.bb[1] && y <= h.bb[3];
+  }
+  private hitHandle(x: number, y: number): "rot" | "tl" | "tr" | "br" | "bl" | null {
+    const h = this.handles();
+    if (!h) return null;
+    const r = (HANDLE * 1.8) / this.scale;
+    const near = (p: number[]) => Math.hypot(p[0] - x, p[1] - y) <= r;
+    if (near(h.rot)) return "rot";
+    if (near(h.tl)) return "tl";
+    if (near(h.tr)) return "tr";
+    if (near(h.br)) return "br";
+    if (near(h.bl)) return "bl";
+    return null;
   }
 
-  private pointInSelBBox(x: number, y: number): boolean {
-    const b = this.selBBox();
-    if (!b) return false;
-    const pad = 20;
-    return x >= b[0] - pad && x <= b[2] + pad && y >= b[1] - pad && y <= b[3] + pad;
+  private handleSelectDown(x: number, y: number) {
+    if (this.selection.length) {
+      const hh = this.hitHandle(x, y);
+      if (hh === "rot" || hh) {
+        this.startTransform(hh === "rot" ? "rotate" : "scale", x, y);
+        return;
+      }
+      if (this.pointInSelBBox(x, y)) {
+        this.moving = true;
+        this.moveLast = [x, y];
+        this.moveTotal = [0, 0];
+        return;
+      }
+    }
+    this.clearSelection();
+    this.lasso = [[x, y]];
+    this.drawLasso();
+  }
+  private handleSelectMove(x: number, y: number) {
+    if (this.transform) {
+      this.applyTransformMove(x, y);
+    } else if (this.moving) {
+      const dx = x - this.moveLast[0];
+      const dy = y - this.moveLast[1];
+      for (const s of this.selection)
+        for (const pt of s.points) {
+          pt[0] += dx;
+          pt[1] += dy;
+        }
+      this.moveLast = [x, y];
+      this.moveTotal = [this.moveTotal[0] + dx, this.moveTotal[1] + dy];
+      this.redrawInk(this.pageRef!);
+      this.drawSelChrome();
+    } else if (this.lasso) {
+      this.lasso.push([x, y]);
+      this.drawLasso();
+    }
+  }
+  private handleSelectUp(x: number, y: number) {
+    const p = this.pageRef!;
+    if (this.transform) {
+      this.commitTransform(p);
+      this.transform = null;
+    } else if (this.moving) {
+      this.moving = false;
+      const [dx, dy] = this.moveTotal;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        const sel = this.selection.slice();
+        this.pushUndo({
+          page: p,
+          undo: () => this.shiftStrokes(sel, -dx, -dy),
+          do: () => this.shiftStrokes(sel, dx, dy),
+        });
+        this.markDirty();
+      }
+    } else if (this.lasso) {
+      this.finishLasso(p);
+      this.drawSelChrome();
+    }
   }
 
-  private drawLasso(ctx: CanvasRenderingContext2D) {
-    if (!this.live || !this.lasso) return;
-    ctx.clearRect(0, 0, this.live.width, this.live.height);
+  private shiftStrokes(strokes: Stroke[], dx: number, dy: number) {
+    for (const s of strokes)
+      for (const pt of s.points) {
+        pt[0] += dx;
+        pt[1] += dy;
+      }
+    this.redrawInk(this.pageRef!);
+    this.drawSelChrome();
+  }
+
+  private startTransform(mode: "scale" | "rotate", x: number, y: number) {
+    const h = this.handles()!;
+    const snapshot = this.selection.map((s) => s.points.map((pt) => [...pt]));
+    this.transform = {
+      mode,
+      cx: h.cx,
+      cy: h.cy,
+      snapshot,
+      startDist: Math.hypot(x - h.cx, y - h.cy) || 1,
+      startAng: Math.atan2(y - h.cy, x - h.cx),
+    };
+  }
+  private applyTransformMove(x: number, y: number) {
+    const t = this.transform!;
+    if (t.mode === "scale") {
+      let f = Math.hypot(x - t.cx, y - t.cy) / (t.startDist || 1);
+      f = Math.max(0.05, Math.min(20, f));
+      this.selection.forEach((s, i) => {
+        s.points = t.snapshot[i].map((pt) => [
+          t.cx + (pt[0] - t.cx) * f,
+          t.cy + (pt[1] - t.cy) * f,
+          pt[2] ?? 0.5,
+        ]);
+      });
+    } else {
+      const ang = Math.atan2(y - t.cy, x - t.cx) - (t.startAng || 0);
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      this.selection.forEach((s, i) => {
+        s.points = t.snapshot[i].map((pt) => {
+          const dx = pt[0] - t.cx;
+          const dy = pt[1] - t.cy;
+          return [t.cx + dx * cos - dy * sin, t.cy + dx * sin + dy * cos, pt[2] ?? 0.5];
+        });
+      });
+    }
+    this.redrawInk(this.pageRef!);
+    this.drawSelChrome();
+  }
+  private commitTransform(p: Page) {
+    const t = this.transform!;
+    const sel = this.selection.slice();
+    const before = t.snapshot;
+    const after = sel.map((s) => s.points.map((pt) => [...pt]));
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        sel.forEach((s, i) => (s.points = before[i].map((pt) => [...pt])));
+        this.redrawInk(p);
+        this.drawSelChrome();
+      },
+      do: () => {
+        sel.forEach((s, i) => (s.points = after[i].map((pt) => [...pt])));
+        this.redrawInk(p);
+        this.drawSelChrome();
+      },
+    });
+    this.markDirty();
+  }
+
+  private drawLasso() {
+    if (!this.liveCanvas || !this.lasso) return;
+    const ctx = this.liveCtx();
+    ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
     ctx.save();
     ctx.strokeStyle = "#1f61c4";
     ctx.setLineDash([8, 6]);
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2 / this.scale;
     ctx.beginPath();
     ctx.moveTo(this.lasso[0][0], this.lasso[0][1]);
     for (let i = 1; i < this.lasso.length; i++)
@@ -789,25 +1103,37 @@ export class InkPagesView extends TextFileView {
     ctx.stroke();
     ctx.restore();
   }
-
-  private drawSelChrome(ctx: CanvasRenderingContext2D) {
-    if (!this.live) return;
-    ctx.clearRect(0, 0, this.live.width, this.live.height);
-    const b = this.selBBox();
-    if (!b) {
+  private drawSelChrome() {
+    if (!this.liveCanvas) return;
+    const ctx = this.liveCtx();
+    ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
+    const h = this.handles();
+    if (!h) {
       if (this.selBarEl) this.selBarEl.style.display = "none";
       return;
     }
+    const s = 1 / this.scale;
     ctx.save();
     ctx.strokeStyle = "#1f61c4";
-    ctx.setLineDash([10, 6]);
-    ctx.lineWidth = 2;
-    const pad = 12;
-    ctx.strokeRect(b[0] - pad, b[1] - pad, b[2] - b[0] + 2 * pad, b[3] - b[1] + 2 * pad);
+    ctx.fillStyle = "#1f61c4";
+    ctx.lineWidth = 2 * s;
+    ctx.setLineDash([10 * s, 6 * s]);
+    ctx.strokeRect(h.bb[0], h.bb[1], h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]);
+    ctx.setLineDash([]);
+    const hs = HANDLE * s;
+    for (const c of [h.tl, h.tr, h.br, h.bl])
+      ctx.fillRect(c[0] - hs, c[1] - hs, hs * 2, hs * 2);
+    // rotate handle
+    ctx.beginPath();
+    ctx.moveTo(h.cx, h.bb[1]);
+    ctx.lineTo(h.rot[0], h.rot[1]);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(h.rot[0], h.rot[1], hs * 1.1, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
     if (this.selBarEl) this.selBarEl.style.display = "flex";
   }
-
   private finishLasso(p: Page) {
     if (!this.lasso || this.lasso.length < 3) {
       this.lasso = null;
@@ -823,44 +1149,22 @@ export class InkPagesView extends TextFileView {
       if (s.points.length && inside / s.points.length >= 0.4) sel.push(s);
     }
     this.selection = sel;
-    if (!sel.length) new Notice("Nothing selected — draw a loop around strokes.");
+    if (!sel.length) new Notice("Nothing selected — loop around some strokes.");
   }
-
-  private pointInPoly(poly: number[][], x: number, y: number): boolean {
+  private pointInPoly(poly: number[][], x: number, y: number) {
     let inside = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
       const xi = poly[i][0],
         yi = poly[i][1],
         xj = poly[j][0],
         yj = poly[j][1];
-      const intersect =
-        yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi;
-      if (intersect) inside = !inside;
+      if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
+        inside = !inside;
     }
     return inside;
   }
-
-  private translateStrokes(strokes: Stroke[], dx: number, dy: number) {
-    for (const s of strokes)
-      for (const pt of s.points) {
-        pt[0] += dx;
-        pt[1] += dy;
-      }
-    const p = this.nb.pages[this.current];
-    if (p) this.redrawInk(p);
-    if (this.live) this.drawSelChrome(this.live.getContext("2d")!);
-  }
-
-  private translateSelection(dx: number, dy: number) {
-    for (const s of this.selection)
-      for (const pt of s.points) {
-        pt[0] += dx;
-        pt[1] += dy;
-      }
-  }
-
   private deleteSelection() {
-    const p = this.nb.pages[this.current];
+    const p = this.pageRef;
     if (!p || !this.selection.length) return;
     const removed = this.selection
       .map((s) => ({ index: p.strokes.indexOf(s), stroke: s }))
@@ -884,9 +1188,8 @@ export class InkPagesView extends TextFileView {
     this.redrawInk(p);
     this.markDirty();
   }
-
   private duplicateSelection() {
-    const p = this.nb.pages[this.current];
+    const p = this.pageRef;
     if (!p || !this.selection.length) return;
     const clones = this.selection.map((s) => {
       const c: Stroke = JSON.parse(JSON.stringify(s));
@@ -905,14 +1208,14 @@ export class InkPagesView extends TextFileView {
     });
     this.selection = clones;
     this.redrawInk(p);
-    if (this.live) this.drawSelChrome(this.live.getContext("2d")!);
+    this.drawSelChrome();
     this.markDirty();
   }
-
   private clearSelection() {
     this.selection = [];
     this.lasso = null;
     this.moving = false;
+    this.transform = null;
     if (this.selBarEl) this.selBarEl.style.display = "none";
     this.clearLive();
   }
@@ -943,9 +1246,7 @@ export class InkPagesView extends TextFileView {
     if (idx >= 0 && idx !== this.current) {
       this.current = idx;
       void this.renderPage();
-    } else if (idx >= 0) {
-      this.redrawInk(c.page);
-    }
+    } else if (idx >= 0) this.redrawInk(c.page);
     this.markDirty();
   }
 
@@ -954,7 +1255,6 @@ export class InkPagesView extends TextFileView {
     if (!this.file) return null;
     return this.file.path.replace(/\.ink$/i, ".md");
   }
-
   private async getCompanionFile(create: boolean): Promise<TFile | null> {
     const path = this.companionPath();
     if (!path) return null;
@@ -966,42 +1266,37 @@ export class InkPagesView extends TextFileView {
     const content = `---\ntags: []\n---\n\n# ${base}\n\nHandwritten notebook: [[${name}]]\n`;
     return await this.app.vault.create(path, content);
   }
-
   private async loadCompanionMeta() {
     try {
       const f = await this.getCompanionFile(false);
-      if (!f) {
-        this.refreshMeta();
-        return;
-      }
-      const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
-      if (fm) {
-        this.nb.tags = Array.isArray(fm.tags)
-          ? fm.tags.map(String)
-          : fm.tags
-          ? [String(fm.tags)]
-          : [];
-        const props: Record<string, string> = {};
-        for (const k of Object.keys(fm)) {
-          if (k === "tags" || k === "position") continue;
-          props[k] = String(fm[k]);
+      if (f) {
+        const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
+        if (fm) {
+          this.nb.tags = Array.isArray(fm.tags)
+            ? fm.tags.map(String)
+            : fm.tags
+            ? [String(fm.tags)]
+            : [];
+          const props: Record<string, string> = {};
+          for (const k of Object.keys(fm)) {
+            if (k === "tags" || k === "position") continue;
+            props[k] = String(fm[k]);
+          }
+          this.nb.props = props;
         }
-        this.nb.props = props;
       }
     } catch (e) {
       console.error("InkPages: loadCompanionMeta", e);
     }
     this.refreshMeta();
   }
-
   private refreshMeta() {
     if (!this.tagbarEl) return;
     this.tagbarEl.empty();
     const tags = this.nb.tags ?? [];
     const props = this.nb.props ?? {};
-    if (!tags.length && !Object.keys(props).length) {
+    if (!tags.length && !Object.keys(props).length)
       this.tagbarEl.createSpan({ cls: "ip-meta-empty", text: "no tags yet" });
-    }
     for (const t of tags) {
       const chip = this.tagbarEl.createEl("button", {
         cls: "ip-chip ip-tagchip",
@@ -1009,6 +1304,9 @@ export class InkPagesView extends TextFileView {
       });
       chip.onclick = (e) => {
         const m = new Menu();
+        m.addItem((i) =>
+          i.setTitle("Search this tag").onClick(() => this.openTagSearch(t))
+        );
         m.addItem((i) =>
           i.setTitle("Remove tag").onClick(() => this.removeTag(t))
         );
@@ -1029,7 +1327,16 @@ export class InkPagesView extends TextFileView {
       };
     }
   }
-
+  private openTagSearch(tag: string) {
+    try {
+      const gs = (this.app as any).internalPlugins?.getPluginById?.(
+        "global-search"
+      );
+      gs?.instance?.openGlobalSearch?.(`tag:#${tag}`);
+    } catch (e) {
+      new Notice(`Search for #${tag}`);
+    }
+  }
   private sanitizeTag(raw: string): string {
     return raw
       .trim()
@@ -1039,7 +1346,6 @@ export class InkPagesView extends TextFileView {
       .replace(/-+/g, "-")
       .replace(/^-|-$/g, "");
   }
-
   private async addTagFlow() {
     const raw = await captureHandwrittenText(this.app, this.plugin, {
       title: "Handwrite a tag",
@@ -1057,11 +1363,7 @@ export class InkPagesView extends TextFileView {
       return;
     }
     await this.app.fileManager.processFrontMatter(f, (fm) => {
-      const arr = Array.isArray(fm.tags)
-        ? fm.tags.slice()
-        : fm.tags
-        ? [fm.tags]
-        : [];
+      const arr = Array.isArray(fm.tags) ? fm.tags.slice() : fm.tags ? [fm.tags] : [];
       if (!arr.includes(tag)) arr.push(tag);
       fm.tags = arr;
     });
@@ -1071,7 +1373,6 @@ export class InkPagesView extends TextFileView {
     this.refreshMeta();
     new Notice(`Added #${tag}`);
   }
-
   private async addPropertyFlow() {
     const key = await captureHandwrittenText(this.app, this.plugin, {
       title: "Property name (e.g. subject, status)",
@@ -1097,7 +1398,6 @@ export class InkPagesView extends TextFileView {
     this.refreshMeta();
     new Notice(`Set ${cleanKey}: ${val}`);
   }
-
   private async removeTag(tag: string) {
     const f = await this.getCompanionFile(false);
     if (f)
@@ -1109,7 +1409,6 @@ export class InkPagesView extends TextFileView {
     this.markDirty();
     this.refreshMeta();
   }
-
   private async removeProp(key: string) {
     const f = await this.getCompanionFile(false);
     if (f)
@@ -1119,6 +1418,50 @@ export class InkPagesView extends TextFileView {
     if (this.nb.props) delete this.nb.props[key];
     this.markDirty();
     this.refreshMeta();
+  }
+
+  // ---- overview (thumbnails + TOC + tags) -----------------------------------
+  private drawThumb(page: Page, canvas: HTMLCanvasElement) {
+    const maxW = 150;
+    const w = page.w || PAGE_PX.a4.w;
+    const h = page.h || PAGE_PX.a4.h;
+    canvas.width = maxW;
+    canvas.height = Math.round(maxW * (h / w));
+    const ctx = canvas.getContext("2d")!;
+    const s = maxW / w;
+    ctx.save();
+    ctx.scale(s, s);
+    if (page.kind === "template") {
+      drawTemplateToCanvas(ctx, page.template || "blank", w, h);
+    } else {
+      ctx.fillStyle = "#f3f3f3";
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#aaa";
+      ctx.font = `${Math.round(w / 12)}px sans-serif`;
+      ctx.fillText(`PDF p.${page.pdfPage ?? "?"}`, w * 0.1, h * 0.14);
+    }
+    for (const st of page.strokes) drawStroke(ctx, st);
+    ctx.restore();
+  }
+  private openOverview() {
+    new OverviewModal(this.app, {
+      title: this.file?.basename || "Contents",
+      pages: this.nb.pages,
+      current: this.current,
+      tags: this.nb.tags ?? [],
+      props: this.nb.props ?? {},
+      drawThumb: (p, c) => this.drawThumb(p, c),
+      onJump: (i) => this.go(i),
+      onRename: (i, title) => {
+        this.nb.pages[i].title = title || undefined;
+        this.markDirty();
+      },
+      onTagClick: (t) => this.openTagSearch(t),
+      onReorder: (from, to) => {
+        this.reorderPage(from, to);
+        void this.renderPage();
+      },
+    }).open();
   }
 
   // ---- export ---------------------------------------------------------------

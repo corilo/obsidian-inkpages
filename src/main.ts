@@ -28,6 +28,7 @@ interface InkPagesSettings {
   defaultPageSize: "a4" | "letter";
   onlineOCR: boolean;
   ocrLang: string;
+  snapToGrid: boolean;
 }
 
 const DEFAULTS: InkPagesSettings = {
@@ -38,6 +39,7 @@ const DEFAULTS: InkPagesSettings = {
   defaultPageSize: "a4",
   onlineOCR: false,
   ocrLang: "en",
+  snapToGrid: true,
 };
 
 export default class InkPagesPlugin extends Plugin {
@@ -218,11 +220,25 @@ class InkPagesSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Stylus only (palm rejection)")
       .setDesc(
-        "Draw only with the pen; ignore finger touches on the page. Turn off to draw with a finger."
+        "On: the pen draws, and fingers pan/pinch-zoom the page (recommended for Boox). " +
+          "Off: a single finger also draws, two fingers still pinch-zoom."
       )
       .addToggle((t) =>
         t.setValue(this.plugin.settings.penOnly).onChange(async (v) => {
           this.plugin.settings.penOnly = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Snap shapes to grid")
+      .setDesc(
+        "When drawing lines/shapes, snap endpoints to the template's grid/lines " +
+          "and snap line & arrow angles to 45°."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.snapToGrid).onChange(async (v) => {
+          this.plugin.settings.snapToGrid = v;
           await this.plugin.saveSettings();
         })
       );
