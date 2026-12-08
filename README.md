@@ -434,9 +434,11 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Stylus only (palm rejection)** — on by default. Turn off if your Boox pen
   reports as touch, or to draw with a finger.
 - Default page size (A4 / Letter), default template, default pen width.
-- **Dark theme**: the notebook view itself always stays light (paper and
-  e-ink style), and its buttons keep dark icons and text, including on
-  hover, whatever Obsidian theme you use. Dialogs follow your theme.
+- **Dark theme** (v0.22.2): the toolbars, left rail, bottom bar and the
+  pen, layers and pages panels are dark like the rest of Obsidian; the page
+  itself stays white paper. A button under the pointer, or the selected
+  tool, turns light with dark text and icons, so it always reads. The light
+  theme (and e-ink) look is unchanged.
 - **Background around the page** — the grey "desk" the page sits on.
   *Auto* (default) is medium grey with a light Obsidian theme and dark grey
   with a dark theme; or pick Light grey / Medium grey / Dark. The page also

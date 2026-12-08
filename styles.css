@@ -6,10 +6,11 @@
    The prefix makes InkPages' own rules win, so its controls look and read
    the same in the light and the dark theme. */
 
-/* The notebook view is always light (paper + e-ink style), whatever the
-   Obsidian theme: point Obsidian's colour variables at light values inside
-   it, so anything Obsidian still styles there (inputs, sliders, any button
-   we don't style) comes out light with dark text too. */
+/* Light theme (and e-ink): point Obsidian's colour variables at light values
+   inside the notebook view, so anything Obsidian still styles there (inputs,
+   sliders, any button we don't style) comes out light with dark text too.
+   The dark theme is at the end of this file: dark toolbars and panels, the
+   page itself stays white paper. */
 :root body .inkpages-root {
   color-scheme: light;
   --background-primary: #ffffff;
@@ -1545,4 +1546,301 @@
   font-size: 12px;
   color: #4d4d4d;
   line-height: 1.35;
+}
+
+
+/* =====================================================================
+   Dark theme: toolbars, rail, footer and panels are dark like the rest of
+   Obsidian; the page (paper) and what's drawn on it stay light. A button
+   under the pointer, or the selected one, gets a light background with
+   dark text and icons, so it always reads.
+   ===================================================================== */
+:root body.theme-dark .inkpages-root {
+  color-scheme: dark;
+  --ip-c-bg: #1f1f1f;
+  --ip-c-bg2: #2a2a2a;
+  --ip-c-fg: #e4e4e4;
+  --ip-c-muted: #b4b4b4;
+  --ip-c-line: #444444;
+  --ip-c-hi-bg: #e6e6e6; /* selected */
+  --ip-c-hover-bg: #c9c9c9; /* under the pointer */
+  --ip-c-hi-fg: #111111;
+  --background-primary: #1f1f1f;
+  --background-primary-alt: #262626;
+  --background-secondary: #2a2a2a;
+  --background-secondary-alt: #262626;
+  --background-modifier-border: #444444;
+  --background-modifier-border-hover: #666666;
+  --background-modifier-border-focus: #bbbbbb;
+  --background-modifier-hover: rgba(255, 255, 255, 0.08);
+  --background-modifier-active-hover: rgba(255, 255, 255, 0.12);
+  --background-modifier-form-field: #2a2a2a;
+  --text-normal: #e4e4e4;
+  --text-muted: #b4b4b4;
+  --text-faint: #8c8c8c;
+  --text-on-accent: #111111;
+  --text-accent: #8ab4f8;
+  --interactive-normal: #2c2c2c;
+  --interactive-hover: #e6e6e6;
+  --interactive-accent: #e6e6e6;
+  --interactive-accent-hover: #ffffff;
+  --icon-color: #e0e0e0;
+  --icon-color-hover: #111111;
+  --icon-color-active: #111111;
+  --icon-color-focused: #ffffff;
+  background: var(--ip-c-bg);
+  color: var(--ip-c-fg);
+}
+/* the paper keeps the light palette (text boxes, chips, selection bar) */
+:root body.theme-dark .inkpages-root .ip-page {
+  color-scheme: light;
+  --background-primary: #ffffff;
+  --background-primary-alt: #fafafa;
+  --background-secondary: #f3f3f3;
+  --background-modifier-border: #d0d0d0;
+  --background-modifier-hover: rgba(0, 0, 0, 0.07);
+  --background-modifier-form-field: #ffffff;
+  --text-normal: #1a1a1a;
+  --text-muted: #4d4d4d;
+  --text-faint: #7a7a7a;
+  --text-on-accent: #ffffff;
+  --text-accent: #1f61c4;
+  --interactive-normal: #ffffff;
+  --interactive-hover: #ececec;
+  --interactive-accent: #1c1c1c;
+  --icon-color: #2a2a2a;
+  --icon-color-hover: #000000;
+  color: #000000;
+}
+
+/* bars and rail */
+:root body.theme-dark .ip-topbar,
+:root body.theme-dark .ip-footer,
+:root body.theme-dark .ip-side,
+:root body.theme-dark .ip-tagstrip,
+:root body.theme-dark .ip-metabar {
+  background: var(--ip-c-bg);
+  color: var(--ip-c-fg);
+  border-color: var(--ip-c-line);
+}
+:root body.theme-dark .ip-sep,
+:root body.theme-dark .ip-side-sep {
+  background: var(--ip-c-line);
+}
+:root body.theme-dark .ip-iconbtn,
+:root body.theme-dark .ip-sidebtn,
+:root body.theme-dark .ip-preset,
+:root body.theme-dark .ip-sizebtn,
+:root body.theme-dark .ip-pagelabel {
+  color: var(--ip-c-fg);
+}
+:root body.theme-dark .ip-sizebtn {
+  border-color: var(--ip-c-line);
+}
+:root body.theme-dark .ip-sidebtn-lbl,
+:root body.theme-dark .ip-preset-w,
+:root body.theme-dark .ip-stats {
+  color: var(--ip-c-muted);
+}
+:root body.theme-dark .ip-iconbtn.ip-danger {
+  color: #ff8a80;
+}
+:root body.theme-dark .ip-chip {
+  background: var(--ip-c-bg2);
+  color: var(--ip-c-fg);
+  border-color: var(--ip-c-muted);
+}
+:root body.theme-dark .ip-tagchip,
+:root body.theme-dark .ip-propchip,
+:root body.theme-dark .ip-linkpill {
+  background: var(--ip-c-bg2);
+  color: var(--ip-c-fg);
+}
+:root body.theme-dark .ip-meta-empty,
+:root body.theme-dark .ip-taglbl {
+  color: var(--ip-c-muted);
+}
+
+/* hover: light background, dark text and icons (outside the paper) */
+:root body.theme-dark .inkpages-root :not(.ip-page) > button:hover,
+:root body.theme-dark .inkpages-root .ip-iconbtn:hover,
+:root body.theme-dark .inkpages-root .ip-sidebtn:hover,
+:root body.theme-dark .inkpages-root .ip-preset:hover,
+:root body.theme-dark .inkpages-root .ip-sizebtn:hover,
+:root body.theme-dark .inkpages-root .ip-pp-type:hover,
+:root body.theme-dark .inkpages-root .ip-panel button:hover,
+:root body.theme-dark .inkpages-root .ip-layers button:hover {
+  background: var(--ip-c-hover-bg) !important;
+  color: var(--ip-c-hi-fg) !important;
+}
+:root body.theme-dark .inkpages-root button:hover .ip-sidebtn-lbl,
+:root body.theme-dark .inkpages-root button:hover .ip-preset-w,
+:root body.theme-dark .inkpages-root button:hover .ip-layer-count,
+:root body.theme-dark .inkpages-root button:hover .ip-th-title,
+:root body.theme-dark .inkpages-root button:hover .ip-th-num {
+  color: var(--ip-c-hi-fg) !important;
+}
+:root body.theme-dark .inkpages-root .ip-iconbtn.ip-danger:hover {
+  color: #b23030 !important;
+}
+
+/* selected: the same light chip, so it stands out on the dark bar */
+:root body.theme-dark .ip-sidebtn.ip-active,
+:root body.theme-dark .ip-sizebtn.ip-active,
+:root body.theme-dark .ip-footer .ip-on {
+  background: var(--ip-c-hi-bg);
+  color: var(--ip-c-hi-fg);
+  border-color: var(--ip-c-hi-bg);
+}
+:root body.theme-dark .ip-sidebtn.ip-active .ip-sidebtn-lbl {
+  color: var(--ip-c-hi-fg);
+}
+:root body.theme-dark .ip-preset.ip-active .ip-preset-ic,
+:root body.theme-dark .ip-pp-type.ip-active .ip-pp-type-ic {
+  background: var(--ip-c-hi-bg);
+  color: var(--ip-c-hi-fg);
+}
+:root body.theme-dark .ip-preset.ip-active::after {
+  border-bottom-color: var(--ip-c-hi-bg);
+}
+:root body.theme-dark .ip-preset-col,
+:root body.theme-dark .ip-swatch {
+  border-color: #888888;
+}
+:root body.theme-dark .ip-swatch.ip-active,
+:root body.theme-dark .ip-pp-color.ip-active,
+:root body.theme-dark .ip-ps-color.ip-active {
+  outline-color: var(--ip-c-hi-bg);
+}
+:root body.theme-dark .ip-sidebtn-badge {
+  background: var(--ip-c-hi-bg);
+  color: var(--ip-c-hi-fg);
+}
+:root body.theme-dark .ip-sidebtn.ip-active .ip-sidebtn-badge {
+  background: #111111;
+  color: #ffffff;
+}
+:root body.theme-dark .ip-sidebtn-dot {
+  border-color: var(--ip-c-bg);
+  box-shadow: 0 0 0 1px #cccccc;
+}
+
+/* pen popover */
+:root body.theme-dark .ip-preset-pop {
+  background: var(--ip-c-bg2);
+  color: var(--ip-c-fg);
+  border-color: #777777;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+:root body.theme-dark .ip-pp-types,
+:root body.theme-dark .ip-pp-sec {
+  border-color: var(--ip-c-line);
+}
+:root body.theme-dark .ip-pp-vsep {
+  background: var(--ip-c-line);
+}
+:root body.theme-dark .ip-pp-type,
+:root body.theme-dark .ip-pp-step,
+:root body.theme-dark .ip-pp-addcolor {
+  color: var(--ip-c-fg);
+}
+:root body.theme-dark .ip-pp-step,
+:root body.theme-dark .ip-pp-addcolor {
+  background: var(--ip-c-bg);
+  border-color: #888888;
+}
+:root body.theme-dark .ip-pp-slider {
+  background: linear-gradient(#cccccc, #cccccc) no-repeat center / 100% 2px;
+}
+:root body.theme-dark .ip-pp-slider::-webkit-slider-thumb {
+  background: var(--ip-c-bg);
+  border-color: #dddddd;
+}
+:root body.theme-dark .ip-pp-slider::-moz-range-thumb {
+  background: var(--ip-c-bg);
+  border-color: #dddddd;
+}
+
+/* pages panel */
+:root body.theme-dark .ip-panel {
+  background: var(--ip-c-bg);
+  color: var(--ip-c-fg);
+  border-left-color: var(--ip-c-line);
+}
+:root body.theme-dark .ip-panel button {
+  color: var(--ip-c-fg);
+}
+:root body.theme-dark .ip-panel-head,
+:root body.theme-dark .ip-panel-tabs {
+  border-color: var(--ip-c-line);
+}
+:root body.theme-dark .ip-panel-tab.ip-active {
+  border-bottom-color: var(--ip-c-fg) !important;
+}
+:root body.theme-dark .ip-panel-gotoinput {
+  background: var(--ip-c-bg2);
+  color: var(--ip-c-fg);
+  border-color: #888888;
+}
+:root body.theme-dark .ip-th-frame {
+  background: #3a3a3a;
+  border-color: #6a6a6a;
+}
+:root body.theme-dark .ip-th-current .ip-th-frame {
+  border-color: #ffffff;
+}
+:root body.theme-dark .ip-th-title,
+:root body.theme-dark .ip-ol-section,
+:root body.theme-dark .ip-ol-empty,
+:root body.theme-dark .ip-panel-total {
+  color: var(--ip-c-muted);
+}
+:root body.theme-dark .ip-ol-row,
+:root body.theme-dark .ip-tg-row {
+  border-bottom-color: var(--ip-c-line) !important;
+}
+:root body.theme-dark .ip-ol-row:disabled {
+  color: #7a7a7a;
+}
+:root body.theme-dark .ip-ol-current {
+  background: var(--ip-c-hi-bg) !important;
+  color: var(--ip-c-hi-fg) !important;
+}
+:root body.theme-dark .ip-tg-page {
+  border-color: #888888 !important;
+}
+
+/* layers popover */
+:root body.theme-dark .ip-layers {
+  background: var(--ip-c-bg2);
+  color: var(--ip-c-fg);
+  border-color: #777777;
+}
+:root body.theme-dark .ip-layers button {
+  color: var(--ip-c-fg);
+}
+:root body.theme-dark .ip-layers-head {
+  border-bottom-color: var(--ip-c-line);
+}
+:root body.theme-dark .ip-layer-row.ip-active {
+  border-color: #bbbbbb;
+  background: #383838;
+}
+:root body.theme-dark .ip-layer-count,
+:root body.theme-dark .ip-layers-note {
+  color: var(--ip-c-muted);
+}
+:root body.theme-dark .ip-layers .ip-layers-add {
+  border-color: #888888 !important;
+}
+
+/* lined-area dialog */
+:root body.theme-dark .modal-container.ip-area-modal-wrap .modal.ip-area-modal {
+  border-color: #777777;
+}
+
+/* the pen preview is a strip of paper */
+:root body.theme-dark .ip-pp-preview {
+  background: #ffffff;
+  border-radius: 6px;
 }
