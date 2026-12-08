@@ -1,0 +1,224 @@
+/* InkPages — high-contrast, flat, e-ink friendly (no gradients/animations). */
+
+.inkpages-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: #ffffff;
+  color: #000;
+}
+
+.ip-toolbar,
+.ip-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  background: #ffffff;
+  border-bottom: 2px solid #000;
+}
+.ip-footer {
+  border-bottom: none;
+  border-top: 2px solid #000;
+}
+
+.ip-tool,
+.ip-nav {
+  font-size: 15px;
+  line-height: 1;
+  padding: 10px 12px;
+  min-height: 42px;
+  min-width: 42px;
+  background: #fff;
+  color: #000;
+  border: 2px solid #000;
+  border-radius: 6px;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: none !important;
+}
+.ip-tool:hover,
+.ip-nav:hover {
+  background: #f0f0f0;
+}
+.ip-tool.ip-active,
+.ip-nav.ip-active {
+  background: #000;
+  color: #fff;
+}
+.ip-primary {
+  font-weight: 700;
+}
+.ip-danger {
+  border-color: #000;
+}
+
+.ip-size {
+  font-weight: 700;
+  min-width: 42px;
+}
+
+.ip-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #000;
+  cursor: pointer;
+}
+.ip-swatch.ip-active {
+  outline: 3px solid #000;
+  outline-offset: 2px;
+}
+
+.ip-sep {
+  width: 2px;
+  align-self: stretch;
+  background: #ddd;
+  margin: 2px 4px;
+}
+.ip-spacer {
+  flex: 1;
+}
+
+.ip-pagelabel {
+  min-width: 70px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.ip-stage {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 16px;
+  background: #e9e9e9;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ip-page {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  background: #fff;
+  border: 1px solid #000;
+  box-shadow: 0 1px 0 #999;
+}
+
+.ip-layer {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ip-bg {
+  position: relative;
+  z-index: 1;
+}
+.ip-ink {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.ip-live {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  touch-action: none; /* prevent scroll/zoom gestures while writing */
+  cursor: crosshair;
+}
+
+/* metadata bar (tags / properties) */
+.ip-metabar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 8px;
+  background: #fff;
+  border-bottom: 2px solid #000;
+}
+.ip-tagbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ip-meta-empty {
+  color: #888;
+  font-size: 13px;
+}
+.ip-chip {
+  font-size: 13px;
+  padding: 5px 9px;
+  border: 2px solid #000;
+  border-radius: 14px;
+  background: #fff;
+  color: #000;
+  cursor: pointer;
+}
+.ip-tagchip {
+  background: #eef3fb;
+}
+.ip-propchip {
+  background: #f2f2f2;
+}
+
+/* selection action bar */
+.ip-selbar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  display: flex;
+  gap: 6px;
+  background: #fff;
+  border: 2px solid #1f61c4;
+  border-radius: 8px;
+  padding: 4px;
+}
+.ip-selbar button {
+  font-size: 14px;
+  padding: 8px 10px;
+  border: 1px solid #000;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+}
+
+/* capture modal */
+.ip-capture-canvas {
+  width: 100%;
+  height: auto;
+  border: 2px solid #000;
+  border-radius: 8px;
+  background: #fff;
+  touch-action: none;
+  margin: 6px 0;
+}
+.ip-capture-row {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0;
+}
+.ip-capture-row button {
+  padding: 8px 12px;
+}
+.ip-capture-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.ip-capture-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.ip-capture-foot button {
+  padding: 9px 16px;
+}

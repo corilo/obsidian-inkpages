@@ -1,0 +1,9 @@
+{
+  "id": "inkpages",
+  "name": "InkPages (Boox-style Notes)",
+  "version": "0.2.0",
+  "minAppVersion": "1.4.0",
+  "description": "Import PDFs, add template pages (lined, grid, dotted, Cornell) and write on them by hand with a stylus. Lasso/shapes, handwritten tags & properties. E-ink optimized for Boox. Export a flattened/merged PDF.",
+  "author": "Built with Claude Code",
+  "isDesktopOnly": false
+}

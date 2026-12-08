@@ -1,0 +1,127 @@
+// Export / flatten a notebook to a single PDF using pdf-lib.
+//  - Imported PDF pages are copied through and the handwriting is drawn on top.
+//  - Template pages are drawn as vector lines + handwriting.
+// No web worker is involved here, so export works even if live PDF preview
+// has trouble on a given device.
+
+import { PDFDocument, rgb, LineCapStyle } from "pdf-lib";
+import { Notebook, Page, PAGE_PT } from "./model";
+import { templateGeometry } from "./templates";
+import { penOutline, outlineToPath, polylinePath } from "./ink";
+
+function hexToRgb(hex: string) {
+  let h = hex.replace("#", "").trim();
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  const n = parseInt(h, 16);
+  if (isNaN(n)) return rgb(0, 0, 0);
+  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
+}
+
+function scalePath(d: string, scale: number): string {
+  // d is a sequence of commands/numbers separated by spaces. Scale numbers.
+  return d
+    .split(" ")
+    .map((tok) => {
+      const num = Number(tok);
+      return isNaN(num) ? tok : (num * scale).toFixed(2);
+    })
+    .join(" ");
+}
+
+function drawPageStrokes(page: any, p: Page, scale: number) {
+  const Hpt = page.getHeight();
+  for (const s of p.strokes) {
+    if (!s.points.length) continue;
+    if (s.tool === "highlighter") {
+      const d = scalePath(polylinePath(s.points), scale);
+      page.drawSvgPath(d, {
+        x: 0,
+        y: Hpt,
+        borderColor: hexToRgb(s.color),
+        borderWidth: Math.max(0.5, s.size * scale),
+        borderLineCap: LineCapStyle.Round,
+        borderOpacity: 0.33,
+      });
+    } else if (s.kind === "poly") {
+      const d = scalePath(polylinePath(s.points), scale);
+      page.drawSvgPath(d, {
+        x: 0,
+        y: Hpt,
+        borderColor: hexToRgb(s.color),
+        borderWidth: Math.max(0.4, s.size * scale),
+        borderLineCap: LineCapStyle.Round,
+      });
+    } else {
+      const outline = penOutline(s.points, s.size);
+      const d = scalePath(outlineToPath(outline), scale);
+      page.drawSvgPath(d, {
+        x: 0,
+        y: Hpt,
+        color: hexToRgb(s.color),
+      });
+    }
+  }
+}
+
+function drawTemplate(page: any, p: Page, scale: number) {
+  const Hpt = page.getHeight();
+  const g = templateGeometry(p.template || "blank", p.w, p.h);
+  for (const l of g.lines) {
+    page.drawLine({
+      start: { x: l.x1 * scale, y: Hpt - l.y1 * scale },
+      end: { x: l.x2 * scale, y: Hpt - l.y2 * scale },
+      thickness: Math.max(0.3, l.width * scale),
+      color: hexToRgb(l.color),
+    });
+  }
+  for (const d of g.dots) {
+    page.drawCircle({
+      x: d.x * scale,
+      y: Hpt - d.y * scale,
+      size: Math.max(0.3, d.r * scale),
+      color: hexToRgb(d.color),
+    });
+  }
+}
+
+export async function exportNotebookToPdf(
+  nb: Notebook,
+  sourceBytes: ArrayBuffer | null
+): Promise<Uint8Array> {
+  const out = await PDFDocument.create();
+
+  let srcDoc: any = null;
+  if (sourceBytes) {
+    try {
+      srcDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
+    } catch (e) {
+      console.error("InkPages export: could not load source PDF", e);
+      srcDoc = null;
+    }
+  }
+
+  const sizePt = PAGE_PT[nb.pageSize] || PAGE_PT.a4;
+
+  for (const p of nb.pages) {
+    if (p.kind === "pdf" && srcDoc && p.pdfPage) {
+      try {
+        const [copied] = await out.copyPages(srcDoc, [p.pdfPage - 1]);
+        out.addPage(copied);
+        const scale = copied.getWidth() / p.w;
+        drawPageStrokes(copied, p, scale);
+        continue;
+      } catch (e) {
+        console.error("InkPages export: failed to copy PDF page", p.pdfPage, e);
+        // fall through to a blank page so strokes are not lost
+      }
+    }
+
+    // template page (or fallback)
+    const page = out.addPage([sizePt.w, sizePt.h]);
+    const scale = page.getWidth() / p.w;
+    if (p.kind === "template") drawTemplate(page, p, scale);
+    drawPageStrokes(page, p, scale);
+  }
+
+  return out.save();
+}

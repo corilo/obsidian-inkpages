@@ -1,0 +1,129 @@
+// Data model for an InkPages notebook (stored as a .ink JSON file in the vault).
+
+export type Tool = "pen" | "highlighter" | "eraser";
+export type PenTool = "pen" | "highlighter";
+export type TemplateId =
+  | "blank"
+  | "lined"
+  | "narrow"
+  | "grid"
+  | "dotted"
+  | "cornell"
+  | "music";
+
+export type PageKind = "template" | "pdf";
+
+export interface Stroke {
+  tool: PenTool;
+  color: string; // hex, e.g. "#111111"
+  size: number; // base pen width in page pixels
+  // "free" = pressure-tapered handwriting, "poly" = constant-width polyline
+  // (used for straight lines and shapes). Defaults to "free".
+  kind?: "free" | "poly";
+  // Each point is [x, y, pressure]. Coordinates are in the page's own
+  // pixel space (page.w x page.h), independent of on-screen zoom.
+  points: number[][];
+}
+
+export interface Page {
+  id: string;
+  kind: PageKind;
+  // page pixel space (strokes are stored in this coordinate system)
+  w: number;
+  h: number;
+  // for template pages
+  template?: TemplateId;
+  // for pdf pages: 1-based page number inside the source PDF
+  pdfPage?: number;
+  strokes: Stroke[];
+}
+
+export interface SourceRef {
+  // vault-relative path to the imported PDF
+  path: string;
+}
+
+export interface Notebook {
+  version: number;
+  pageSize: "a4" | "letter";
+  defaultTemplate: TemplateId;
+  source?: SourceRef;
+  pages: Page[];
+  // Cached copy of the metadata mirrored into the companion markdown note,
+  // so the toolbar can show it without a cache lookup.
+  tags?: string[];
+  props?: Record<string, string>;
+}
+
+// A4 and Letter in a ~150 DPI pixel space used for freshly-created template
+// pages. PDF pages compute their own h from the source aspect ratio.
+export const PAGE_PX = {
+  a4: { w: 1240, h: 1754 },
+  letter: { w: 1275, h: 1650 },
+};
+
+// Points (1/72 inch) for PDF export.
+export const PAGE_PT = {
+  a4: { w: 595.28, h: 841.89 },
+  letter: { w: 612, h: 792 },
+};
+
+export function uid(): string {
+  return (
+    Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
+  );
+}
+
+export function newTemplatePage(
+  template: TemplateId,
+  size: "a4" | "letter"
+): Page {
+  const dim = PAGE_PX[size];
+  return {
+    id: uid(),
+    kind: "template",
+    w: dim.w,
+    h: dim.h,
+    template,
+    strokes: [],
+  };
+}
+
+export function emptyNotebook(
+  size: "a4" | "letter",
+  template: TemplateId
+): Notebook {
+  return {
+    version: 2,
+    pageSize: size,
+    defaultTemplate: template,
+    pages: [newTemplatePage(template, size)],
+  };
+}
+
+export function parseNotebook(data: string): Notebook {
+  if (!data || !data.trim()) {
+    return emptyNotebook("a4", "lined");
+  }
+  try {
+    const nb = JSON.parse(data) as Notebook;
+    if (!nb.pages) nb.pages = [];
+    if (!nb.pageSize) nb.pageSize = "a4";
+    if (!nb.defaultTemplate) nb.defaultTemplate = "lined";
+    if (!nb.version) nb.version = 2;
+    if (!nb.tags) nb.tags = [];
+    if (!nb.props) nb.props = {};
+    for (const p of nb.pages) {
+      if (!p.strokes) p.strokes = [];
+      if (!p.id) p.id = uid();
+    }
+    return nb;
+  } catch (e) {
+    console.error("InkPages: failed to parse notebook, starting empty", e);
+    return emptyNotebook("a4", "lined");
+  }
+}
+
+export function serializeNotebook(nb: Notebook): string {
+  return JSON.stringify(nb);
+}
