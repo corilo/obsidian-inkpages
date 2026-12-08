@@ -22,14 +22,20 @@ were already done or didn't hold up are noted at the bottom of this list.)*
   *(Dec 2026: a video from the device shows ink ~150–200 ms behind the pen on
   fast strokes, mostly WebView + e‑ink refresh. v0.22 adds an opt‑in "Draw
   ahead of the pen" (25/50 ms extrapolation, capped, wiped every event and on
-  pen‑up). Still wanted: the stats numbers in Fast/Ultrafast refresh, with and
-  without it.)*
-  *(Stats from the device: wait 33.5/40 ms, draw 0.03 ms, 39 samples/s at
-  1.0 sample per event, raw 83 / move 83 events, 38 fps. The WebView gives
+  pen‑up).)*
+  *(Stats from the device, v0.22.2: wait 33.5/40 ms, draw 0.03 ms, 39 samples/s
+  at 1.0 sample per event, raw 83 / move 83 events, 38 fps. The WebView gives
   one sample per frame at ~38 Hz, ~33 ms after the pen; raw updates come no
   earlier. Not a plugin limit. Huion on Windows, same build: wait 0.1 ms,
-  260 samples/s. Next: compare Fast / Ultrafast refresh modes, and "Draw
-  ahead of the pen" at 50 ms, on the device.)*
+  260 samples/s.)*
+  *(v0.22.4: the overlay canvas is position:fixed on document.body so it is
+  not clipped by the stage — a clipped canvas cannot take the low-latency
+  present path. Backing store capped at 1.5× CSS pixels. Pen-up clears only
+  the stroke's rectangle, not the whole screen, so the panel is not asked to
+  refresh the full page after every stroke. The stroke is also extended by
+  the sample's measured lateness, about 33 ms on the Boox above, with no
+  setting; the Draw-ahead setting adds 25/50 ms on top of that. Still wanted:
+  the same stats in Fast / Ultrafast, and whether `lead` shows ~30 ms.)*
 - [x] **P2. Partial redraws for eraser & selection** — keep a bounding box per
   stroke; the eraser repaints only the area of the strokes it removed instead
   of the whole page. While moving / resizing / rotating a lasso selection,
@@ -49,9 +55,10 @@ were already done or didn't hold up are noted at the bottom of this list.)*
   only the thumbnails in view, one at a time, with the real PDF page, and
   keeps them (JPEG) until the page changes. Remaining: keep them between
   sessions.)*
-- [ ] **P5. Cap the fast‑ink layer's resolution** at about 1.5× the screen's
+- [~] **P5. Cap the fast‑ink layer's resolution** at about 1.5× the screen's
   CSS pixels on high‑DPI panels (less to clear and copy per frame); check that
-  pen strokes still look crisp.
+  pen strokes still look crisp. *(v0.22.4: the cap is in. Still worth a look
+  at stroke edges on the device.)*
 - [ ] **P6. Small cleanups** — remove the unused `perfect-freehand`
   dependency; check that pencil grain looks the same on pen‑up when the page is
   zoomed (fast layer → committed stroke); cache the brush's running length
