@@ -256,13 +256,12 @@ the correctly-named `inkpages/` folder — just unzip it into
     Older notebooks are converted when you open them.
   - Pen and touch events on the page no longer bubble up to Obsidian's
     own gesture handlers.
-  - **Draw ahead of the pen.** The sample Obsidian delivers is already late
-    (about 33 ms on a Boox, under 1 ms on a desktop tablet). v0.22.4 always
-    extends the stroke by that measured lateness, so the tip is drawn where
-    the pen is *now*, and drops the extension when the pen is nearly still.
-    *Settings → Draw ahead of the pen* adds another 25 or 50 ms on top, which
-    is what hides the e-ink panel itself; on a sharp corner that extra can
-    overshoot for a moment. None of the guess is saved.
+  - **Draw ahead of the pen** (optional, off by default). *Settings → Draw
+    ahead of the pen* draws a short guessed line 25 or 50 ms past the last
+    sample and wipes it as real samples arrive. None of the guess is saved.
+    v0.22.4 also extended every stroke by the sample's measured lateness
+    even when this was off; that automatic guess overshot on the Boox and
+    is off again in v0.22.5. The setting is still there.
   - **The ink overlay no longer covers the whole screen** (v0.22.4). It sits
     on top of the page only, outside the clipped stage (so the browser is
     allowed to present it immediately), at most 1.5× the screen's CSS pixels,
@@ -280,11 +279,12 @@ the correctly-named `inkpages/` folder — just unzip it into
     frame, at about 38–39 frames per second, and each one about 33 ms after the
     pen was there. `pointerrawupdate` arrives no earlier than `pointermove`.
     InkPages' own drawing takes 0.03 ms. So the pen rate and that ~33 ms are
-    set by Android/the WebView on the device, not by the plugin. v0.22.4 draws
-    ahead by that measured wait automatically (the stats line shows it as
-    `lead`); *Draw ahead of the pen* adds more, for the panel. (For comparison,
-    the same plugin on a Windows PC with a Huion tablet: wait 0.1 ms,
-    260 samples/s.) v0.22.1 also changed how repeated samples are
+    set by Android/the WebView on the device, not by the plugin. v0.22.4
+    tried drawing ahead by that measured wait on every stroke; v0.22.5
+    stopped, because the guess overshot. *Draw ahead of the pen* still adds
+    25 or 50 ms when you turn it on (the stats line shows it as `lead`).
+    (For comparison, the same plugin on a Windows PC with a Huion tablet:
+    wait 0.1 ms, 260 samples/s.) v0.22.1 also changed how repeated samples are
     recognised (time *and* position), for WebViews that stamp a whole batch
     with one time; the Boox turned out not to batch at all.
   - *Settings → Show pen latency stats* prints, after each stroke, how long

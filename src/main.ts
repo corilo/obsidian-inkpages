@@ -490,17 +490,15 @@ class InkPagesSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Draw ahead of the pen")
       .setDesc(
-        "InkPages already extends the stroke by however late each sample is, so on a Boox " +
-          "(about 30 ms late) the tip is drawn where the pen is now. This adds extra lead on " +
-          "top of that, to hide the e-ink panel itself. More lead keeps up with fast strokes " +
-          "and overshoots more on sharp corners. The guess is wiped as real samples arrive " +
-          "and is never saved. Needs Low-latency ink."
+        "While you write, draw a short guessed line past the last pen sample and " +
+          "replace it with the real ink as samples arrive. Off by default: the guess " +
+          "overshoots on sharp turns, especially on e-ink. Needs Low-latency ink."
       )
       .addDropdown((d) =>
         d
           .addOptions({
-            off: "Off (catch up the late sample only)",
-            short: "A little more (25 ms)",
+            off: "Off",
+            short: "A little (25 ms)",
             long: "More (50 ms)",
           })
           .setValue(this.plugin.settings.penPredict || "off")

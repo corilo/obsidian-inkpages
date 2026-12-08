@@ -32,10 +32,11 @@ were already done or didn't hold up are noted at the bottom of this list.)*
   not clipped by the stage — a clipped canvas cannot take the low-latency
   present path. Backing store capped at 1.5× CSS pixels. Pen-up clears only
   the stroke's rectangle, not the whole screen, so the panel is not asked to
-  refresh the full page after every stroke. The stroke is also extended by
+  refresh the full page after every stroke. The stroke was also extended by
   the sample's measured lateness, about 33 ms on the Boox above, with no
-  setting; the Draw-ahead setting adds 25/50 ms on top of that. Still wanted:
-  the same stats in Fast / Ultrafast, and whether `lead` shows ~30 ms.)*
+  setting; v0.22.5 removed that automatic guess (it overshot). The
+  Draw-ahead setting (25/50 ms) is unchanged. Still wanted:
+  the same stats in Fast / Ultrafast.)*
 - [x] **P2. Partial redraws for eraser & selection** — keep a bounding box per
   stroke; the eraser repaints only the area of the strokes it removed instead
   of the whole page. While moving / resizing / rotating a lasso selection,

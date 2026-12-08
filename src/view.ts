@@ -2009,20 +2009,18 @@ export class InkPagesView extends TextFileView {
     this.fastBox = null;
     return true;
   }
-  // Extra lead from Settings, on top of the sample's own lateness.
+  // Guessed lead from Settings. Off is 0: no predicted line.
   private extraPredictMs() {
     if (this.plugin.settings.fastInk === false) return 0;
     const m = this.plugin.settings.penPredict;
     return m === "short" ? 25 : m === "long" ? 50 : 0;
   }
-  // Draw the tip where the pen is now, not where the stale sample was.
-  // `lastWait` is performance.now() - sample time (about 33 ms on a Boox,
-  // about 0 on a desktop tablet). The setting adds more, for the panel.
-  // Capped so a stalled event can't throw a long line.
+  // Lead from Settings only. v0.22.4 also added the sample's measured age
+  // (about 33 ms on a Boox) with the setting off; that guess overshot, so
+  // it is not added anymore. Off means no predicted line.
   private leadMs() {
     if (!this.fastOn || this.plugin.settings.fastInk === false) return 0;
-    const age = Math.max(0, Math.min(70, this.lastWait));
-    return Math.min(120, age + this.extraPredictMs());
+    return this.extraPredictMs();
   }
   // Grow the rectangle pen-up will clear. Page px in, canvas px stored.
   private noteFastPoints(pts: number[][], from: number) {
