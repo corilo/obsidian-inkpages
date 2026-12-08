@@ -287,12 +287,14 @@
   pointer-events: none;
 }
 :root body .ip-fastink {
-  /* low-latency layer for the stroke being written (screen space) */
-  position: absolute;
-  top: 0;
-  left: 0;
-  z-index: 20;
+  /* Low-latency stroke layer. Positioned in JS (fixed, over the page only).
+     It lives on document.body, not inside .ip-stage: that element is
+     overflow:hidden, and a clipped canvas cannot use the browser's
+     low-latency present path. */
+  position: fixed;
+  z-index: 30;
   pointer-events: none;
+  touch-action: none;
 }
 :root body .ip-stats {
   font-size: 11px;

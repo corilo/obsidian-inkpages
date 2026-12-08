@@ -236,6 +236,16 @@ export class InkPagesView extends TextFileView {
   private predCtx?: CanvasRenderingContext2D;
   private predBox: Rect | null = null;
   private recent: { x: number; y: number; t: number }[] = [];
+  // Dirty rect of the stroke on the fast layer, in canvas pixels (no transform),
+  // so pen-up clears only the ink and not the whole screen. A full-screen clear
+  // makes an e-ink panel refresh the entire page after every stroke.
+  private fastBox: Rect | null = null;
+  private fastK = 1;
+  private fastTx = 0;
+  private fastTy = 0;
+  private fastDpr = 1;
+  private lastWait = 0; // how late the newest sample was, ms
+  private lastLead = 0; // how far ahead the tip was drawn, ms
   private liveTouched = false; // page live canvas has something on it
   // ---- saving off the writing path ----
   private savePending = false;
@@ -425,6 +435,7 @@ export class InkPagesView extends TextFileView {
     this.endButtonErase();
     this.removeKeyboardViewportFix();
     this.stageEl?.empty();
+    this.destroyFastLayer();
   }
 
   // On mobile, when the soft keyboard opens the layout viewport doesn't shrink,
@@ -1450,6 +1461,7 @@ export class InkPagesView extends TextFileView {
     // await the PDF, this one quietly stops (prevents half-built pages when the
     // file load and the view open race each other).
     const gen = ++this.renderGen;
+    this.fastClearNow();
     this.stageEl.empty();
     this.resetDrawState();
     if (!this.nb.pages[this.current]) return;
@@ -1972,105 +1984,174 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- low-latency ink layer --------------------------------------------------
-  // The page's canvases are page-sized and CSS-scaled/translated; the
-  // system has to recomposite them on every frame. The stroke being written
-  // is instead drawn on a screen-sized, untransformed canvas over the stage,
-  // created with {desynchronized: true} so Chromium can show it without
-  // waiting for the compositor. On pen-up the stroke is committed to the page
-  // ink and this layer is cleared a couple of frames later.
+  // The page canvases are CSS-scaled, so the system recomposites them on every
+  // frame. The stroke in progress is drawn on its own desynchronized canvas
+  // instead. That canvas is position:fixed on document.body, covering only the
+  // page area: .ip-stage is overflow:hidden, and a clipped or CSS-transformed
+  // canvas cannot take the browser's low-latency present path.
+  // On pen-up the stroke is committed to the page and only its rectangle is
+  // cleared here. Clearing the whole screen forces an e-ink full refresh.
   private fastWanted() {
     return this.plugin.settings.fastInk !== false && this.tool === "pen";
   }
-  private ensureFastInk(): CanvasRenderingContext2D | null {
+  // High devicePixelRatio makes this overlay enormous (every sample presents
+  // that many pixels). 1.5× CSS pixels stays sharp on e-ink and is less to push.
+  private inkDpr() {
+    return Math.min(window.devicePixelRatio || 1, 1.5);
+  }
+  private mountFastCanvas(cls: string): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+    const c = document.createElement("canvas");
+    c.className = cls;
+    c.style.pointerEvents = "none";
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = c.getContext("2d", { desynchronized: true } as any) as CanvasRenderingContext2D | null;
+    } catch (_) {}
+    if (!ctx) ctx = c.getContext("2d");
+    if (!ctx) return null;
+    ctx.save(); // a clean state to return to (see applyPageTransform)
+    document.body.appendChild(c);
+    return { canvas: c, ctx };
+  }
+  // Viewport rect of the page area, or null when this note isn't on screen.
+  private stageViewport(): DOMRect | null {
     const st = this.stageEl;
-    if (!st) return null;
-    if (!this.fastInk || !this.fastInk.isConnected) {
-      const c = st.createEl("canvas", { cls: "ip-fastink" });
-      let ctx: CanvasRenderingContext2D | null = null;
-      try {
-        ctx = c.getContext("2d", { desynchronized: true } as any) as CanvasRenderingContext2D | null;
-      } catch (_) {}
-      if (!ctx) ctx = c.getContext("2d");
-      if (!ctx) {
-        c.remove();
-        return null;
-      }
-      ctx.save(); // a clean state to return to (see fastBegin)
-      this.fastInk = c;
-      this.fastCtx = ctx;
-      this.fastDirty = false;
-      this.predInk?.remove();
-      this.predInk = this.predCtx = undefined;
+    if (!st?.isConnected) return null;
+    const sr = st.getBoundingClientRect();
+    if (sr.width < 2 || sr.height < 2) return null;
+    return sr;
+  }
+  // Returns true when the backing store was reallocated (context got reset).
+  private placeFastCanvas(c: HTMLCanvasElement): boolean {
+    const sr = this.stageViewport();
+    if (!sr) {
+      c.style.display = "none";
+      return false;
     }
-    if (this.predictMs() > 0 && (!this.predInk || !this.predInk.isConnected)) {
-      const c = st.createEl("canvas", { cls: "ip-fastink ip-predink" });
-      let ctx: CanvasRenderingContext2D | null = null;
-      try {
-        ctx = c.getContext("2d", { desynchronized: true } as any) as CanvasRenderingContext2D | null;
-      } catch (_) {}
-      if (!ctx) ctx = c.getContext("2d");
-      if (ctx) {
-        ctx.save();
-        this.predInk = c;
-        this.predCtx = ctx;
-        this.predBox = null;
-      } else c.remove();
-    }
-    const dpr = window.devicePixelRatio || 1;
-    const w = Math.max(1, Math.round(st.clientWidth * dpr));
-    const h = Math.max(1, Math.round(st.clientHeight * dpr));
-    const c = this.fastInk;
+    c.style.display = "block";
+    c.style.left = sr.left + "px";
+    c.style.top = sr.top + "px";
+    c.style.width = sr.width + "px";
+    c.style.height = sr.height + "px";
+    const dpr = this.inkDpr();
+    this.fastDpr = dpr;
+    const w = Math.max(1, Math.round(sr.width * dpr));
+    const h = Math.max(1, Math.round(sr.height * dpr));
     if (c.width !== w || c.height !== h) {
       c.width = w; // resets the context (and clears it)
       c.height = h;
-      c.style.width = st.clientWidth + "px";
-      c.style.height = st.clientHeight + "px";
+      return true;
+    }
+    return false;
+  }
+  private ensureFastInk(): CanvasRenderingContext2D | null {
+    if (!this.stageViewport()) return null;
+    if (!this.fastInk || !this.fastInk.isConnected) {
+      const made = this.mountFastCanvas("ip-fastink");
+      if (!made) return null;
+      this.fastInk = made.canvas;
+      this.fastCtx = made.ctx;
+      this.fastDirty = false;
+      this.fastBox = null;
+      this.predInk?.remove();
+      this.predInk = this.predCtx = undefined;
+      this.predBox = null;
+    }
+    if (this.placeFastCanvas(this.fastInk)) {
       this.fastCtx!.save();
       this.fastDirty = false;
+      this.fastBox = null;
     }
     const pc = this.predInk;
-    if (pc && (pc.width !== w || pc.height !== h)) {
-      pc.width = w;
-      pc.height = h;
-      pc.style.width = st.clientWidth + "px";
-      pc.style.height = st.clientHeight + "px";
-      this.predCtx!.save();
-      this.predBox = null;
+    if (pc) {
+      if (!pc.isConnected) document.body.appendChild(pc);
+      if (this.placeFastCanvas(pc)) {
+        this.predCtx!.save();
+        this.predBox = null;
+      }
     }
     return this.fastCtx!;
   }
-  // Map page pixels -> fast-layer pixels for this stroke, clipped to the page.
+  // The guess layer is created only once a stroke actually needs a lead
+  // (a late sample, or the setting). A desktop pen at 0.1 ms never allocates it.
+  private ensurePred(): CanvasRenderingContext2D | null {
+    if (!this.fastInk) return null;
+    if (!this.predInk || !this.predInk.isConnected) {
+      const made = this.mountFastCanvas("ip-fastink ip-predink");
+      if (!made) return null;
+      this.predInk = made.canvas;
+      this.predCtx = made.ctx;
+      this.predBox = null;
+      if (this.placeFastCanvas(this.predInk)) this.predCtx.save();
+    }
+    this.applyPageTransform(this.predCtx!);
+    return this.predCtx!;
+  }
+  // Page pixels -> fast-layer pixels, clipped to the page.
+  private applyPageTransform(ctx: CanvasRenderingContext2D) {
+    const live = this.liveCanvas;
+    const sr = this.stageViewport();
+    if (!live || !sr) return;
+    const r = this.strokeRect ?? live.getBoundingClientRect();
+    const dpr = this.fastDpr || this.inkDpr();
+    const k = (r.width / Math.max(1, live.width)) * dpr;
+    this.fastK = k;
+    this.fastTx = (r.left - sr.left) * dpr;
+    this.fastTy = (r.top - sr.top) * dpr;
+    ctx.restore();
+    ctx.save();
+    ctx.setTransform(k, 0, 0, k, this.fastTx, this.fastTy);
+    ctx.beginPath();
+    ctx.rect(0, 0, live.width, live.height);
+    ctx.clip();
+  }
   private fastBegin(): boolean {
     const ctx = this.ensureFastInk();
     const live = this.liveCanvas;
     if (!ctx || !live) return false;
-    const r = this.strokeRect ?? live.getBoundingClientRect();
-    const sr = this.stageEl.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-    const k = (r.width / live.width) * dpr;
-    ctx.restore();
-    ctx.save();
-    ctx.setTransform(k, 0, 0, k, (r.left - sr.left) * dpr, (r.top - sr.top) * dpr);
-    ctx.beginPath();
-    ctx.rect(0, 0, live.width, live.height);
-    ctx.clip();
-    const pc = this.predCtx;
-    if (pc) {
+    this.applyPageTransform(ctx);
+    if (this.predCtx) {
       this.predClear();
-      pc.restore();
-      pc.save();
-      pc.setTransform(k, 0, 0, k, (r.left - sr.left) * dpr, (r.top - sr.top) * dpr);
-      pc.beginPath();
-      pc.rect(0, 0, live.width, live.height);
-      pc.clip();
+      this.applyPageTransform(this.predCtx);
     }
     this.recent = [];
+    this.fastBox = null;
     return true;
   }
-  private predictMs() {
+  // Guessed lead from Settings. Off is 0: no predicted line.
+  private extraPredictMs() {
     if (this.plugin.settings.fastInk === false) return 0;
     const m = this.plugin.settings.penPredict;
     return m === "short" ? 25 : m === "long" ? 50 : 0;
+  }
+  // Lead from Settings only. v0.22.4 also added the sample's measured age
+  // (about 33 ms on a Boox) with the setting off; that guess overshot, so
+  // it is not added anymore. Off means no predicted line.
+  private leadMs() {
+    if (!this.fastOn || this.plugin.settings.fastInk === false) return 0;
+    return this.extraPredictMs();
+  }
+  // Grow the rectangle pen-up will clear. Page px in, canvas px stored.
+  private noteFastPoints(pts: number[][], from: number) {
+    if (!this.fastK) return;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = from; i < pts.length; i++) {
+      const x = pts[i][0], y = pts[i][1];
+      if (x < x0) x0 = x;
+      if (y < y0) y0 = y;
+      if (x > x1) x1 = x;
+      if (y > y1) y1 = y;
+    }
+    if (x0 === Infinity) return;
+    const pad = (this.size || 4) + 8;
+    const k = this.fastK;
+    const box: Rect = [
+      (x0 - pad) * k + this.fastTx,
+      (y0 - pad) * k + this.fastTy,
+      (x1 + pad) * k + this.fastTx,
+      (y1 + pad) * k + this.fastTy,
+    ];
+    this.fastBox = unionRect(this.fastBox, box);
   }
   private predClear() {
     const b = this.predBox;
@@ -2079,33 +2160,43 @@ export class InkPagesView extends TextFileView {
     this.predBox = null;
   }
   // From the end of the painted ink (the midpoint before the last sample)
-  // through the last sample to where the pen should be \`ms\` from now, by
+  // through the last sample to where the pen should be `ms` from now, by
   // the velocity of the last ~30 ms of samples. Capped, and dropped when the
-  // pen is (nearly) still.
+  // pen is (nearly) still. Never saved.
   private drawPrediction() {
-    const ms = this.predictMs();
-    const ctx = this.predCtx;
-    this.predClear();
-    if (!ms || !ctx || !this.fastOn || this.tool !== "pen") return;
+    const ms = this.leadMs();
+    this.lastLead = ms;
     const pts = this.cur;
     const rc = this.recent;
-    if (pts.length < 2 || rc.length < 2) return;
+    if (ms < 8 || !this.fastOn || this.tool !== "pen" || pts.length < 2 || rc.length < 2) {
+      this.predClear();
+      return;
+    }
     const last = rc[rc.length - 1];
     let k = rc.length - 2;
     while (k > 0 && last.t - rc[k].t < 30) k--;
     const dt = last.t - rc[k].t;
-    if (dt <= 0 || dt > 120) return;
+    if (dt <= 0 || dt > 120) {
+      this.predClear();
+      return;
+    }
     const vx = (last.x - rc[k].x) / dt;
     const vy = (last.y - rc[k].y) / dt;
     const live = this.liveCanvas!;
     const scale = live.width / PAGE_PX.a4.w;
     const sp = Math.hypot(vx, vy);
-    if (sp < 0.05 * scale) return; // px per ms: the pen is basically still
+    if (sp < 0.05 * scale) {
+      this.predClear();
+      return; // px per ms: the pen is basically still
+    }
     let dx = vx * ms;
     let dy = vy * ms;
-    const cap = 45 * scale;
+    const cap = 100 * scale; // ~17 mm on A4; stops a bad velocity drawing a spike
     const d = Math.hypot(dx, dy);
     if (d > cap) (dx *= cap / d), (dy *= cap / d);
+    const ctx = this.ensurePred();
+    if (!ctx) return;
+    this.predClear();
     const a = pts[pts.length - 2];
     const b = pts[pts.length - 1];
     const sx = (a[0] + b[0]) / 2;
@@ -2137,10 +2228,31 @@ export class InkPagesView extends TextFileView {
     this.fastClearPending = false;
     if (!this.fastCtx || !this.fastInk || !this.fastDirty) return;
     const ctx = this.fastCtx;
-    ctx.restore(); // drop transform + clip
-    ctx.clearRect(0, 0, this.fastInk.width, this.fastInk.height);
+    ctx.restore(); // drop transform + clip, so the rect below is canvas pixels
+    const b = this.fastBox;
+    if (b) {
+      const x = Math.floor(Math.min(b[0], b[2])) - 3;
+      const y = Math.floor(Math.min(b[1], b[3])) - 3;
+      const w = Math.ceil(Math.abs(b[2] - b[0])) + 6;
+      const h = Math.ceil(Math.abs(b[3] - b[1])) + 6;
+      ctx.clearRect(x, y, w, h);
+    } else ctx.clearRect(0, 0, this.fastInk.width, this.fastInk.height);
     ctx.save();
     this.fastDirty = false;
+    this.fastBox = null;
+  }
+  private destroyFastLayer() {
+    this.fastClearPending = false;
+    this.fastOn = false;
+    this.fastDirty = false;
+    this.fastBox = null;
+    this.predBox = null;
+    this.fastInk?.remove();
+    this.predInk?.remove();
+    this.fastInk = undefined;
+    this.predInk = undefined;
+    this.fastCtx = undefined;
+    this.predCtx = undefined;
   }
   // Clear once the committed ink has had time to reach the screen (two
   // frames), and never under a stroke that is being written.
@@ -2348,8 +2460,9 @@ export class InkPagesView extends TextFileView {
       added = true;
     }
     if (added) {
+      this.lastWait = Math.max(0, performance.now() - this.lastSampleTs);
       this.drawFreeLive();
-      if (this.predCtx) this.drawPrediction();
+      if (this.fastOn) this.drawPrediction();
     }
   }
 
@@ -2464,11 +2577,13 @@ export class InkPagesView extends TextFileView {
     const t0 = performance.now();
     if (this.fastOn && this.fastCtx) {
       const done = completePieces(pts.length);
-      if (done > this.liveIdx) {
-        drawPenPieces(this.fastCtx, pts, this.size, this.color, this.liveIdx, done, penOpts(this.ps, this.penType));
+      const from = this.liveIdx;
+      if (done > from) {
+        drawPenPieces(this.fastCtx, pts, this.size, this.color, from, done, penOpts(this.ps, this.penType));
         this.liveIdx = done;
         this.fastDirty = true;
       }
+      this.noteFastPoints(pts, Math.max(0, from - 1));
       this.stats.drawSum += performance.now() - t0;
       return;
     }
@@ -2932,7 +3047,9 @@ export class InkPagesView extends TextFileView {
     const mode = this.plugin.settings.fastInk === false ? "page layer" : attrs?.desynchronized ? "low-latency ✓" : "fast layer (no desync)";
     const ev = s.raw + s.move;
     this.statsEl.setText(
-      `wait ${(s.waitSum / s.n).toFixed(1)}/${s.waitMax.toFixed(0)}ms · draw ${(s.drawSum / s.n).toFixed(2)}ms · ` +
+      `wait ${(s.waitSum / s.n).toFixed(1)}/${s.waitMax.toFixed(0)}ms · ` +
+        (this.lastLead >= 8 ? `lead ${Math.round(this.lastLead)}ms · ` : "") +
+        `draw ${(s.drawSum / s.n).toFixed(2)}ms · ` +
         `${Math.round(s.samples / secs)} samples/s (${(s.listSum / Math.max(1, ev)).toFixed(1)}/event` +
         `${s.sameTs ? `, ${s.sameTs} same-time` : ""}) · ` +
         `events raw ${s.raw}/move ${s.move} · ` +
