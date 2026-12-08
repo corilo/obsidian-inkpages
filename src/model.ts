@@ -9,9 +9,32 @@ export type TemplateId =
   | "grid"
   | "dotted"
   | "cornell"
-  | "music";
+  | "music"
+  | "custom";
 
 export type PageKind = "template" | "pdf";
+
+export type RuleStyle = "solid" | "dashed" | "dotted";
+
+// A user-defined ruling. Horizontal and vertical spacings are independent;
+// either can be 0 to turn that direction off. Coordinates are in page pixels.
+export interface RuleSpec {
+  hSpacing: number; // between horizontal lines; 0 = none
+  vSpacing: number; // between vertical lines; 0 = none
+  margin: number; // inset from the page edge
+  color: string;
+  style: RuleStyle;
+  marginLine?: boolean; // red vertical notebook-style margin rule
+}
+
+export const DEFAULT_RULE: RuleSpec = {
+  hSpacing: 64,
+  vSpacing: 0,
+  margin: 70,
+  color: "#b9cbe0",
+  style: "solid",
+  marginLine: true,
+};
 
 export interface Stroke {
   tool: PenTool;
@@ -48,6 +71,8 @@ export interface Page {
   title?: string;
   // for template pages
   template?: TemplateId;
+  // for template === "custom"
+  rule?: RuleSpec;
   // for pdf pages: 1-based page number inside the source PDF
   pdfPage?: number;
   strokes: Stroke[];
@@ -81,6 +106,7 @@ export interface Notebook {
   tags?: string[];
   props?: Record<string, string>;
   favorites?: Favorite[];
+  defaultRule?: RuleSpec; // used for new "custom" pages
 }
 
 // A4 and Letter in a ~150 DPI pixel space used for freshly-created template
@@ -104,7 +130,8 @@ export function uid(): string {
 
 export function newTemplatePage(
   template: TemplateId,
-  size: "a4" | "letter"
+  size: "a4" | "letter",
+  rule?: RuleSpec
 ): Page {
   const dim = PAGE_PX[size];
   return {
@@ -113,7 +140,9 @@ export function newTemplatePage(
     w: dim.w,
     h: dim.h,
     template,
+    rule: template === "custom" ? rule || { ...DEFAULT_RULE } : undefined,
     strokes: [],
+    texts: [],
   };
 }
 

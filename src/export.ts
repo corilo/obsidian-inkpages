@@ -6,7 +6,7 @@
 
 import { PDFDocument, rgb, LineCapStyle, StandardFonts } from "pdf-lib";
 import { Notebook, Page, PAGE_PT } from "./model";
-import { templateGeometry } from "./templates";
+import { geometryForPage } from "./templates";
 import { penOutline, outlineToPath, polylinePath } from "./ink";
 
 function hexToRgb(hex: string) {
@@ -112,13 +112,14 @@ function drawPageTexts(page: any, p: Page, scale: number, font: any) {
 
 function drawTemplate(page: any, p: Page, scale: number) {
   const Hpt = page.getHeight();
-  const g = templateGeometry(p.template || "blank", p.w, p.h);
+  const g = geometryForPage(p);
   for (const l of g.lines) {
     page.drawLine({
       start: { x: l.x1 * scale, y: Hpt - l.y1 * scale },
       end: { x: l.x2 * scale, y: Hpt - l.y2 * scale },
       thickness: Math.max(0.3, l.width * scale),
       color: hexToRgb(l.color),
+      dashArray: l.dash ? l.dash.map((n) => n * scale) : undefined,
     });
   }
   for (const d of g.dots) {

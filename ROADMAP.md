@@ -1,0 +1,88 @@
+# InkPages roadmap — toward BOOX‑Notes parity
+
+We build this **one step at a time**. Each step is a self‑contained, shippable
+chunk. Check items off as they land. Shipped work is listed at the bottom so the
+picture is complete.
+
+Legend: `[ ]` todo · `[~]` in progress · `[x]` done
+
+---
+
+## Build order (do these next, top to bottom)
+
+### Pages & templates
+- [~] **1. Custom ruling engine** — a page whose lines you define: independent
+  **horizontal** and **vertical** spacing (either can be off), margin inset,
+  line color, and style (solid / dashed / dotted), plus an optional red margin
+  rule. Stored per page; renders on screen and in the PDF export.
+- [~] **2. Template gallery** — a picker with **live preview** and sliders for
+  the custom ruling, built‑in presets (blank, ruled wide/medium/narrow, grid
+  S/L, dots, Cornell, music), and **Apply to: this page / all pages / set as
+  default** for new pages.
+- [ ] **3. More built‑in templates** — planner/calendar, weekly, to‑do /
+  checklist, handwriting practice (baseline + midline), isometric, log/graph,
+  storyboard, Cornell variants.
+- [ ] **4. Import your own template** — use an image or a PDF page as a page
+  background/template.
+- [ ] **5. Page setup** — landscape orientation, page‑size presets, per‑page
+  background color.
+
+### Ink & tools
+- [ ] **6. Pen types & palette** — fountain / ballpoint / pencil / marker /
+  brush feel, a custom color palette, and a quick‑access pen presets bar.
+- [ ] **7. Eraser upgrades** — area/box eraser, erase‑by‑color, clear page.
+- [ ] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
+  z‑order (front/back), non‑uniform resize, rotate with angle snap.
+- [ ] **9. Shape recognition** — draw a rough shape, snap it to a clean one.
+- [ ] **10. Ruler / straight‑edge** + snapping to existing strokes & angles.
+- [ ] **11. Layers** — per‑page layers with show/hide/lock/reorder.
+
+### Objects & media
+- [ ] **12. Insert images** — from file (and camera where available); move,
+  resize, crop.
+- [ ] **13. Audio notes** — record audio attached to a page (playback;
+  timestamp‑to‑ink sync if feasible).
+- [ ] **14. Tables.**
+- [ ] **15. Links & bookmarks** — internal links between pages, page bookmarks.
+
+### Text & recognition
+- [ ] **16. Handwriting OCR** — recognize a page or a lasso selection to text;
+  search handwriting across notebooks. (Builds on the existing online
+  recognizer; offline option investigated.)
+- [ ] **17. Text box styling** — bold/italic, alignment, line spacing,
+  background highlight.
+
+### Canvas & navigation
+- [ ] **18. Infinite / expandable canvas** and vertical scroll (continuous)
+  mode, in addition to paginated.
+
+### Documents & export
+- [ ] **19. Export options** — PNG per page, plain‑text export, export a single
+  page or a selection, OS share sheet.
+- [ ] **20. Split view** — PDF (or reference) beside the note.
+
+### Security & UI
+- [ ] **21. Notebook lock** — optional password/lock.
+- [ ] **22. Toolbar customization** — floating/movable toolbar, left/right‑hand
+  layout, favorite‑tools bar, e‑ink refresh control.
+
+### Quality
+- [ ] **23. Device + performance pass** — real Boox testing, large‑stroke
+  performance, autosave/robustness, gesture tuning.
+
+---
+
+## Already shipped (v0.1 → v0.5)
+- [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
+- [x] Add / insert / duplicate / reorder / **remove** pages.
+- [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.
+- [x] Import a PDF and write on it; export/flatten a merged PDF.
+- [x] Pressure pen, highlighter, stroke eraser (perfect‑freehand).
+- [x] Shapes (line/rect/ellipse/arrow) with grid + 45° **snapping**.
+- [x] Lasso select: move, **resize, rotate**, duplicate, delete.
+- [x] Finger **pinch‑zoom & pan**; saved **views (★)**; palm rejection.
+- [x] Handwritten **tags & properties** → native Obsidian metadata.
+- [x] **Overview / table of contents**: thumbnails, titles, jump links, reorder.
+- [x] **Bible reference recognition** → insert verses (ESV/NLT/WEB via API; NIV
+      via licensed API.Bible). No copyrighted text bundled.
+- [x] **Typed text boxes** on the page; scripture inserted into a text box.

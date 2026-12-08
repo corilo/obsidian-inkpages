@@ -13,6 +13,7 @@ import {
   TextBox,
   Tool,
   TemplateId,
+  RuleSpec,
   Favorite,
   parseNotebook,
   serializeNotebook,
@@ -21,10 +22,11 @@ import {
   PAGE_PX,
 } from "./model";
 import {
-  drawTemplateToCanvas,
+  drawPageTemplateToCanvas,
   TEMPLATE_LABELS,
   TEMPLATE_ORDER,
 } from "./templates";
+import { TemplateGalleryModal, ApplyScope } from "./templates-modal";
 import { drawStroke, strokeHit } from "./ink";
 import { exportNotebookToPdf } from "./export";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
@@ -306,8 +308,8 @@ export class InkPagesView extends TextFileView {
     f.createDiv({ cls: "ip-sep" });
     f.createEl("button", { cls: "ip-nav", text: "＋ Page" }).onclick = (e) =>
       this.addPageMenu(e);
-    f.createEl("button", { cls: "ip-nav", text: "⊞ Template" }).onclick = (e) =>
-      this.changeTemplateMenu(e);
+    f.createEl("button", { cls: "ip-nav", text: "⊞ Template" }).onclick = () =>
+      this.openTemplateGallery();
     f.createEl("button", { cls: "ip-nav", text: "⧉" }).onclick = () =>
       this.duplicatePage();
     f.createEl("button", { cls: "ip-nav ip-danger", text: "🗑" }).onclick = () =>
@@ -441,35 +443,62 @@ export class InkPagesView extends TextFileView {
       menu.addItem((item) =>
         item.setTitle(TEMPLATE_LABELS[t]).onClick(() => this.addPage(t))
       );
+    menu.addSeparator();
+    menu.addItem((item) =>
+      item
+        .setTitle("Custom ruling…")
+        .setIcon("ruler")
+        .onClick(() => this.addPage("custom"))
+    );
     menu.showAtMouseEvent(evt);
   }
   private addPage(template: TemplateId) {
-    const page = newTemplatePage(template, this.nb.pageSize);
+    const rule =
+      template === "custom"
+        ? this.nb.defaultRule
+          ? { ...this.nb.defaultRule }
+          : undefined
+        : undefined;
+    const page = newTemplatePage(template, this.nb.pageSize, rule);
     this.nb.pages.splice(this.current + 1, 0, page);
     this.nb.defaultTemplate = template;
     this.current += 1;
     this.markDirty();
     void this.renderPage();
+    if (template === "custom") this.openTemplateGallery();
   }
-  private changeTemplateMenu(evt: MouseEvent) {
+
+  // ---- template gallery -----------------------------------------------------
+  private openTemplateGallery() {
     const p = this.nb.pages[this.current];
     if (!p || p.kind !== "template") {
       new Notice("Templates apply to template pages, not imported PDF pages.");
       return;
     }
-    const menu = new Menu();
-    for (const t of TEMPLATE_ORDER)
-      menu.addItem((item) =>
-        item
-          .setTitle(TEMPLATE_LABELS[t])
-          .setChecked(p.template === t)
-          .onClick(() => {
-            p.template = t;
-            this.markDirty();
-            void this.renderPage();
-          })
-      );
-    menu.showAtMouseEvent(evt);
+    new TemplateGalleryModal(this.app, {
+      page: p,
+      onApply: (scope, template, rule) =>
+        this.applyTemplate(scope, template, rule),
+    }).open();
+  }
+  private applyTemplate(scope: ApplyScope, template: TemplateId, rule?: RuleSpec) {
+    const assign = (pg: Page) => {
+      pg.template = template;
+      pg.rule = template === "custom" && rule ? { ...rule } : undefined;
+    };
+    if (scope === "all") {
+      for (const pg of this.nb.pages) if (pg.kind === "template") assign(pg);
+    } else {
+      const p = this.nb.pages[this.current];
+      if (p && p.kind === "template") assign(p);
+    }
+    if (scope === "default") {
+      this.nb.defaultTemplate = template;
+      this.nb.defaultRule =
+        template === "custom" && rule ? { ...rule } : undefined;
+    }
+    this.markDirty();
+    void this.renderPage();
   }
   private duplicatePage() {
     const p = this.nb.pages[this.current];
@@ -558,7 +587,7 @@ export class InkPagesView extends TextFileView {
     } else {
       bg.width = p.w;
       bg.height = p.h;
-      drawTemplateToCanvas(bg.getContext("2d")!, p.template || "blank", p.w, p.h);
+      drawPageTemplateToCanvas(bg.getContext("2d")!, p);
     }
 
     ink.width = bg.width;
@@ -1457,7 +1486,7 @@ export class InkPagesView extends TextFileView {
     ctx.save();
     ctx.scale(s, s);
     if (page.kind === "template") {
-      drawTemplateToCanvas(ctx, page.template || "blank", w, h);
+      drawPageTemplateToCanvas(ctx, page);
     } else {
       ctx.fillStyle = "#f3f3f3";
       ctx.fillRect(0, 0, w, h);

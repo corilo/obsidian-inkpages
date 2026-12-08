@@ -6,6 +6,10 @@ tablet), in the spirit of BOOX Notes:
 - **Import a PDF** and write directly on its pages.
 - **Add pages from templates** — lined, narrow-ruled, grid, dot grid, Cornell,
   music staff, or blank.
+- **Custom ruling designer** — a live-preview gallery where you choose
+  horizontal **and** vertical line spacing independently, margin inset, line
+  style (solid / dashed / dotted), color, and an optional red margin rule.
+  Apply it to this page, all pages, or set it as the default for new pages.
 - **Handwriting** with pressure-sensitive pen, highlighter, and a stroke eraser.
 - **Pinch-zoom & pan with your fingers** while the pen keeps drawing, plus
   **saved views** (★) you can name and jump back to.
@@ -73,8 +77,9 @@ the correctly-named `inkpages/` folder — just unzip it into
 **Writing**
 - Toolbar: **Pen / Highlight / Erase**, four ink colours, three sizes (S/M/L),
   undo/redo.
-- Footer: page navigation, **＋ Page** (choose a template), **⊞ Template**
-  (change the current template page's ruling), duplicate / move / delete page,
+- Footer: page navigation, **＋ Page** (choose a template, incl. **Custom
+  ruling…**), **⊞ Template** (open the ruling gallery to redesign the current
+  page's lines, with live preview), duplicate / move / delete page,
   and zoom.
 - The eraser removes whole strokes it touches (fast and clean on e-ink).
 

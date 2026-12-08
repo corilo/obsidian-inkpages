@@ -2,7 +2,7 @@
 // canvas renderer and the PDF exporter consume, so what you see matches what
 // you export.
 
-import { TemplateId } from "./model";
+import { TemplateId, RuleSpec, RuleStyle, Page } from "./model";
 
 export interface Line {
   x1: number;
@@ -11,6 +11,7 @@ export interface Line {
   y2: number;
   color: string;
   width: number;
+  dash?: number[];
 }
 export interface Dot {
   x: number;
@@ -139,6 +140,7 @@ export const TEMPLATE_LABELS: Record<TemplateId, string> = {
   dotted: "Dot grid",
   cornell: "Cornell",
   music: "Music staff",
+  custom: "Custom ruling",
 };
 
 export const TEMPLATE_ORDER: TemplateId[] = [
@@ -151,24 +153,59 @@ export const TEMPLATE_ORDER: TemplateId[] = [
   "blank",
 ];
 
-export function drawTemplateToCanvas(
+export function dashFor(style: RuleStyle): number[] | undefined {
+  if (style === "dashed") return [14, 10];
+  if (style === "dotted") return [2, 9];
+  return undefined;
+}
+
+// Build geometry for a user-defined ruling.
+export function customGeometry(rule: RuleSpec, w: number, h: number): Geometry {
+  const g: Geometry = { bg: "#ffffff", lines: [], dots: [] };
+  const m = Math.max(0, Math.round(rule.margin || 0));
+  const dash = dashFor(rule.style);
+  const col = rule.color || "#b9cbe0";
+  if (rule.hSpacing > 0) {
+    for (let y = m + rule.hSpacing; y <= h - m; y += rule.hSpacing)
+      g.lines.push({ x1: m, y1: y, x2: w - m, y2: y, color: col, width: 1.5, dash });
+  }
+  if (rule.vSpacing > 0) {
+    for (let x = m + rule.vSpacing; x <= w - m; x += rule.vSpacing)
+      g.lines.push({ x1: x, y1: m, x2: x, y2: h - m, color: col, width: 1.2, dash });
+  }
+  if (rule.marginLine) {
+    const mx = Math.round(w * 0.11);
+    g.lines.push({ x1: mx, y1: m, x2: mx, y2: h - m, color: RED, width: 1.5 });
+  }
+  return g;
+}
+
+// Geometry for any page, honouring custom rulings.
+export function geometryForPage(page: Page): Geometry {
+  if (page.template === "custom" && page.rule)
+    return customGeometry(page.rule, page.w, page.h);
+  return templateGeometry(page.template || "blank", page.w, page.h);
+}
+
+export function drawGeometryToCanvas(
   ctx: CanvasRenderingContext2D,
-  id: TemplateId,
+  g: Geometry,
   w: number,
   h: number
 ) {
-  const g = templateGeometry(id, w, h);
   ctx.save();
   ctx.fillStyle = g.bg;
   ctx.fillRect(0, 0, w, h);
   for (const l of g.lines) {
     ctx.strokeStyle = l.color;
     ctx.lineWidth = l.width;
+    ctx.setLineDash(l.dash || []);
     ctx.beginPath();
     ctx.moveTo(l.x1, l.y1);
     ctx.lineTo(l.x2, l.y2);
     ctx.stroke();
   }
+  ctx.setLineDash([]);
   for (const d of g.dots) {
     ctx.fillStyle = d.color;
     ctx.beginPath();
@@ -176,4 +213,20 @@ export function drawTemplateToCanvas(
     ctx.fill();
   }
   ctx.restore();
+}
+
+export function drawTemplateToCanvas(
+  ctx: CanvasRenderingContext2D,
+  id: TemplateId,
+  w: number,
+  h: number
+) {
+  drawGeometryToCanvas(ctx, templateGeometry(id, w, h), w, h);
+}
+
+export function drawPageTemplateToCanvas(
+  ctx: CanvasRenderingContext2D,
+  page: Page
+) {
+  drawGeometryToCanvas(ctx, geometryForPage(page), page.w, page.h);
 }

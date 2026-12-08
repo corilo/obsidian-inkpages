@@ -2,7 +2,7 @@
 // or dots, and snap line/arrow angles to 45° increments.
 
 import { Page } from "./model";
-import { templateGeometry } from "./templates";
+import { geometryForPage } from "./templates";
 
 export function snapToTemplate(
   page: Page,
@@ -12,7 +12,7 @@ export function snapToTemplate(
 ): [number, number] {
   if (page.kind !== "template" || !page.template || page.template === "blank")
     return [x, y];
-  const g = templateGeometry(page.template, page.w, page.h);
+  const g = geometryForPage(page);
 
   // dot grid: snap to nearest dot
   if (g.dots.length) {

@@ -400,3 +400,69 @@
 .ip-text-mode .ip-text.ip-text-active .ip-text-resize {
   display: block;
 }
+
+/* ---- template gallery modal ---- */
+.ip-tpl-modal {
+  max-width: 560px;
+  width: 92vw;
+}
+.ip-tpl-top {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+.ip-tpl-prevwrap {
+  flex: 0 0 auto;
+}
+.ip-tpl-preview {
+  display: block;
+  border-radius: 4px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+  background: #fff;
+}
+.ip-tpl-presets-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ip-tpl-section {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  margin: 10px 0 6px;
+}
+.ip-tpl-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ip-tpl-preset {
+  padding: 7px 8px;
+  font-size: 13px;
+  border-radius: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.ip-tpl-preset.ip-active {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.ip-tpl-swatches {
+  display: flex;
+  gap: 8px;
+}
+.ip-tpl-swatches .ip-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 2px solid var(--background-modifier-border);
+}
+.ip-tpl-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
