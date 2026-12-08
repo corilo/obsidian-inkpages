@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Pen latency test (no Obsidian, no InkPages)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #fff; color: #111; font: 15px/1.35 system-ui, sans-serif; overflow: hidden; }
+  #bar { position: fixed; left: 0; right: 0; top: 0; padding: 8px 10px; border-bottom: 1px solid #999; background: #fff; z-index: 2; }
+  #bar b { font-size: 16px; }
+  #stats { margin-top: 4px; font-variant-numeric: tabular-nums; }
+  #bar button { font: inherit; padding: 6px 12px; margin: 4px 6px 0 0; border: 1.5px solid #111; background: #fff; border-radius: 6px; }
+  canvas { position: fixed; left: 0; top: 0; touch-action: none; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <b>Pen latency test</b> — a bare canvas, no Obsidian, no plugin. Write a few fast lines.
+  <div id="stats">—</div>
+  <button id="clear">Clear</button><button id="mode"></button>
+</div>
+<canvas id="c"></canvas>
+<script>
+const c = document.getElementById("c");
+const statsEl = document.getElementById("stats");
+let desync = true, ctx;
+function setup() {
+  const dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(innerWidth * dpr); c.height = Math.round(innerHeight * dpr);
+  c.style.width = innerWidth + "px"; c.style.height = innerHeight + "px";
+  ctx = null;
+  try { ctx = c.getContext("2d", { desynchronized: desync }); } catch (e) {}
+  if (!ctx) ctx = c.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.lineCap = "round"; ctx.lineJoin = "round"; ctx.lineWidth = 2.5; ctx.strokeStyle = "#000";
+  const a = ctx.getContextAttributes ? ctx.getContextAttributes() : {};
+  document.getElementById("mode").textContent = "Low-latency canvas: " + (a.desynchronized ? "on" : "off") + " (tap to switch)";
+}
+document.getElementById("clear").onclick = () => { const k = c.width; c.width = 1; c.width = k; setup(); };
+document.getElementById("mode").onclick = () => { desync = !desync; const nc = c.cloneNode(); c.replaceWith(nc); location.hash = desync ? "" : "sync"; location.reload(); };
+if (location.hash === "#sync") desync = false;
+setup();
+addEventListener("resize", setup);
+
+let down = false, last = null, st = null, seen = new Set(), frames = 0, lastFrame = 0, gapMax = 0;
+function fresh() { return { t0: performance.now(), t1: 0, ev: 0, raw: 0, move: 0, samples: 0, list: 0, waitSum: 0, waitMax: 0 }; }
+function frame(t) { if (!down) return; if (lastFrame) gapMax = Math.max(gapMax, t - lastFrame); lastFrame = t; frames++; requestAnimationFrame(frame); }
+function take(e) {
+  if (!down) return;
+  const now = performance.now();
+  const list = e.getCoalescedEvents && e.getCoalescedEvents().length ? e.getCoalescedEvents() : [e];
+  st.ev++; if (e.type === "pointerrawupdate") st.raw++; else st.move++;
+  st.list += list.length; st.t1 = now;
+  const w = Math.max(0, now - e.timeStamp); st.waitSum += w; if (w > st.waitMax) st.waitMax = w;
+  ctx.beginPath(); ctx.moveTo(last[0], last[1]);
+  for (const ev of list) {
+    const k = ev.timeStamp + ":" + ev.clientX + ":" + ev.clientY;
+    if (seen.has(k)) continue; seen.add(k); st.samples++;
+    ctx.lineTo(ev.clientX, ev.clientY); last = [ev.clientX, ev.clientY];
+  }
+  ctx.stroke();
+}
+c.addEventListener("pointerdown", (e) => {
+  down = true; c.setPointerCapture(e.pointerId); last = [e.clientX, e.clientY]; seen = new Set(); st = fresh();
+  frames = 0; lastFrame = 0; gapMax = 0; requestAnimationFrame(frame);
+});
+if ("onpointerrawupdate" in window) c.addEventListener("pointerrawupdate", take);
+c.addEventListener("pointermove", take);
+const up = () => {
+  if (!down) return; down = false;
+  const secs = Math.max(0.001, ((st.t1 || performance.now()) - st.t0) / 1000);
+  statsEl.textContent =
+    `wait ${(st.waitSum / Math.max(1, st.ev)).toFixed(1)}/${st.waitMax.toFixed(0)}ms · ` +
+    `${Math.round(st.samples / secs)} samples/s (${(st.list / Math.max(1, st.ev)).toFixed(1)}/event) · ` +
+    `events raw ${st.raw}/move ${st.move} · ${Math.round(frames / secs)} fps, max gap ${Math.round(gapMax)}ms · ` +
+    `pointer: ${"onpointerrawupdate" in window ? "raw supported" : "no raw"} · ${navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] || ""}`;
+};
+c.addEventListener("pointerup", up); c.addEventListener("pointercancel", up);
+</script>
+</body>
+</html>
