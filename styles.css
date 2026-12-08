@@ -581,7 +581,7 @@
 }
 .ip-imglayer.ip-img-edit {
   z-index: 5; /* in Text mode, bring images forward to move/resize */
-  pointer-events: auto;
+  pointer-events: none; /* only the images themselves take clicks */
 }
 .ip-imgobj {
   position: absolute;
@@ -1053,4 +1053,33 @@
   font-size: 12px;
   color: var(--text-muted);
   margin: 6px 0 4px;
+}
+
+/* ---- link pills above tagged/linked selections ---------------------------- */
+.ip-cliprow {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+  pointer-events: none;
+}
+.ip-cliprow .ip-clipchip {
+  position: static;
+  pointer-events: auto;
+}
+.ip-linkpill {
+  text-decoration: underline;
+  font-weight: 600;
+  background: #f2f2f2;
+}
+.ip-morepill {
+  padding: 2px 10px;
+  font-weight: 700;
+}
+.ip-pagelink {
+  text-decoration: underline;
+}
+.ip-lp-path {
+  font-size: 12px;
+  color: var(--text-muted);
 }

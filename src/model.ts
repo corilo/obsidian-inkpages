@@ -97,6 +97,8 @@ export interface TextBox {
 export interface Clip {
   id: string;
   tags: string[];
+  // link targets: note link text, "https://…", or "#p=<page id>"
+  links?: string[];
   note?: string;
   created: string; // ISO date
   // vault path of the PNG snapshot shown in the index note
@@ -138,6 +140,8 @@ export interface Page {
   // page-level tags and tagged handwriting selections
   tags?: string[];
   clips?: Clip[];
+  // notes this page links to (link targets, as for Clip.links)
+  links?: string[];
   // page setup: background colour (template pages)
   bgColor?: string;
 }

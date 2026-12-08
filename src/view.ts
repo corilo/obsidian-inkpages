@@ -42,8 +42,12 @@ import {
   strokesSig,
   hashtagsIn,
   parseSubpath,
+  clipActive,
+  linksInText,
+  linkLabel,
 } from "./index-note";
 import { editTags } from "./tag-modal";
+import { pickLinkTarget } from "./link-modal";
 import {
   loadVaultImage,
   drawPageBackground,
@@ -678,7 +682,10 @@ export class InkPagesView extends TextFileView {
     );
     menu.addSeparator();
     menu.addItem((i) =>
-      i.setTitle("Copy link to this page").setIcon("link").onClick(() => this.copyPageLink())
+      i.setTitle("Link this page to a note…").setIcon("link").onClick(() => void this.linkPageFlow())
+    );
+    menu.addItem((i) =>
+      i.setTitle("Copy link to this page").setIcon("copy").onClick(() => this.copyPageLink())
     );
     menu.addItem((i) =>
       i
@@ -733,7 +740,7 @@ export class InkPagesView extends TextFileView {
     );
     f.createDiv({ cls: "ip-sep" });
     this.iconBtn(f, "hash", "Tag this page", () => void this.tagPageFlow());
-    this.iconBtn(f, "link", "Copy link to this page", () => this.copyPageLink());
+    this.iconBtn(f, "link", "Links: copy a link to this page, or link it to a note", (e) => this.pageLinkMenu(e));
 
     f.createDiv({ cls: "ip-spacer" });
     this.iconBtn(f, "zoom-out", "Zoom out", () => this.zoomBtn(0.8));
@@ -1190,6 +1197,8 @@ export class InkPagesView extends TextFileView {
       this.duplicateSelection();
     selBar.createEl("button", { text: "# Tag" }).onclick = () =>
       void this.tagSelectionFlow();
+    selBar.createEl("button", { text: "🔗 Link" }).onclick = () =>
+      void this.linkSelectionFlow();
     selBar.createEl("button", { text: "Done" }).onclick = () =>
       this.clearSelection();
     this.selBarEl = selBar;
@@ -2033,12 +2042,33 @@ export class InkPagesView extends TextFileView {
     const props = this.nb.props ?? {};
     const page = this.nb.pages[this.current];
     const ptags = page?.tags ?? [];
+    const plinks = page?.links ?? [];
     const strip = this.tagbarEl.parentElement;
-    const has = tags.length > 0 || Object.keys(props).length > 0 || ptags.length > 0;
+    const has =
+      tags.length > 0 || Object.keys(props).length > 0 || ptags.length > 0 || plinks.length > 0;
     if (strip) strip.style.display = has ? "flex" : "none";
     if (!has) return;
-    if (ptags.length) {
+    if (ptags.length || plinks.length) {
       this.tagbarEl.createSpan({ cls: "ip-taglbl", text: `Page ${this.current + 1}` });
+      for (const t of plinks) {
+        const chip = this.tagbarEl.createEl("button", { cls: "ip-chip ip-pagelink", text: "🔗 " + this.linkText(t) });
+        chip.onclick = (e) => {
+          const m = new Menu();
+          m.addItem((i) => i.setTitle(`Open ${this.linkText(t)}`).setIcon("external-link").onClick(() => this.openLink(t)));
+          m.addItem((i) =>
+            i
+              .setTitle("Remove this link")
+              .setIcon("unlink")
+              .onClick(() => {
+                page.links = (page.links || []).filter((x) => x !== t);
+                if (!page.links.length) page.links = undefined;
+                this.refreshMeta();
+                this.markDirty();
+              })
+          );
+          m.showAtMouseEvent(e as MouseEvent);
+        };
+      }
       for (const t of ptags) {
         const chip = this.tagbarEl.createEl("button", { cls: "ip-chip ip-tagchip ip-pagetag", text: "#" + t });
         chip.onclick = (e) => {
@@ -2056,9 +2086,9 @@ export class InkPagesView extends TextFileView {
           m.showAtMouseEvent(e as MouseEvent);
         };
       }
-      if (tags.length || Object.keys(props).length)
-        this.tagbarEl.createSpan({ cls: "ip-taglbl", text: "Notebook" });
     }
+    if ((ptags.length || plinks.length) && (tags.length || Object.keys(props).length))
+      this.tagbarEl.createSpan({ cls: "ip-taglbl", text: "Notebook" });
     for (const t of tags) {
       const chip = this.tagbarEl.createEl("button", {
         cls: "ip-chip ip-tagchip",
@@ -2215,11 +2245,9 @@ export class InkPagesView extends TextFileView {
     });
     if (!r) return;
     if (existing) {
-      if (!r.tags.length) await this.removeClip(p, existing);
-      else {
-        existing.tags = r.tags;
-        existing.note = r.note;
-      }
+      existing.tags = r.tags;
+      existing.note = r.note;
+      if (!clipActive(existing)) await this.removeClip(p, existing);
     } else if (r.tags.length) {
       const c: Clip = { id: uid(), tags: r.tags, note: r.note, created: new Date().toISOString() };
       (p.clips ?? (p.clips = [])).push(c);
@@ -2241,11 +2269,9 @@ export class InkPagesView extends TextFileView {
       removable: true,
     });
     if (!r) return;
-    if (!r.tags.length) await this.removeClip(p, c);
-    else {
-      c.tags = r.tags;
-      c.note = r.note;
-    }
+    c.tags = r.tags;
+    c.note = r.note;
+    if (!clipActive(c)) await this.removeClip(p, c);
     this.renderClipLayer(p);
     this.markDirty();
     await this.syncIndexNow();
@@ -2300,22 +2326,33 @@ export class InkPagesView extends TextFileView {
     await this.syncIndexNow();
   }
 
-  // On-page markers: a dotted outline + tag chip for each tagged clip, and a
-  // chip on tagged text boxes. Screen only (never exported).
+  // On-page markers (screen only, never exported): a dotted outline around
+  // each tagged/linked selection with a row of pills above it: the tags (tap:
+  // menu) and one pill per link (tap: open it). Typed text boxes get pills for
+  // their tags and the [[links]] / URLs written in them.
   private renderClipLayer(p: Page) {
     const layer = this.clipLayer;
     if (!layer) return;
     layer.empty();
     if (this.plugin.settings.showTagMarkers === false) return;
-    const chip = (x: number, y: number, tags: string[], onClick: (e: MouseEvent) => void) => {
-      const b = layer.createEl("button", { cls: "ip-clipchip", text: tags.map((t) => "#" + t).join(" ") });
-      b.style.left = Math.round(x) + "px";
-      b.style.top = Math.round(Math.max(0, y)) + "px";
+    const row = (x: number, y: number) => {
+      const r = layer.createDiv({ cls: "ip-cliprow" });
+      r.style.left = Math.round(x) + "px";
+      r.style.top = Math.round(Math.max(0, y)) + "px";
+      r.addEventListener("pointerdown", (e) => e.stopPropagation());
+      return r;
+    };
+    const pill = (r: HTMLElement, text: string, cls: string, onClick: (e: MouseEvent) => void) => {
+      const b = r.createEl("button", { cls: "ip-clipchip " + cls, text });
       b.onclick = (e) => onClick(e as MouseEvent);
-      b.addEventListener("pointerdown", (e) => e.stopPropagation());
+      return b;
+    };
+    const linkPills = (r: HTMLElement, links: string[]) => {
+      for (const t of links)
+        pill(r, "🔗 " + this.linkText(t), "ip-linkpill", () => this.openLink(t)).setAttr("aria-label", "Open " + t);
     };
     for (const c of p.clips || []) {
-      if (!c.tags.length) continue;
+      if (!clipActive(c)) continue;
       const bb = strokesBBox(clipStrokes(p, c.id));
       if (!bb) continue;
       const pad = 10;
@@ -2324,37 +2361,158 @@ export class InkPagesView extends TextFileView {
       box.style.top = bb[1] - pad + "px";
       box.style.width = bb[2] - bb[0] + pad * 2 + "px";
       box.style.height = bb[3] - bb[1] + pad * 2 + "px";
-      chip(bb[0] - pad, bb[1] - pad - 36, c.tags, (e) => this.clipMenu(e, p, c));
+      const r = row(bb[0] - pad, bb[1] - pad - 38);
+      if (c.tags.length) pill(r, c.tags.map((t) => "#" + t).join(" "), "", (e) => this.clipMenu(e, p, c));
+      linkPills(r, c.links || []);
+      if (!c.tags.length) pill(r, "⋯", "ip-morepill", (e) => this.clipMenu(e, p, c)).setAttr("aria-label", "More");
     }
     for (const tb of p.texts || []) {
-      if (tb.link || !tb.tags || !tb.tags.length) continue;
-      chip(tb.x, tb.y - 36, tb.tags, (e) => {
-        const m = new Menu();
-        m.addItem((i) => i.setTitle("Edit tags…").setIcon("hash").onClick(() => void this.tagTextBoxFlow(p, tb)));
-        for (const t of tb.tags || [])
-          m.addItem((i) => i.setTitle(`Search #${t}`).setIcon("search").onClick(() => this.openTagSearch(t)));
-        m.showAtMouseEvent(e);
-      });
+      if (tb.link) continue;
+      const tl = linksInText(tb.text || "");
+      if (!(tb.tags && tb.tags.length) && !tl.length) continue;
+      const r = row(tb.x, tb.y - 38);
+      if (tb.tags && tb.tags.length)
+        pill(r, tb.tags.map((t) => "#" + t).join(" "), "", (e) => {
+          const m = new Menu();
+          m.addItem((i) => i.setTitle("Edit tags…").setIcon("hash").onClick(() => void this.tagTextBoxFlow(p, tb)));
+          for (const t of tb.tags || [])
+            m.addItem((i) => i.setTitle(`Search #${t}`).setIcon("search").onClick(() => this.openTagSearch(t)));
+          m.showAtMouseEvent(e);
+        });
+      linkPills(r, tl);
     }
   }
   private clipMenu(e: MouseEvent, p: Page, c: Clip) {
     const m = new Menu();
-    m.addItem((i) => i.setTitle("Edit tags…").setIcon("hash").onClick(() => void this.editClipFlow(p, c)));
-    m.addItem((i) => i.setTitle("Copy link").setIcon("link").onClick(() => this.copyClipLink(c)));
+    for (const t of c.links || [])
+      m.addItem((i) => i.setTitle(`Open ${this.linkText(t)}`).setIcon("external-link").onClick(() => this.openLink(t)));
+    m.addItem((i) => i.setTitle("Add a link…").setIcon("link").onClick(() => void this.addClipLink(p, c)));
+    m.addItem((i) => i.setTitle(c.tags.length ? "Edit tags…" : "Add tags…").setIcon("hash").onClick(() => void this.editClipFlow(p, c)));
+    m.addItem((i) => i.setTitle("Copy link to this selection").setIcon("copy").onClick(() => this.copyClipLink(c)));
     for (const t of c.tags)
       m.addItem((i) => i.setTitle(`Search #${t}`).setIcon("search").onClick(() => this.openTagSearch(t)));
     m.addItem((i) => i.setTitle("Open index note").setIcon("file-text").onClick(() => void this.openIndexNote()));
-    m.addItem((i) =>
-      i
-        .setTitle("Remove tags")
-        .setIcon("trash-2")
-        .onClick(async () => {
-          await this.removeClip(p, c);
-          this.renderClipLayer(p);
-          this.markDirty();
-          await this.syncIndexNow();
-        })
+    m.addSeparator();
+    for (const t of c.links || [])
+      m.addItem((i) =>
+        i
+          .setTitle(`Remove link to ${this.linkText(t)}`)
+          .setIcon("unlink")
+          .onClick(async () => {
+            c.links = (c.links || []).filter((x) => x !== t);
+            if (!clipActive(c)) await this.removeClip(p, c);
+            this.renderClipLayer(p);
+            this.markDirty();
+            await this.syncIndexNow();
+          })
+      );
+    if (c.tags.length)
+      m.addItem((i) =>
+        i
+          .setTitle("Remove tags")
+          .setIcon("trash-2")
+          .onClick(async () => {
+            c.tags = [];
+            if (!clipActive(c)) await this.removeClip(p, c);
+            this.renderClipLayer(p);
+            this.markDirty();
+            await this.syncIndexNow();
+          })
+      );
+    m.showAtMouseEvent(e);
+  }
+
+  // ---- links: selections, typed text, pages -----------------------------------
+  private pickLink(title?: string): Promise<string | null> {
+    return pickLinkTarget(this.app, {
+      sourcePath: this.file?.path ?? "",
+      title,
+      pages: this.nb.pages.map((pg, i) => ({
+        id: pg.id,
+        label: `p.${i + 1}${pg.title ? " · " + pg.title : ""}`,
+      })),
+    });
+  }
+  // Human label for a link target (note name, host, or "p.3").
+  private linkText(target: string): string {
+    return linkLabel(target, (id) => {
+      const i = this.nb.pages.findIndex((pg) => pg.id === id);
+      return i >= 0 ? `p.${i + 1}` : null;
+    });
+  }
+  private async linkSelectionFlow() {
+    const p = this.pageRef;
+    const sel = this.selection.slice();
+    if (!p || !sel.length) return;
+    const target = await this.pickLink("Link this handwriting to…");
+    if (!target) return;
+    // a selection that is exactly one existing clip gets the link added
+    const shared = (sel[0].cid || []).find(
+      (id) => sel.every((s) => s.cid?.includes(id)) && clipStrokes(p, id).length === sel.length
     );
+    let c = shared ? (p.clips || []).find((x) => x.id === shared) : undefined;
+    if (!c) {
+      c = { id: uid(), tags: [], links: [], created: new Date().toISOString() };
+      (p.clips ?? (p.clips = [])).push(c);
+      for (const s of sel) (s.cid ?? (s.cid = [])).push(c.id);
+    }
+    const ls = c.links ?? (c.links = []);
+    if (!ls.includes(target)) ls.push(target);
+    new Notice(`Linked to ${this.linkText(target)} — tap 🔗 above it to open.`);
+    this.clearSelection();
+    this.renderClipLayer(p);
+    this.markDirty();
+    await this.syncIndexNow();
+  }
+  private async addClipLink(p: Page, c: Clip) {
+    const target = await this.pickLink("Add a link to this selection…");
+    if (!target) return;
+    const ls = c.links ?? (c.links = []);
+    if (!ls.includes(target)) ls.push(target);
+    this.renderClipLayer(p);
+    this.markDirty();
+    await this.syncIndexNow();
+  }
+  // Typed text: the selected words become [[target|words]] (or [words](url));
+  // with nothing selected the link is added at the end.
+  private async linkTextFlow(p: Page, tb: TextBox, words: string, body: HTMLElement) {
+    let target = await this.pickLink(words ? `Link “${words}” to…` : "Add a link to this text…");
+    if (!target) return;
+    // a page of this notebook: typed text is markdown, so spell out the file
+    if (target.startsWith("#p=")) target = this.inkLinkText(this.file?.path) + target;
+    const isUrl = /^https?:\/\//i.test(target);
+    const md = words
+      ? isUrl
+        ? `[${words}](${target})`
+        : target.toLowerCase() === words.toLowerCase()
+        ? `[[${target}]]`
+        : `[[${target}|${words}]]`
+      : isUrl
+      ? target
+      : `[[${target}]]`;
+    const i = words ? (tb.text || "").indexOf(words) : -1;
+    tb.text = i >= 0 ? tb.text.slice(0, i) + md + tb.text.slice(i + words.length) : (tb.text ? tb.text + " " : "") + md;
+    body.setText(tb.text);
+    this.renderClipLayer(p);
+    this.markDirty();
+    await this.syncIndexNow();
+  }
+  private async linkPageFlow() {
+    const p = this.nb.pages[this.current];
+    if (!p) return;
+    const target = await this.pickLink(`Link page ${this.current + 1} to…`);
+    if (!target) return;
+    const ls = p.links ?? (p.links = []);
+    if (!ls.includes(target)) ls.push(target);
+    this.refreshMeta();
+    this.markDirty();
+    await this.syncIndexNow();
+  }
+  private pageLinkMenu(e: MouseEvent) {
+    const m = new Menu();
+    m.addItem((i) => i.setTitle("Copy link to this page").setIcon("copy").onClick(() => this.copyPageLink()));
+    m.addItem((i) => i.setTitle("Link this page to a note…").setIcon("link").onClick(() => void this.linkPageFlow()));
+    m.addItem((i) => i.setTitle("Open index note").setIcon("file-text").onClick(() => void this.openIndexNote()));
     m.showAtMouseEvent(e);
   }
 
@@ -2519,7 +2677,7 @@ export class InkPagesView extends TextFileView {
       let snapChanged = false;
       for (const p of this.nb.pages)
         for (const c of p.clips || [])
-          if (c.tags.length) snapChanged = (await this.ensureClipSnapshot(p, c)) || snapChanged;
+          if (clipActive(c)) snapChanged = (await this.ensureClipSnapshot(p, c)) || snapChanged;
       if (snapChanged) {
         this.data = serializeNotebook(this.nb);
         this.requestSave();
@@ -2668,6 +2826,16 @@ export class InkPagesView extends TextFileView {
     const tagB = bar.createSpan({ cls: "ip-th", text: "#" });
     tagB.setAttr("aria-label", "Tag this text");
     tagB.onclick = () => void this.tagTextBoxFlow(p, tb);
+    const linkB = bar.createSpan({ cls: "ip-th", text: "🔗" });
+    linkB.setAttr("aria-label", "Link the selected words (or add a link)");
+    let selWords = "";
+    linkB.addEventListener("pointerdown", (e) => {
+      // keep the text selection: read it before focus moves
+      e.preventDefault();
+      const sel = window.getSelection();
+      selWords = sel && body.contains(sel.anchorNode) ? sel.toString().trim() : "";
+    });
+    linkB.onclick = () => void this.linkTextFlow(p, tb, selWords, body);
     const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕" });
 
     const body = el.createDiv({ cls: "ip-text-body" });
@@ -2811,6 +2979,11 @@ export class InkPagesView extends TextFileView {
     return [Math.round(vx), Math.round(vy)];
   }
   private openLink(target: string) {
+    if (target.startsWith("#p=")) {
+      this.pendingJump = { pageId: target.slice(3) };
+      void this.applyPendingJump();
+      return;
+    }
     if (/^https?:\/\//i.test(target)) {
       window.open(target, "_blank");
       return;
@@ -2836,13 +3009,9 @@ export class InkPagesView extends TextFileView {
     del.onclick = () => this.deleteTextBox(p, tb);
     this.attachBoxDrag(move, el, tb, "move");
   }
-  private insertLinkFlow() {
-    const files = this.app.vault.getMarkdownFiles();
-    if (!files.length) {
-      new Notice("No notes in the vault to link to yet.");
-      return;
-    }
-    new NoteLinkModal(this.app, files, (f) => this.addLinkBox(f.basename)).open();
+  private async insertLinkFlow() {
+    const target = await this.pickLink("Insert a link to…");
+    if (target) this.addLinkBox(target, this.linkText(target));
   }
   private addLinkBox(target: string, label?: string) {
     const p = this.pageRef;

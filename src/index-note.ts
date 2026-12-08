@@ -84,8 +84,18 @@ export function clipLink(inkName: string, clip: Clip, label: string) {
   return `[[${inkName}#c=${clip.id}|${label}]]`;
 }
 
+export function clipActive(c: Clip): boolean {
+  return c.tags.length > 0 || (!!c.links && c.links.length > 0);
+}
+
 function excerpt(text: string, max = 140): string {
-  const t = text.replace(/\s+/g, " ").trim().replace(/\[\[/g, "[ [").replace(/\]\]/g, "] ]");
+  const t = text
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2") // [[target|label]] -> label
+    .replace(/\[\[([^\]]+)\]\]/g, "$1") // [[target]] -> target
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\[\[/g, "[ [")
+    .replace(/\]\]/g, "] ]");
   return t.length > max ? t.slice(0, max - 1) + "…" : t;
 }
 
@@ -95,11 +105,12 @@ const tagStr = (tags: string[]) => tags.map((t) => "#" + t).join(" ");
 export function hasIndexableContent(nb: Notebook): boolean {
   if ((nb.tags && nb.tags.length) || (nb.props && Object.keys(nb.props).length)) return true;
   for (const p of nb.pages) {
-    if (p.title || (p.tags && p.tags.length)) return true;
-    if (p.clips && p.clips.some((c) => c.tags.length && clipStrokes(p, c.id).length)) return true;
+    if (p.title || (p.tags && p.tags.length) || (p.links && p.links.length)) return true;
+    if (p.clips && p.clips.some((c) => clipActive(c) && clipStrokes(p, c.id).length)) return true;
     for (const tb of p.texts || []) {
       if (tb.link) return true;
       if ((tb.tags && tb.tags.length) || hashtagsIn(tb.text || "").length) return true;
+      if (linksInText(tb.text || "").length) return true;
     }
   }
   return false;
@@ -115,29 +126,45 @@ export function buildIndexBlock(nb: Notebook, inkName: string): string {
   const tagged: string[] = [];
   const links: string[] = [];
 
+  const pageNo = new Map(nb.pages.map((p, i) => [p.id, i + 1]));
+  const linkMd = (target: string) => {
+    if (target.startsWith("#p=")) {
+      const n = pageNo.get(target.slice(3));
+      return n ? `[[${inkName}${target}|p.${n}]]` : "(deleted page)";
+    }
+    if (/^https?:\/\//i.test(target)) return `<${target}>`;
+    return `[[${target}]]`;
+  };
+  const arrow = (ls?: string[]) => (ls && ls.length ? " → " + ls.map(linkMd).join(", ") : "");
+
   nb.pages.forEach((p, i) => {
     const num = `p.${i + 1}`;
-    if (p.title || (p.tags && p.tags.length)) {
+    if (p.title || (p.tags && p.tags.length) || (p.links && p.links.length)) {
       const label = p.title ? `${num} · ${excerpt(p.title, 80)}` : num;
-      pages.push(`- ${pageLink(inkName, p, label)}${p.tags && p.tags.length ? " " + tagStr(p.tags) : ""}`);
+      pages.push(
+        `- ${pageLink(inkName, p, label)}${p.tags && p.tags.length ? " " + tagStr(p.tags) : ""}${arrow(p.links)}`
+      );
     }
     for (const c of p.clips || []) {
-      if (!c.tags.length || !clipStrokes(p, c.id).length) continue;
-      let line = `- ${clipLink(inkName, c, num)} ${tagStr(c.tags)}`;
+      if (!clipActive(c) || !clipStrokes(p, c.id).length) continue;
+      let line = `- ${clipLink(inkName, c, num)}${c.tags.length ? " " + tagStr(c.tags) : ""}${arrow(c.links)}`;
       if (c.note) line += ` · ${excerpt(c.note)}`;
-      tagged.push(line);
-      if (c.snapshot) tagged.push(`  ![[${c.snapshot}|260]]`);
+      const dest = c.tags.length ? tagged : links;
+      dest.push(line);
+      if (c.snapshot) dest.push(`  ![[${c.snapshot}|260]]`);
     }
     for (const tb of p.texts || []) {
       if (tb.link) {
-        const target = /^https?:\/\//i.test(tb.link) ? `<${tb.link}>` : `[[${tb.link}]]`;
-        links.push(`- ${pageLink(inkName, p, num)} → ${target}`);
+        links.push(`- ${pageLink(inkName, p, num)} “${excerpt(tb.text || tb.link, 60)}”${arrow([tb.link])}`);
         continue;
       }
-      const extra = (tb.tags || []).filter((t) => !hashtagsIn(tb.text || "").includes(t));
-      if (!extra.length && !hashtagsIn(tb.text || "").length) continue;
+      const inline = hashtagsIn(tb.text || "");
+      const extra = (tb.tags || []).filter((t) => !inline.includes(t));
+      const tl = linksInText(tb.text || "");
+      if (!extra.length && !inline.length && !tl.length) continue;
       const body = excerpt(tb.text || "") || "(text box)";
-      tagged.push(`- ${pageLink(inkName, p, num)} “${body}”${extra.length ? " " + tagStr(extra) : ""}`);
+      const line = `- ${pageLink(inkName, p, num)} “${body}”${extra.length ? " " + tagStr(extra) : ""}${arrow(tl)}`;
+      (extra.length || inline.length ? tagged : links).push(line);
     }
   });
 
@@ -169,4 +196,29 @@ export function parseSubpath(sub: string): { pageId?: string; clipId?: string; p
   if (c) out.clipId = c[1];
   if (n) out.pageNum = Number(n[1]);
   return out;
+}
+
+// Link targets found in typed text: [[wikilinks]] and bare URLs.
+export function linksInText(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/\[\[([^\]|]+?)(?:\|[^\]]*)?\]\]/g)) {
+    const t = m[1].trim();
+    if (t && !out.includes(t)) out.push(t);
+  }
+  for (const m of text.matchAll(/https?:\/\/[^\s)\]]+/g)) if (!out.includes(m[0])) out.push(m[0]);
+  return out;
+}
+
+// Short label for a link target.
+export function linkLabel(target: string, pageLabel?: (id: string) => string | null): string {
+  if (target.startsWith("#p=")) return pageLabel?.(target.slice(3)) || "page";
+  if (/^https?:\/\//i.test(target)) {
+    try {
+      return new URL(target).hostname.replace(/^www\./, "");
+    } catch (_) {
+      return target;
+    }
+  }
+  const base = target.split("#")[0].split("/").pop() || target;
+  return base.replace(/\.md$/i, "");
 }

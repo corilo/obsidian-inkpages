@@ -53,7 +53,9 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   timestamp‑to‑ink sync if feasible).
 - [ ] **14. Tables.**
 - [ ] **15. Links & bookmarks** — internal links between pages, page bookmarks.
-  *(Links to vault notes/URLs shipped in v0.8.)*
+  *(Links to vault notes/URLs shipped in v0.8. v0.13: link handwriting
+  selections, typed words and pages to notes, URLs or other pages, which feeds
+  backlinks/graph through the index note. Remaining: bookmarks.)*
 
 ### Text & recognition
 - [ ] **16. Handwriting OCR** — recognize a page or a lasso selection to text;
@@ -82,13 +84,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ---
 
-## Already shipped (v0.1 → v0.11)
+## Already shipped (v0.1 → v0.13)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
       v0.12 tagging of selections / text / pages, the index‑note structure
       (deep links `#p=` / `#c=` / `#page=`, snapshots, links section) and
-      page setup.
+      page setup; v0.13 links on selections / text / pages.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

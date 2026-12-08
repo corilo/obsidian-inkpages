@@ -67,8 +67,10 @@ InkPages/
     `- [[Biology lecture.ink#p=…|p.3 · Photosynthesis]] #exam`
   - **Tagged**: every tagged handwriting selection (with its tags, your
     note and a snapshot image) and every typed text box containing a tag
-  - **Links**: the notes/URLs your link boxes point to, so they show up in
-    backlinks and the graph
+  - **Links**: everything you linked: handwriting selections, linked words
+    in text boxes, link boxes and pages (`→ [[Photosynthesis]]`). Since the
+    links are real wikilinks in a real note, the notebook shows up in
+    **backlinks and the graph** of every note it points to
 - Everything **outside** the generated block is yours. Write summaries, add
   links, and embed the note anywhere. The block is rewritten (only when
   something changed) a few seconds after you edit, and when the notebook
@@ -215,6 +217,27 @@ the correctly-named `inkpages/` folder — just unzip it into
   note's frontmatter.
 - All of these appear in the notebook's **index note** (see *How notebooks
   live in your vault*), so they're searchable everywhere in Obsidian.
+
+**Links**
+- **Link a selection of handwriting**: **Select** (lasso) → **🔗 Link** in
+  the selection bar, then pick a note. The picker searches your vault
+  (fuzzy), offers **＋ Create note “…”** for a new one, accepts a web
+  address, and `p3` (or words from a page title) links to another page of
+  this notebook. The selection gets a **🔗 pill**: tap it to open the target.
+  A selection can have tags *and* links. Tap its tag chip (or **⋯**) to add
+  more links, remove one, or copy a link to the selection.
+- **Link typed words**: in a text box, select the words and tap **🔗** in
+  its toolbar. They become `[[Note|your words]]` (or `[your words](url)`).
+  With nothing selected, the link is added at the end. Every link in a box
+  gets a pill above it.
+- **Link a page**: the link icon in the bottom bar → *Link this page to a
+  note…* (or *Insert → Link this page to a note…*). Page links show next to
+  the page tags under the top bar. Tap one to open it.
+- **Link boxes** (*Insert → Link to a note*) still drop a tappable link
+  card on the page.
+- Every link is written into the index note, so the target note's
+  **backlinks** list the notebook (with the page), and the **graph** connects
+  them.
 - Recognition is **off by default**. Flip the *Online handwriting recognition*
   switch inside the box (or in settings) to use it. Note that it sends the ink you write in the box to
   Google Input Tools. You can always just type instead.

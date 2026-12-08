@@ -1,0 +1,129 @@
+// "Link to…" picker: a note/file in the vault, a new note, a web address, or
+// another page of this notebook. Resolves to a link target string:
+//   - vault file  -> Obsidian link text (e.g. "Photosynthesis", "Bio.ink")
+//   - new note    -> created first, then its link text
+//   - URL         -> "https://…"
+//   - page        -> "#p=<page id>" (inside this notebook)
+
+import { App, SuggestModal, TFile, Notice, normalizePath, prepareFuzzySearch } from "obsidian";
+
+type Choice =
+  | { kind: "file"; file: TFile; score: number }
+  | { kind: "new"; name: string }
+  | { kind: "url"; url: string }
+  | { kind: "page"; id: string; label: string };
+
+export interface PickLinkOpts {
+  sourcePath: string; // the notebook's path (link text is relative to it)
+  pages: { id: string; label: string }[]; // this notebook's pages
+  title?: string;
+}
+
+const URL_RE = /^(https?:\/\/|www\.)\S+$/i;
+
+export function pickLinkTarget(app: App, opts: PickLinkOpts): Promise<string | null> {
+  return new Promise((resolve) => new LinkPicker(app, opts, resolve).open());
+}
+
+export class LinkPicker extends SuggestModal<Choice> {
+  private settled = false;
+  constructor(
+    app: App,
+    private opts: PickLinkOpts,
+    private resolve: (v: string | null) => void
+  ) {
+    super(app);
+    this.setPlaceholder(opts.title || "Link to a note, a page (p3), a new note or a web address…");
+    this.setInstructions([
+      { command: "↵", purpose: "link" },
+      { command: "p3", purpose: "a page of this notebook" },
+      { command: "esc", purpose: "cancel" },
+    ]);
+    this.limit = 40;
+  }
+
+  getSuggestions(query: string): Choice[] {
+    const q = query.trim();
+    const out: Choice[] = [];
+    if (URL_RE.test(q)) out.push({ kind: "url", url: q.startsWith("www.") ? "https://" + q : q });
+
+    // pages of this notebook: "p3", "page 3", or words from a page title
+    const pm = /^p(?:age)?\s*\.?\s*(\d+)$/i.exec(q);
+    if (pm) {
+      const i = Number(pm[1]) - 1;
+      const pg = this.opts.pages[i];
+      if (pg) out.push({ kind: "page", id: pg.id, label: pg.label });
+    } else if (q.length >= 2) {
+      const lq = q.toLowerCase();
+      this.opts.pages
+        .filter((p) => !/^p\.\d+$/.test(p.label) && p.label.toLowerCase().includes(lq))
+        .slice(0, 5)
+        .forEach((p) => out.push({ kind: "page", id: p.id, label: p.label }));
+    }
+
+    const files = this.app.vault.getFiles().filter((f) => f.path !== this.opts.sourcePath);
+    if (!q) {
+      // most recently modified first
+      files
+        .filter((f) => f.extension === "md" || f.extension === "ink")
+        .sort((a, b) => (b.stat?.mtime || 0) - (a.stat?.mtime || 0))
+        .slice(0, 30)
+        .forEach((f) => out.push({ kind: "file", file: f, score: 0 }));
+      return out;
+    }
+    const fuzzy = prepareFuzzySearch(q);
+    const scored: Choice[] = [];
+    for (const f of files) {
+      const r = fuzzy(f.extension === "md" ? f.path.slice(0, -3) : f.path);
+      if (r) scored.push({ kind: "file", file: f, score: r.score });
+    }
+    scored.sort((a, b) => (b as any).score - (a as any).score);
+    out.push(...scored.slice(0, 30));
+    const exact = files.some((f) => f.basename.toLowerCase() === q.toLowerCase());
+    if (!URL_RE.test(q) && !exact && !pm) out.push({ kind: "new", name: q });
+    return out;
+  }
+
+  renderSuggestion(c: Choice, el: HTMLElement) {
+    if (c.kind === "file") {
+      el.createDiv({ text: c.file.extension === "md" ? c.file.basename : c.file.name });
+      if (c.file.parent && c.file.parent.path !== "/")
+        el.createDiv({ cls: "ip-lp-path", text: c.file.parent.path });
+    } else if (c.kind === "new") el.createDiv({ text: `＋ Create note “${c.name}”` });
+    else if (c.kind === "url") el.createDiv({ text: `🌐 ${c.url}` });
+    else el.createDiv({ text: `📄 This notebook: ${c.label}` });
+  }
+
+  async onChooseSuggestion(c: Choice) {
+    this.settled = true;
+    try {
+      if (c.kind === "url") return this.resolve(c.url);
+      if (c.kind === "page") return this.resolve(`#p=${c.id}`);
+      if (c.kind === "file")
+        return this.resolve(this.app.metadataCache.fileToLinktext(c.file, this.opts.sourcePath, true));
+      // new note, in Obsidian's default location for new notes
+      const name = c.name.replace(/[\\/:*?"<>|#^[\]]/g, " ").trim() || "Untitled";
+      const parent = this.app.fileManager.getNewFileParent(this.opts.sourcePath);
+      let path = normalizePath(`${parent.path === "/" ? "" : parent.path + "/"}${name}.md`);
+      let n = 2;
+      while (this.app.vault.getAbstractFileByPath(path))
+        path = normalizePath(`${parent.path === "/" ? "" : parent.path + "/"}${name} ${n++}.md`);
+      const f = await this.app.vault.create(path, "");
+      new Notice(`Created “${f.basename}”.`);
+      this.resolve(this.app.metadataCache.fileToLinktext(f, this.opts.sourcePath, true));
+    } catch (e) {
+      new Notice("Could not create that link: " + ((e as any)?.message || e));
+      this.resolve(null);
+    }
+  }
+
+  onClose() {
+    // Obsidian closes the modal before calling onChooseSuggestion: wait a tick
+    setTimeout(() => {
+      if (!this.settled) {
+        this.settled = true;
+        this.resolve(null);
+      }
+    }, 50);
+  }
+}
