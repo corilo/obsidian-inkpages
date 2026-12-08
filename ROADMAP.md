@@ -204,7 +204,9 @@ stay as they are.
       selection, page/desk contrast; v0.20 lines per page; v0.21 pages panel
       (thumbnails, PDF outline, tags); v0.22 lined areas, layers, draw
       ahead of the pen, dark-theme chrome, selection bar at any zoom;
-      v0.23 faster page turns (page cache + idle pre-render).
+      v0.23 faster page turns (page cache + idle pre-render); v0.23.1 PDFs
+      render again after closing and reopening a notebook (each open used to
+      leave a pdf.js worker holding the whole PDF in memory).
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

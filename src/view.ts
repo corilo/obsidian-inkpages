@@ -295,6 +295,9 @@ export class InkPagesView extends TextFileView {
 
   private sourceDoc: any = null;
   private sourceDocPath: string | null = null;
+  // The load in progress, so two callers (page + thumbnails) share one
+  // pdf.js document instead of each starting a worker.
+  private sourceLoad: { path: string; p: Promise<any | null> } | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: InkPagesPlugin) {
     super(leaf);
@@ -319,8 +322,9 @@ export class InkPagesView extends TextFileView {
   setViewData(data: string, clear: boolean): void {
     this.nb = parseNotebook(data);
     this.applyPreset(this.activePresetObj(), false);
-    this.sourceDoc = null;
-    this.sourceDocPath = null;
+    // Obsidian calls this again when the file changes on disk (sync, another
+    // device): keep the open PDF if it's the same one, release it otherwise.
+    if (!this.nb.source || this.nb.source.path !== this.sourceDocPath) this.releaseSourceDoc();
     this.undoStack = [];
     this.redoStack = [];
     this.selection = [];
@@ -434,8 +438,10 @@ export class InkPagesView extends TextFileView {
     this.closePresetPop();
     this.endButtonErase();
     this.removeKeyboardViewportFix();
+    this.releaseCanvases();
     this.stageEl?.empty();
     this.destroyFastLayer();
+    this.releaseSourceDoc();
   }
 
   // On mobile, when the soft keyboard opens the layout viewport doesn't shrink,
@@ -1417,14 +1423,55 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- source pdf -----------------------------------------------------------
+  // Free a loaded PDF (pdf.js keeps the file and its fonts/images in the
+  // worker until destroy()): on a Boox, reopening notebooks without this
+  // used up the WebView's memory until PDF pages stopped rendering.
+  private releaseSourceDoc() {
+    const d = this.sourceDoc;
+    this.sourceDoc = null;
+    this.sourceDocPath = null;
+    this.sourceLoad = null; // a load still running sees this and frees its result
+    this.dropPdfBg();
+    if (d) {
+      try {
+        void Promise.resolve(d.destroy?.()).catch(() => {});
+      } catch (_) {}
+    }
+  }
+  // Give the page canvases' memory back now instead of whenever the
+  // garbage collector gets to it.
+  private releaseCanvases() {
+    for (const sl of this.slots) for (const c of [sl.bg, sl.ink, sl.live]) c.width = c.height = 0;
+    if (this.scratch) this.scratch.width = this.scratch.height = 0;
+  }
   private async ensureSourceDoc(): Promise<any | null> {
     if (!this.nb.source) return null;
-    if (this.sourceDoc && this.sourceDocPath === this.nb.source.path)
-      return this.sourceDoc;
+    const want = this.nb.source.path;
+    if (this.sourceDoc && this.sourceDocPath === want) return this.sourceDoc;
+    if (this.sourceLoad && this.sourceLoad.path === want) return this.sourceLoad.p;
+    if (this.sourceDoc) this.releaseSourceDoc(); // a different PDF was open
+    const load = { path: want, p: null as unknown as Promise<any | null> };
+    load.p = this.loadSourceDoc(want).then((doc) => {
+      if (this.sourceLoad !== load) {
+        // closed or switched while loading: don't keep a worker nobody uses
+        if (doc) void Promise.resolve(doc.destroy?.()).catch(() => {});
+        return null;
+      }
+      this.sourceLoad = null;
+      if (doc) {
+        this.sourceDoc = doc;
+        this.sourceDocPath = want;
+      }
+      return doc;
+    });
+    this.sourceLoad = load;
+    return load.p;
+  }
+  private async loadSourceDoc(sourcePath: string): Promise<any | null> {
     this.lastPdfError = null;
     try {
       await this.plugin.ensurePdfReady();
-      const path = normalizePath(this.nb.source.path);
+      const path = normalizePath(sourcePath);
       if (!(await this.app.vault.adapter.exists(path))) {
         this.lastPdfError = `source PDF not found at "${path}" (moved or renamed?)`;
         new Notice(`InkPages: ${this.lastPdfError}`);
@@ -1438,9 +1485,7 @@ export class InkPagesView extends TextFileView {
       }
       const { loadPdf } = await import("./pdfjs");
       const loaded = await withTimeout(loadPdf(bytes), 30000, "opening the PDF timed out");
-      this.sourceDoc = loaded.doc;
-      this.sourceDocPath = this.nb.source.path;
-      return this.sourceDoc;
+      return loaded.doc;
     } catch (e) {
       console.error("InkPages: failed to open source PDF", e);
       this.lastPdfError = errText(e);
@@ -1627,6 +1672,7 @@ export class InkPagesView extends TextFileView {
           // Some e-ink WebViews finish the render but leave the canvas white
           // (memory pressure). Retry once at half resolution, scaled up.
           if (isCanvasBlank(bg)) {
+            this.dropPdfBg(); // out of memory is the usual cause: free the page cache first
             const small = document.createElement("canvas");
             await withTimeout(
               renderPdfPage(doc, p.pdfPage, small, Math.round(PAGE_PX.a4.w / 2)),
