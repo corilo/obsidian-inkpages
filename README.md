@@ -262,12 +262,18 @@ the correctly-named `inkpages/` folder — just unzip it into
     the rest is Android's WebView compositor and the e-ink refresh. That is
     why the refresh mode above matters most. BOOX's own Notes app draws through
     a native pen path that web apps such as Obsidian can't use.
-  - **More pen samples on Boox** (v0.22.1): Obsidian's WebView on Boox gives
-    all the pen samples batched into one event the same timestamp. InkPages
-    used to keep only the first (oldest) sample of each batch, about 39 per
-    second, so strokes had fewer points and the ink was drawn up to a frame
-    behind the pen. Every sample is kept now; duplicates are recognised by
-    time *and* position.
+  - **What the Boox stats show** (Dec 2026, Obsidian on a Boox, v0.22.2):
+    `wait 33.5/40ms · draw 0.03ms · 39 samples/s (1.0/event) · events raw
+    83/move 83 · 38 fps`. The WebView hands over one pen sample per screen
+    frame, at about 38–39 frames per second, and each one about 33 ms after the
+    pen was there. `pointerrawupdate` arrives no earlier than `pointermove`.
+    InkPages' own drawing takes 0.03 ms. So the pen rate and that ~33 ms are
+    set by Android/the WebView on the device, not by the plugin; *Draw ahead
+    of the pen* is the setting that can hide part of it. (For comparison,
+    the same plugin on a Windows PC with a Huion tablet: wait 0.1 ms,
+    260 samples/s.) v0.22.1 also changed how repeated samples are
+    recognised (time *and* position), for WebViews that stamp a whole batch
+    with one time; the Boox turned out not to batch at all.
   - *Settings → Show pen latency stats* prints, after each stroke, how long
     pen events waited (`wait avg/max`), the draw time, the pen's sample
     rate (and samples per event, with "same-time" when a batch shares one

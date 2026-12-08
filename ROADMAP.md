@@ -24,11 +24,12 @@ were already done or didn't hold up are noted at the bottom of this list.)*
   ahead of the pen" (25/50 ms extrapolation, capped, wiped every event and on
   pen‑up). Still wanted: the stats numbers in Fast/Ultrafast refresh, with and
   without it.)*
-  *(Stats from the device, v0.22: wait 33/37 ms, draw 0.03 ms, 39 samples/s,
-  low‑latency ✓, raw. The 39/s was InkPages dropping every coalesced sample
-  but the first of each batch (they share one timestamp on that WebView).
-  Fixed in v0.22.1; the stats now also show samples per event, raw vs move
-  events, fps and the longest frame gap.)*
+  *(Stats from the device: wait 33.5/40 ms, draw 0.03 ms, 39 samples/s at
+  1.0 sample per event, raw 83 / move 83 events, 38 fps. The WebView gives
+  one sample per frame at ~38 Hz, ~33 ms after the pen; raw updates come no
+  earlier. Not a plugin limit. Huion on Windows, same build: wait 0.1 ms,
+  260 samples/s. Next: compare Fast / Ultrafast refresh modes, and "Draw
+  ahead of the pen" at 50 ms, on the device.)*
 - [x] **P2. Partial redraws for eraser & selection** — keep a bounding box per
   stroke; the eraser repaints only the area of the strokes it removed instead
   of the whole page. While moving / resizing / rotating a lasso selection,
