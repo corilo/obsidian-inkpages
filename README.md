@@ -203,7 +203,28 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Speed tip for Boox**: open *E-Ink Center* (pull-down shade → the
   refresh/"E-Ink" tile, or long-press the Obsidian icon → *Optimize*), pick
   **Obsidian**, and set the refresh mode to **Fast** or **Ultrafast**
-  (or "X mode" on some firmware). This is the single biggest latency win.
+  (or "X mode" on some firmware).
+- **What InkPages does for speed** (v0.16):
+  - The stroke you're writing is drawn on a separate screen-sized
+    **low-latency layer** (`desynchronized` canvas), which the system can put
+    on screen without recompositing the whole page.
+  - **Saving never happens while you write.** It waits until the pen has
+    been idle for about 1.5 s, and also happens when Obsidian goes to the
+    background or the notebook closes. Before v0.16, every pen-up
+    re-serialized the whole notebook, which took about a second on a large
+    notebook and delayed the start of the next stroke.
+  - Points are stored rounded (0.1 px) and samples that don't move are
+    dropped, so `.ink` files are roughly 2–3× smaller and save faster.
+    Older notebooks are converted when you open them.
+  - Pen and touch events on the page no longer bubble up to Obsidian's
+    own gesture handlers.
+  - *Settings → Show pen latency stats* prints, after each stroke, how long
+    pen events waited (`wait avg/max`), the draw time, the pen's sample
+    rate and whether the low-latency layer is active. *Settings →
+    Low-latency ink* turns the layer off, to compare.
+  - Honest limit: BOOX's own Notes app draws through a Boox system API
+    straight to the e-ink controller. Apps inside a WebView, like Obsidian,
+    can't use it, so some extra delay remains.
 
 **Navigation & views**
 - **Fingers**: one finger pans/scrolls, two fingers pinch to zoom. The pen

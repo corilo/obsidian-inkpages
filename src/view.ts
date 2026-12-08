@@ -149,6 +149,24 @@ export class InkPagesView extends TextFileView {
   private btnErase: { prev: EditorTool } | null = null;
   private btnEraseOff?: () => void;
   private eraseProtect: Stroke | null = null; // see switchMidGesture
+  // ---- low-latency ink layer (screen space, see fastBegin) ----
+  private fastInk?: HTMLCanvasElement;
+  private fastCtx?: CanvasRenderingContext2D;
+  private fastOn = false; // the stroke in progress is drawn on the fast layer
+  private fastDirty = false; // fast layer still shows committed strokes
+  private fastClearPending = false;
+  private liveTouched = false; // page live canvas has something on it
+  // ---- saving off the writing path ----
+  private savePending = false;
+  private saveSince = 0;
+  private saveTimer: number | null = null;
+  private lastInputAt = 0;
+  private onVisibility = () => {
+    if (document.visibilityState === "hidden") void this.flushSave();
+  };
+  // ---- input stats ----
+  private statsEl?: HTMLElement;
+  private stats = { n: 0, samples: 0, waitSum: 0, waitMax: 0, drawSum: 0, t0: 0, t1: 0 };
   private activePointerId: number | null = null;
   private cur: number[][] = [];
   private liveIdx = 0; // how many points of `cur` are already painted on the live layer
@@ -223,10 +241,42 @@ export class InkPagesView extends TextFileView {
     this.redoStack = [];
     this.selection = [];
   }
-  private markDirty() {
-    this.data = serializeNotebook(this.nb);
-    this.requestSave();
-    this.scheduleIndexSync();
+  // Something changed. Saving serializes the whole notebook, which is slow on
+  // big notebooks, so it never happens while you're writing: it waits until
+  // the pen has been idle for a moment (and happens right away when Obsidian
+  // goes to the background or the notebook closes). `meta` = the change may
+  // affect the index note (a plain new stroke doesn't).
+  private markDirty(meta = true) {
+    if (!this.savePending) this.saveSince = performance.now();
+    this.savePending = true;
+    this.scheduleSave(1500);
+    if (meta) this.scheduleIndexSync();
+  }
+  private scheduleSave(ms: number) {
+    if (this.saveTimer) window.clearTimeout(this.saveTimer);
+    this.saveTimer = window.setTimeout(() => {
+      this.saveTimer = null;
+      if (!this.savePending) return;
+      const busy = this.activePointerId !== null || performance.now() - this.lastInputAt < 1200;
+      // keep deferring while you write, but never for more than ~20 s
+      if (busy && performance.now() - this.saveSince < 20000) return this.scheduleSave(800);
+      if (this.activePointerId !== null) return this.scheduleSave(300); // not mid-stroke
+      void this.flushSave();
+    }, ms);
+  }
+  private async flushSave() {
+    if (this.saveTimer) {
+      window.clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    if (!this.savePending) return;
+    this.savePending = false;
+    try {
+      await this.save();
+    } catch (e) {
+      this.savePending = true;
+      console.error("InkPages: save failed", e);
+    }
   }
 
   // ---- lifecycle ------------------------------------------------------------
@@ -239,6 +289,11 @@ export class InkPagesView extends TextFileView {
     const body = root.createDiv({ cls: "ip-body" });
     this.buildSidebar(body);
     this.stageEl = body.createDiv({ cls: "ip-stage" });
+    // Pen/finger input on the page is ours: don't let it bubble up to
+    // Obsidian's own gesture/hover handlers (they run on every move).
+    for (const t of ["touchstart", "touchmove", "touchend", "mousemove", "mouseover", "pointermove"])
+      this.stageEl.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+    document.addEventListener("visibilitychange", this.onVisibility);
     this.buildFooter(root);
     this.updateToolButtons();
     await this.loadCompanionMeta();
@@ -247,10 +302,13 @@ export class InkPagesView extends TextFileView {
     void this.applyPendingJump();
   }
   async onUnloadFile(file: TFile) {
+    await this.flushSave();
     await this.flushIndexSync();
     return super.onUnloadFile(file);
   }
   async onClose() {
+    document.removeEventListener("visibilitychange", this.onVisibility);
+    await this.flushSave();
     await this.flushIndexSync();
     this.closePresetPop();
     this.endButtonErase();
@@ -847,6 +905,12 @@ export class InkPagesView extends TextFileView {
     // a finger pan/zoom while the pen is down moves the page: re-measure
     if (this.strokeRect && this.liveCanvas)
       this.strokeRect = this.liveCanvas.getBoundingClientRect();
+    // the fast layer is in screen space: anything on it is now misplaced
+    this.fastClearNow();
+    if (this.fastOn && this.drawing && this.fastBegin()) {
+      this.liveIdx = 0;
+      this.drawFreeLive();
+    }
   }
   private initTransform(refresh = false) {
     if (!this.bg) return;
@@ -1352,18 +1416,108 @@ export class InkPagesView extends TextFileView {
   }
   private redrawInk(p: Page) {
     if (!this.ink) return;
+    if (!this.drawing) this.fastClearNow();
     const ctx = this.ink.getContext("2d")!;
     ctx.clearRect(0, 0, this.ink.width, this.ink.height);
     for (const s of p.strokes) drawStroke(ctx, s);
     this.renderClipLayer(p);
   }
-  private clearLive() {
-    if (!this.liveCanvas) return;
+  private clearLive(fast = true) {
+    if (fast) this.fastClearNow();
+    if (!this.liveCanvas || !this.liveTouched) return;
+    this.liveTouched = false;
     const ctx = this.liveCanvas.getContext("2d")!;
     ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
   }
   private liveCtx() {
+    this.liveTouched = true;
     return this.liveCanvas!.getContext("2d")!;
+  }
+
+  // ---- low-latency ink layer --------------------------------------------------
+  // The page's canvases are page-sized and CSS-scaled/translated; the
+  // system has to recomposite them on every frame. The stroke being written
+  // is instead drawn on a screen-sized, untransformed canvas over the stage,
+  // created with {desynchronized: true} so Chromium can show it without
+  // waiting for the compositor. On pen-up the stroke is committed to the page
+  // ink and this layer is cleared a couple of frames later.
+  private fastWanted() {
+    return this.plugin.settings.fastInk !== false && this.tool === "pen";
+  }
+  private ensureFastInk(): CanvasRenderingContext2D | null {
+    const st = this.stageEl;
+    if (!st) return null;
+    if (!this.fastInk || !this.fastInk.isConnected) {
+      const c = st.createEl("canvas", { cls: "ip-fastink" });
+      let ctx: CanvasRenderingContext2D | null = null;
+      try {
+        ctx = c.getContext("2d", { desynchronized: true } as any) as CanvasRenderingContext2D | null;
+      } catch (_) {}
+      if (!ctx) ctx = c.getContext("2d");
+      if (!ctx) {
+        c.remove();
+        return null;
+      }
+      ctx.save(); // a clean state to return to (see fastBegin)
+      this.fastInk = c;
+      this.fastCtx = ctx;
+      this.fastDirty = false;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.round(st.clientWidth * dpr));
+    const h = Math.max(1, Math.round(st.clientHeight * dpr));
+    const c = this.fastInk;
+    if (c.width !== w || c.height !== h) {
+      c.width = w; // resets the context (and clears it)
+      c.height = h;
+      c.style.width = st.clientWidth + "px";
+      c.style.height = st.clientHeight + "px";
+      this.fastCtx!.save();
+      this.fastDirty = false;
+    }
+    return this.fastCtx!;
+  }
+  // Map page pixels -> fast-layer pixels for this stroke, clipped to the page.
+  private fastBegin(): boolean {
+    const ctx = this.ensureFastInk();
+    const live = this.liveCanvas;
+    if (!ctx || !live) return false;
+    const r = this.strokeRect ?? live.getBoundingClientRect();
+    const sr = this.stageEl.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const k = (r.width / live.width) * dpr;
+    ctx.restore();
+    ctx.save();
+    ctx.setTransform(k, 0, 0, k, (r.left - sr.left) * dpr, (r.top - sr.top) * dpr);
+    ctx.beginPath();
+    ctx.rect(0, 0, live.width, live.height);
+    ctx.clip();
+    return true;
+  }
+  private fastClearNow() {
+    this.fastClearPending = false;
+    if (!this.fastCtx || !this.fastInk || !this.fastDirty) return;
+    const ctx = this.fastCtx;
+    ctx.restore(); // drop transform + clip
+    ctx.clearRect(0, 0, this.fastInk.width, this.fastInk.height);
+    ctx.save();
+    this.fastDirty = false;
+  }
+  // Clear once the committed ink has had time to reach the screen (two
+  // frames), and never under a stroke that is being written.
+  private fastClearSoon() {
+    if (this.fastClearPending) return;
+    this.fastClearPending = true;
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (!this.fastClearPending) return;
+        if (this.fastOn && this.drawing) {
+          this.fastClearPending = false; // the next pen-up schedules it again
+          return;
+        }
+        this.fastClearNow();
+      })
+    );
   }
 
   // ---- pointer dispatch -----------------------------------------------------
@@ -1496,10 +1650,18 @@ export class InkPagesView extends TextFileView {
         ? ((e as any).getCoalescedEvents() as PointerEvent[])
         : [e];
     let added = false;
+    const now = performance.now();
+    this.lastInputAt = now;
+    const wait = Math.max(0, now - e.timeStamp); // how long the event queued
+    this.stats.n++;
+    this.stats.waitSum += wait;
+    if (wait > this.stats.waitMax) this.stats.waitMax = wait;
+    this.stats.t1 = now;
     for (const ev of list) {
       if (ev.timeStamp <= this.lastSampleTs) continue;
       this.lastSampleTs = ev.timeStamp;
       this.pushPoint(ev);
+      this.stats.samples++;
       added = true;
     }
     if (added) this.drawFreeLive();
@@ -1585,26 +1747,56 @@ export class InkPagesView extends TextFileView {
 
   // ---- pen / mouse / finger-draw tool logic ---------------------------------
   private pushPoint(e: PointerEvent) {
-    const [x, y] = this.toPage(e);
+    const [px, py] = this.toPage(e);
+    // 0.1 px is far below what you can see; keeps files small and saves fast
+    const x = Math.round(px * 10) / 10;
+    const y = Math.round(py * 10) / 10;
     let pr = (e as any).pressure;
     if (!pr || pr <= 0) pr = 0.5;
+    pr = Math.round(pr * 100) / 100;
+    // drop samples that didn't move (fast pens report several per pixel)
+    const last = this.cur[this.cur.length - 1];
+    if (last && Math.abs(last[0] - x) < 0.6 && Math.abs(last[1] - y) < 0.6) return;
     this.cur.push([x, y, pr]);
   }
   // Start a fresh live stroke (clears the live layer, resets the paint cursor).
   private startFreeLive() {
-    this.clearLive();
+    this.clearLive(false);
     this.liveIdx = 0;
+    this.fastOn = this.fastWanted() && this.fastBegin();
+    if (this.fastOn) this.fastClearPending = false; // keep earlier strokes until this one ends
+    this.stats = { n: 0, samples: 0, waitSum: 0, waitMax: 0, drawSum: 0, t0: performance.now(), t1: 0 };
     this.drawFreeLive();
   }
   // Paint only what's new since the last call: O(new points) per event.
   private drawFreeLive() {
     const pts = this.cur;
     if (!this.liveCanvas || !pts.length) return;
+    const t0 = performance.now();
+    if (this.fastOn && this.fastCtx) {
+      const done = completePieces(pts.length);
+      if (done > this.liveIdx) {
+        drawPenPieces(this.fastCtx, pts, this.size, this.color, this.liveIdx, done, penOpts(this.ps, this.penType));
+        this.liveIdx = done;
+        this.fastDirty = true;
+      }
+      this.stats.drawSum += performance.now() - t0;
+      return;
+    }
     const ctx = this.liveCtx();
 
     if (this.tool === "highlighter") {
-      // translucent: redraw the whole (cheap) polyline so overlaps don't darken
-      ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
+      // translucent: redraw the whole (cheap) polyline so overlaps don't
+      // darken; only clear the area the stroke covers so far
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const q of pts) {
+        if (q[0] < x0) x0 = q[0];
+        if (q[0] > x1) x1 = q[0];
+        if (q[1] < y0) y0 = q[1];
+        if (q[1] > y1) y1 = q[1];
+      }
+      const pad = this.size + 12; // + the previous event's extent
+      ctx.clearRect(x0 - pad - 40, y0 - pad - 40, x1 - x0 + 2 * pad + 80, y1 - y0 + 2 * pad + 80);
       ctx.save();
       ctx.globalAlpha = 0.33;
       ctx.strokeStyle = this.color;
@@ -1629,6 +1821,7 @@ export class InkPagesView extends TextFileView {
       drawPenPieces(ctx, pts, this.size, this.color, this.liveIdx, done, penOpts(this.ps, this.penType));
       this.liveIdx = done;
     }
+    this.stats.drawSum += performance.now() - t0;
   }
   private snapPt(x: number, y: number): [number, number] {
     if (!this.plugin.settings.snapToGrid || !this.pageRef) return [x, y];
@@ -1688,6 +1881,7 @@ export class InkPagesView extends TextFileView {
     // The page can't move while the pen is down, so measure once per stroke.
     this.strokeRect = live.getBoundingClientRect();
     this.lastSampleTs = e.timeStamp;
+    this.lastInputAt = performance.now();
     this.beginGesture(e);
   }
   private beginGesture(e: PointerEvent) {
@@ -1807,8 +2001,33 @@ export class InkPagesView extends TextFileView {
       if (this.penType !== "ballpoint") stroke.pen = this.penType;
     }
     this.cur = [];
-    this.clearLive();
+    const fast = this.fastOn;
+    this.fastOn = false;
+    this.clearLive(false);
     this.commitStroke(p, stroke);
+    if (fast) this.fastClearSoon();
+    this.showStats();
+  }
+  private showStats() {
+    if (!this.plugin.settings.showInputStats) {
+      this.statsEl?.remove();
+      this.statsEl = undefined;
+      return;
+    }
+    const s = this.stats;
+    if (!s.n) return;
+    if (!this.statsEl || !this.statsEl.isConnected) {
+      const f = this.contentEl.querySelector(".ip-footer");
+      if (!f) return;
+      this.statsEl = (f as HTMLElement).createDiv({ cls: "ip-stats" });
+    }
+    const secs = Math.max(0.001, ((s.t1 || performance.now()) - s.t0) / 1000);
+    const attrs = (this.fastCtx as any)?.getContextAttributes?.();
+    const mode = this.plugin.settings.fastInk === false ? "page layer" : attrs?.desynchronized ? "low-latency ✓" : "fast layer (no desync)";
+    this.statsEl.setText(
+      `wait ${(s.waitSum / s.n).toFixed(1)}/${s.waitMax.toFixed(0)}ms · draw ${(s.drawSum / s.n).toFixed(2)}ms · ` +
+        `${Math.round(s.samples / secs)} samples/s · ${mode}${"onpointerrawupdate" in window ? " · raw" : ""}`
+    );
   }
   private commitStroke(p: Page, stroke: Stroke) {
     p.strokes.push(stroke);
@@ -1821,7 +2040,7 @@ export class InkPagesView extends TextFileView {
       },
       do: () => p.strokes.push(stroke),
     });
-    this.markDirty();
+    this.markDirty(false);
   }
 
   // ---- selection: lasso, move, resize, rotate -------------------------------
@@ -2778,6 +2997,9 @@ export class InkPagesView extends TextFileView {
     if (this.indexTimer) window.clearTimeout(this.indexTimer);
     this.indexTimer = window.setTimeout(() => {
       this.indexTimer = null;
+      // not while writing
+      if (this.activePointerId !== null || performance.now() - this.lastInputAt < 1500)
+        return this.scheduleIndexSync();
       void this.syncIndexNow();
     }, 4000);
   }
@@ -2854,10 +3076,7 @@ export class InkPagesView extends TextFileView {
       for (const p of this.nb.pages)
         for (const c of p.clips || [])
           if (clipActive(c)) snapChanged = (await this.ensureClipSnapshot(p, c)) || snapChanged;
-      if (snapChanged) {
-        this.data = serializeNotebook(this.nb);
-        this.requestSave();
-      }
+      if (snapChanged) this.markDirty(false);
       let f = await this.getCompanionFile(false);
       if (!f) {
         if (!force && !hasIndexableContent(this.nb)) return;

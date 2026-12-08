@@ -47,6 +47,10 @@ interface InkPagesSettings {
   penOnly: boolean;
   // holding the pen's side button (or using its eraser end) erases
   penButtonErases: boolean;
+  // draw live ink on a screen-sized low-latency layer
+  fastInk: boolean;
+  // show pen latency numbers in the bottom bar
+  showInputStats: boolean;
   defaultTemplate: TemplateId;
   defaultPageSize: PageSize;
   onlineOCR: boolean;
@@ -80,6 +84,8 @@ const DEFAULTS: InkPagesSettings = {
   showTagMarkers: true,
   penOnly: true,
   penButtonErases: true,
+  fastInk: true,
+  showInputStats: false,
   defaultTemplate: "lined",
   defaultPageSize: "a4",
   onlineOCR: false,
@@ -448,6 +454,33 @@ class InkPagesSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.penOnly).onChange(async (v) => {
           this.plugin.settings.penOnly = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Low-latency ink")
+      .setDesc(
+        "Draw the stroke you're writing on a separate screen-sized layer that the system can " +
+          "show without waiting for the rest of the page (fastest on most devices). Turn off " +
+          "to compare, if writing feels slower with it."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.fastInk !== false).onChange(async (v) => {
+          this.plugin.settings.fastInk = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Show pen latency stats")
+      .setDesc(
+        "After each stroke, show in the bottom bar how long pen events waited before being " +
+          "drawn, how long drawing took, and the pen's sample rate. Useful for tuning a device."
+      )
+      .addToggle((t) =>
+        t.setValue(!!this.plugin.settings.showInputStats).onChange(async (v) => {
+          this.plugin.settings.showInputStats = v;
           await this.plugin.saveSettings();
         })
       );

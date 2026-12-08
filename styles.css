@@ -210,6 +210,23 @@
   z-index: 2;
   pointer-events: none;
 }
+.ip-fastink {
+  /* low-latency layer for the stroke being written (screen space) */
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.ip-stats {
+  font-size: 11px;
+  color: #444;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 46%;
+}
 .ip-live {
   position: absolute;
   inset: 0;

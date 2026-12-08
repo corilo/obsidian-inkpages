@@ -283,6 +283,14 @@ export function parseNotebook(data: string): Notebook {
     if (!nb.favorites) nb.favorites = [];
     for (const p of nb.pages) {
       if (!p.strokes) p.strokes = [];
+      // older files stored full-precision floats: round them once (0.1 px,
+      // pressure 0.01) — files get ~2–3x smaller and saves faster
+      for (const s of p.strokes)
+        for (const pt of s.points) {
+          pt[0] = Math.round(pt[0] * 10) / 10;
+          pt[1] = Math.round(pt[1] * 10) / 10;
+          if (pt.length > 2) pt[2] = Math.round(pt[2] * 100) / 100;
+        }
       if (!p.texts) p.texts = [];
       if (!p.images) p.images = [];
       if (!p.id) p.id = uid();
