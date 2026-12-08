@@ -91,6 +91,25 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Insert** menu: link to a note, image / attachment, text box, Bible
   verse, tag, property, date stamp.
 
+**Page templates**
+- **Paper** (left rail) opens the template gallery with a live preview:
+  - *Lines & grids*: ruled wide/medium/narrow, grid small/large, dot grid,
+    graph paper (2 mm), isometric, semi‑log, music, blank, plus the custom
+    ruling sliders.
+  - *Planners*: to‑do checklist, daily (hours 6–21 + priorities + notes),
+    weekly (Mon–Sun + notes), monthly calendar.
+  - *Study & creative*: Cornell, Cornell + header, handwriting practice,
+    storyboard.
+  - Apply to **this page**, **all pages**, or **set as default** for new pages.
+- **My templates**: *Import image / PDF page…* picks a file from the
+  device (for a multi-page PDF you choose the page), or *From vault…* uses a
+  file already in the vault. The image is stored in `InkPages templates/`
+  and becomes a reusable template (the page takes the image's shape). Tap
+  ✕ twice to remove it from the list. The image file and pages already
+  using it are kept.
+- The bottom bar's add-page button offers every template, your own
+  templates, and *Import my own template…*.
+
 **Pen presets (like BOOX Notes)**
 - Each button in the top strip is a saved pen: its width in mm is shown
   above the icon and its colour below it.

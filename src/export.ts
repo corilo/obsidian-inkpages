@@ -144,8 +144,31 @@ async function drawPageImages(
   }
 }
 
-function drawTemplate(page: any, p: Page, scale: number) {
+async function drawTemplate(
+  out: PDFDocument,
+  page: any,
+  p: Page,
+  scale: number,
+  labelFont: any,
+  readBinary?: (path: string) => Promise<ArrayBuffer | null>
+) {
   const Hpt = page.getHeight();
+  // a user's own template image fills the page
+  if (p.template === "image" && p.bgImage && readBinary) {
+    try {
+      const bytes = await readBinary(p.bgImage);
+      if (bytes) {
+        const lower = p.bgImage.toLowerCase();
+        const img =
+          lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+            ? await out.embedJpg(bytes)
+            : await out.embedPng(bytes);
+        page.drawImage(img, { x: 0, y: 0, width: page.getWidth(), height: Hpt });
+      }
+    } catch (e) {
+      console.error("InkPages export: could not embed template image", p.bgImage, e);
+    }
+  }
   const g = geometryForPage(p);
   for (const l of g.lines) {
     page.drawLine({
@@ -164,6 +187,14 @@ function drawTemplate(page: any, p: Page, scale: number) {
       color: hexToRgb(d.color),
     });
   }
+  for (const t of g.texts) {
+    const size = Math.max(3, t.size * scale);
+    const font = labelFont;
+    const tw = font.widthOfTextAtSize(t.text, size);
+    const x =
+      t.align === "center" ? t.x * scale - tw / 2 : t.align === "right" ? t.x * scale - tw : t.x * scale;
+    page.drawText(t.text, { x, y: Hpt - t.y * scale, size, font, color: hexToRgb(t.color) });
+  }
 }
 
 export async function exportNotebookToPdf(
@@ -173,6 +204,7 @@ export async function exportNotebookToPdf(
 ): Promise<Uint8Array> {
   const out = await PDFDocument.create();
   const font = await out.embedFont(StandardFonts.TimesRoman);
+  const labelFont = await out.embedFont(StandardFonts.Helvetica);
 
   let srcDoc: any = null;
   if (sourceBytes) {
@@ -203,9 +235,11 @@ export async function exportNotebookToPdf(
     }
 
     // template page (or fallback)
-    const page = out.addPage([sizePt.w, sizePt.h]);
+    // keep the page's own aspect ratio (image templates may not be A4)
+    const hPt = p.w && p.h ? sizePt.w * (p.h / p.w) : sizePt.h;
+    const page = out.addPage([sizePt.w, hPt]);
     const scale = page.getWidth() / p.w;
-    if (p.kind === "template") drawTemplate(page, p, scale);
+    if (p.kind === "template") await drawTemplate(out, page, p, scale, labelFont, readBinary);
     await drawPageImages(out, page, p, scale, readBinary);
     drawPageStrokes(page, p, scale);
     drawPageTexts(page, p, scale, font);

@@ -868,3 +868,55 @@
   outline: 2.5px solid #1c1c1c;
   outline-offset: 3px;
 }
+
+/* ---- template gallery: my templates ------------------------------------ */
+.ip-tpl-prevwrap {
+  position: sticky;
+  top: 0;
+}
+.ip-tpl-user {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: auto;
+}
+.ip-tpl-user > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ip-tpl-user-x {
+  display: inline-flex;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  padding: 2px;
+}
+.ip-tpl-user-x svg {
+  width: 14px;
+  height: 14px;
+}
+.ip-tpl-user-x.ip-armed {
+  background: #c62828;
+  color: #fff;
+}
+.ip-tpl-import {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-style: dashed;
+  height: auto;
+}
+.ip-tpl-import svg {
+  width: 16px;
+  height: 16px;
+}
+.ip-pagepick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.ip-pagepick input {
+  width: 90px;
+}

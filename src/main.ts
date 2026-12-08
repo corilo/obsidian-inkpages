@@ -18,6 +18,7 @@ import {
   serializeNotebook,
   uid,
   PAGE_PX,
+  UserTemplate,
 } from "./model";
 import { InkPagesView, VIEW_TYPE_INK } from "./view";
 import { TEMPLATE_LABELS, TEMPLATE_ORDER } from "./templates";
@@ -35,6 +36,8 @@ interface InkPagesSettings {
   activePreset: string;
   lastPenPreset: string;
   lastMarkPreset: string;
+  // the user's own templates (images / PDF pages)
+  userTemplates: UserTemplate[];
   penOnly: boolean;
   defaultTemplate: TemplateId;
   defaultPageSize: "a4" | "letter";
@@ -63,6 +66,7 @@ const DEFAULTS: InkPagesSettings = {
   activePreset: "",
   lastPenPreset: "",
   lastMarkPreset: "",
+  userTemplates: [],
   penOnly: true,
   defaultTemplate: "lined",
   defaultPageSize: "a4",
@@ -173,6 +177,7 @@ export default class InkPagesPlugin extends Plugin {
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULTS, await this.loadData());
     this.settings.presets = sanitizePresets(this.settings.presets);
+    if (!Array.isArray(this.settings.userTemplates)) this.settings.userTemplates = [];
     if (!this.settings.presets.some((p) => p.id === this.settings.activePreset))
       this.settings.activePreset = this.settings.presets[0].id;
   }

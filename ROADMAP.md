@@ -11,25 +11,32 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 ## Build order (do these next, top to bottom)
 
 ### Pages & templates
-- [~] **1. Custom ruling engine** — a page whose lines you define: independent
+- [x] **1. Custom ruling engine** — a page whose lines you define: independent
   **horizontal** and **vertical** spacing (either can be off), margin inset,
   line color, and style (solid / dashed / dotted), plus an optional red margin
   rule. Stored per page; renders on screen and in the PDF export.
-- [~] **2. Template gallery** — a picker with **live preview** and sliders for
+- [x] **2. Template gallery** — a picker with **live preview** and sliders for
   the custom ruling, built‑in presets (blank, ruled wide/medium/narrow, grid
   S/L, dots, Cornell, music), and **Apply to: this page / all pages / set as
   default** for new pages.
-- [ ] **3. More built‑in templates** — planner/calendar, weekly, to‑do /
+- [x] **3. More built‑in templates** — planner/calendar, weekly, to‑do /
   checklist, handwriting practice (baseline + midline), isometric, log/graph,
-  storyboard, Cornell variants.
-- [ ] **4. Import your own template** — use an image or a PDF page as a page
-  background/template.
+  storyboard, Cornell variants. *(v0.11: to‑do, daily, weekly, monthly,
+  handwriting practice, isometric, graph 2 mm, semi‑log, storyboard,
+  Cornell + header — labels render on screen and in the PDF export.)*
+- [x] **4. Import your own template** — use an image or a PDF page as a page
+  background/template. *(v0.11: from the device or the vault; a PDF page is
+  rendered once to PNG; kept in a "My templates" library in the gallery and
+  the add‑page menu; exported into the PDF.)*
 - [ ] **5. Page setup** — landscape orientation, page‑size presets, per‑page
   background color.
 
 ### Ink & tools
 - [ ] **6. Pen types & palette** — fountain / ballpoint / pencil / marker /
   brush feel, a custom color palette, and a quick‑access pen presets bar.
+  *(Partly done in v0.10: presets bar, 16‑colour palette, width slider,
+  pressure sensitivity. Remaining: distinct pen feels — fountain, pencil,
+  brush.)*
 - [ ] **7. Eraser upgrades** — area/box eraser, erase‑by‑color, clear page.
 - [ ] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
   z‑order (front/back), non‑uniform resize, rotate with angle snap.
@@ -39,11 +46,13 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ### Objects & media
 - [ ] **12. Insert images** — from file (and camera where available); move,
-  resize, crop.
+  resize, crop. *(Partly done in v0.8: insert from file, move, resize.
+  Remaining: crop, camera.)*
 - [ ] **13. Audio notes** — record audio attached to a page (playback;
   timestamp‑to‑ink sync if feasible).
 - [ ] **14. Tables.**
 - [ ] **15. Links & bookmarks** — internal links between pages, page bookmarks.
+  *(Links to vault notes/URLs shipped in v0.8.)*
 
 ### Text & recognition
 - [ ] **16. Handwriting OCR** — recognize a page or a lasso selection to text;
@@ -72,7 +81,10 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ---
 
-## Already shipped (v0.1 → v0.5)
+## Already shipped (v0.1 → v0.11)
+- [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
+      low‑latency pen, device PDF import, Insert menu (links, images, date);
+      v0.10 pen presets; v0.11 more templates + your own templates.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

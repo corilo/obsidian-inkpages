@@ -25,15 +25,18 @@ import {
   newTemplatePage,
   uid,
   PAGE_PX,
+  UserTemplate,
 } from "./model";
-import {
-  drawPageTemplateToCanvas,
-  TEMPLATE_LABELS,
-  TEMPLATE_ORDER,
-} from "./templates";
+import { TEMPLATE_LABELS, TEMPLATE_GROUPS } from "./templates";
 import { TemplateGalleryModal, ApplyScope } from "./templates-modal";
 import { drawStroke, strokeHit, drawPenPieces, completePieces } from "./ink";
 import { withTimeout, errText } from "./util";
+import {
+  loadVaultImage,
+  drawPageBackground,
+  importTemplateFromDevice,
+  importTemplateFromVault,
+} from "./usertemplates";
 import {
   PenPreset,
   PresetTool,
@@ -814,10 +817,24 @@ export class InkPagesView extends TextFileView {
   // ---- page operations ------------------------------------------------------
   private addPageMenu(evt: MouseEvent) {
     const menu = new Menu();
-    for (const t of TEMPLATE_ORDER)
-      menu.addItem((item) =>
-        item.setTitle(TEMPLATE_LABELS[t]).onClick(() => this.addPage(t))
-      );
+    TEMPLATE_GROUPS.forEach((g, gi) => {
+      if (gi) menu.addSeparator();
+      for (const t of g.ids)
+        menu.addItem((item) =>
+          item.setTitle(TEMPLATE_LABELS[t]).onClick(() => this.addPage(t))
+        );
+    });
+    const mine = this.plugin.settings.userTemplates;
+    if (mine.length) {
+      menu.addSeparator();
+      for (const u of mine)
+        menu.addItem((item) =>
+          item
+            .setTitle(u.name)
+            .setIcon("image")
+            .onClick(() => this.addPage("image", u))
+        );
+    }
     menu.addSeparator();
     menu.addItem((item) =>
       item
@@ -825,18 +842,41 @@ export class InkPagesView extends TextFileView {
         .setIcon("ruler")
         .onClick(() => this.addPage("custom"))
     );
+    menu.addItem((item) =>
+      item
+        .setTitle("Import my own template…")
+        .setIcon("upload")
+        .onClick(async () => {
+          const u = await importTemplateFromDevice(this.plugin);
+          if (u) this.addPage("image", u);
+        })
+    );
     menu.showAtMouseEvent(evt);
   }
-  private addPage(template: TemplateId) {
+  // A fresh page using `template` (or the notebook defaults for its ruling /
+  // background image).
+  private makePage(template: TemplateId, user?: UserTemplate): Page {
     const rule =
-      template === "custom"
-        ? this.nb.defaultRule
-          ? { ...this.nb.defaultRule }
-          : undefined
-        : undefined;
+      template === "custom" && this.nb.defaultRule ? { ...this.nb.defaultRule } : undefined;
     const page = newTemplatePage(template, this.nb.pageSize, rule);
+    if (template === "image") {
+      const path = user ? user.path : this.nb.defaultBgImage;
+      const aspect = user ? user.h / user.w : this.nb.defaultBgAspect;
+      if (path) {
+        page.bgImage = path;
+        if (aspect && isFinite(aspect)) page.h = Math.round(page.w * aspect);
+      } else page.template = "lined";
+    }
+    return page;
+  }
+  private addPage(template: TemplateId, user?: UserTemplate) {
+    const page = this.makePage(template, user);
     this.nb.pages.splice(this.current + 1, 0, page);
-    this.nb.defaultTemplate = template;
+    this.nb.defaultTemplate = page.template || "lined";
+    if (page.template === "image") {
+      this.nb.defaultBgImage = page.bgImage;
+      this.nb.defaultBgAspect = page.h / page.w;
+    }
     this.current += 1;
     this.markDirty();
     void this.renderPage();
@@ -852,14 +892,43 @@ export class InkPagesView extends TextFileView {
     }
     new TemplateGalleryModal(this.app, {
       page: p,
-      onApply: (scope, template, rule) =>
-        this.applyTemplate(scope, template, rule),
+      onApply: (scope, template, rule, user) =>
+        this.applyTemplate(scope, template, rule, user),
+      userTemplates: this.plugin.settings.userTemplates,
+      onImport: (from) =>
+        from === "device"
+          ? importTemplateFromDevice(this.plugin)
+          : importTemplateFromVault(this.plugin),
+      onRemoveUser: (t) => {
+        const list = this.plugin.settings.userTemplates;
+        const i = list.indexOf(t);
+        if (i >= 0) list.splice(i, 1);
+        void this.plugin.saveSettings();
+        new Notice(
+          `Removed "${t.name}" from your templates (pages using it and the image file are kept).`
+        );
+      },
+      loadImage: (path) => loadVaultImage(this.app, path),
     }).open();
   }
-  private applyTemplate(scope: ApplyScope, template: TemplateId, rule?: RuleSpec) {
+  private applyTemplate(
+    scope: ApplyScope,
+    template: TemplateId,
+    rule?: RuleSpec,
+    user?: UserTemplate
+  ) {
+    const std = PAGE_PX[this.nb.pageSize] || PAGE_PX.a4;
     const assign = (pg: Page) => {
       pg.template = template;
       pg.rule = template === "custom" && rule ? { ...rule } : undefined;
+      if (template === "image" && user) {
+        pg.bgImage = user.path;
+        pg.h = Math.round(pg.w * (user.h / user.w));
+      } else {
+        // back from an image template: restore the standard page shape
+        if (pg.bgImage) pg.h = Math.round(pg.w * (std.h / std.w));
+        pg.bgImage = undefined;
+      }
     };
     if (scope === "all") {
       for (const pg of this.nb.pages) if (pg.kind === "template") assign(pg);
@@ -871,6 +940,8 @@ export class InkPagesView extends TextFileView {
       this.nb.defaultTemplate = template;
       this.nb.defaultRule =
         template === "custom" && rule ? { ...rule } : undefined;
+      this.nb.defaultBgImage = template === "image" && user ? user.path : undefined;
+      this.nb.defaultBgAspect = template === "image" && user ? user.h / user.w : undefined;
     }
     this.markDirty();
     void this.renderPage();
@@ -1019,7 +1090,20 @@ export class InkPagesView extends TextFileView {
     } else {
       bg.width = p.w;
       bg.height = p.h;
-      drawPageTemplateToCanvas(bg.getContext("2d")!, p);
+      const bctx = bg.getContext("2d")!;
+      if (p.template === "image" && p.bgImage) {
+        const img = await loadVaultImage(this.app, p.bgImage);
+        if (gen !== this.renderGen) return;
+        drawPageBackground(bctx, p);
+        if (!img) {
+          bctx.fillStyle = "#555";
+          bctx.font = "28px sans-serif";
+          bctx.textAlign = "center";
+          bctx.fillText("Template image not found:", p.w / 2, p.h * 0.4);
+          bctx.font = "22px sans-serif";
+          bctx.fillText(p.bgImage, p.w / 2, p.h * 0.4 + 40);
+        }
+      } else drawPageBackground(bctx, p);
     }
 
     ink.width = bg.width;
@@ -2010,7 +2094,12 @@ export class InkPagesView extends TextFileView {
     ctx.save();
     ctx.scale(s, s);
     if (page.kind === "template") {
-      drawPageTemplateToCanvas(ctx, page);
+      if (!drawPageBackground(ctx, page) && page.bgImage) {
+        // image not loaded yet: draw the thumb again once it is
+        void loadVaultImage(this.app, page.bgImage).then((img) => {
+          if (img && canvas.isConnected) this.drawThumb(page, canvas);
+        });
+      }
     } else {
       ctx.fillStyle = "#f3f3f3";
       ctx.fillRect(0, 0, w, h);
@@ -2595,12 +2684,7 @@ export class InkPagesView extends TextFileView {
   // Insert a fresh page (using the notebook's default template/ruling) at a
   // given index. Used by the overview's add buttons.
   private insertPageAt(index: number) {
-    const tmpl = this.nb.defaultTemplate || "lined";
-    const rule =
-      tmpl === "custom" && this.nb.defaultRule
-        ? { ...this.nb.defaultRule }
-        : undefined;
-    const page = newTemplatePage(tmpl, this.nb.pageSize, rule);
+    const page = this.makePage(this.nb.defaultTemplate || "lined");
     const at = Math.max(0, Math.min(index, this.nb.pages.length));
     this.nb.pages.splice(at, 0, page);
     if (at <= this.current) this.current += 1;

@@ -19,10 +19,21 @@ export interface Dot {
   r: number;
   color: string;
 }
+// A printed label (day names, hours, "Notes"…). y is the text baseline.
+export interface GText {
+  x: number;
+  y: number;
+  text: string;
+  size: number;
+  color: string;
+  align?: "left" | "center" | "right";
+  bold?: boolean;
+}
 export interface Geometry {
   bg: string; // page background colour
   lines: Line[];
   dots: Dot[];
+  texts: GText[];
 }
 
 const GREY = "#c7c7c7";
@@ -34,8 +45,20 @@ export function templateGeometry(
   w: number,
   h: number
 ): Geometry {
-  const g: Geometry = { bg: "#ffffff", lines: [], dots: [] };
+  const g: Geometry = { bg: "#ffffff", lines: [], dots: [], texts: [] };
   const margin = Math.round(w * 0.055);
+  const LABEL = "#8a8a8a";
+  const seg = (x1: number, y1: number, x2: number, y2: number, color = GREY, width = 1.5, dash?: number[]) =>
+    g.lines.push({ x1, y1, x2, y2, color, width, dash });
+  const rect = (x: number, y: number, rw: number, rh: number, color = GREY, width = 1.5) => {
+    seg(x, y, x + rw, y, color, width);
+    seg(x, y + rh, x + rw, y + rh, color, width);
+    seg(x, y, x, y + rh, color, width);
+    seg(x + rw, y, x + rw, y + rh, color, width);
+  };
+  const label = (x: number, y: number, text: string, size = 24, align: GText["align"] = "left", bold = false) =>
+    g.texts.push({ x, y, text, size, color: LABEL, align, bold });
+  const checkbox = (x: number, cy: number, sz: number) => rect(x, cy - sz / 2, sz, sz, "#9a9a9a", 1.5);
 
   const hline = (y: number, color = BLUE, width = 1.5) =>
     g.lines.push({ x1: margin, y1: y, x2: w - margin, y2: y, color, width });
@@ -128,6 +151,211 @@ export function templateGeometry(
       }
       break;
     }
+
+    case "todo": {
+      const top = Math.round(h * 0.085);
+      label(margin, top - 18, "To-do", 34, "left", true);
+      seg(margin, top, w - margin, top, "#9a9a9a", 2);
+      const gap = Math.round(h / 24);
+      const box = Math.round(gap * 0.42);
+      for (let y = top + gap; y <= h - margin; y += gap) {
+        checkbox(margin + 6, y - gap / 2 + 4, box);
+        seg(margin + box + 24, y, w - margin, y, BLUE, 1.5);
+      }
+      break;
+    }
+
+    case "daily": {
+      const top = Math.round(h * 0.085);
+      label(margin, top - 18, "Date", 30, "left", true);
+      seg(margin + 90, top - 14, Math.round(w * 0.5), top - 14, "#b0b0b0", 1.5);
+      seg(margin, top, w - margin, top, "#9a9a9a", 2);
+      const split = Math.round(w * 0.6);
+      const timeCol = margin + 86;
+      const hours = 16; // 6:00 .. 21:00
+      const rowH = (h - margin - top) / hours;
+      seg(timeCol, top, timeCol, h - margin, GREY, 1.5);
+      seg(split, top, split, h - margin, GREY, 1.5);
+      for (let i = 0; i <= hours; i++) {
+        const y = Math.round(top + i * rowH);
+        seg(margin, y, split, y, i === 0 || i === hours ? "#9a9a9a" : GREY, i === 0 ? 2 : 1.2);
+        if (i < hours) {
+          label(margin + 4, y + 30, `${6 + i}:00`, 22);
+          // half-hour tick
+          seg(timeCol, Math.round(y + rowH / 2), split, Math.round(y + rowH / 2), "#ececec", 1, [4, 8]);
+        }
+      }
+      // right column: priorities + notes
+      const rx = split + 24;
+      label(rx, top + 42, "Priorities", 26, "left", true);
+      const pg = Math.round(rowH);
+      let y = top + 42 + pg;
+      for (let i = 0; i < 5; i++, y += pg) {
+        checkbox(rx, y - pg / 2 + 6, Math.round(pg * 0.4));
+        seg(rx + Math.round(pg * 0.4) + 14, y, w - margin, y, BLUE, 1.2);
+      }
+      y += Math.round(pg * 0.6);
+      label(rx, y, "Notes", 26, "left", true);
+      for (y += pg; y <= h - margin; y += pg) seg(rx, y, w - margin, y, BLUE, 1.2);
+      break;
+    }
+
+    case "weekly": {
+      const top = Math.round(h * 0.085);
+      label(margin, top - 18, "Week of", 30, "left", true);
+      seg(margin + 120, top - 14, Math.round(w * 0.55), top - 14, "#b0b0b0", 1.5);
+      const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Notes"];
+      const gx = 18;
+      const cw = (w - 2 * margin - gx) / 2;
+      const ch = (h - margin - top - 12 - 3 * gx) / 4;
+      days.forEach((d, i) => {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const x = margin + col * (cw + gx);
+        const y = top + 12 + row * (ch + gx);
+        rect(x, y, cw, ch, "#9a9a9a", 1.5);
+        label(x + 14, y + 34, d, 24, "left", true);
+        const lg = Math.round(h / 30);
+        for (let ly = y + 48 + lg; ly < y + ch - 8; ly += lg)
+          seg(x + 14, ly, x + cw - 14, ly, "#e2e2e2", 1);
+      });
+      break;
+    }
+
+    case "monthly": {
+      const top = Math.round(h * 0.1);
+      label(margin, top - 30, "Month", 34, "left", true);
+      seg(margin + 120, top - 26, Math.round(w * 0.6), top - 26, "#b0b0b0", 1.5);
+      const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+      const cw = (w - 2 * margin) / 7;
+      const headH = 44;
+      names.forEach((n, i) => label(margin + i * cw + cw / 2, top + 30, n, 22, "center", true));
+      const gy = top + headH;
+      const rows = 6;
+      const ch = (h * 0.78 - gy) / rows;
+      for (let r = 0; r <= rows; r++) seg(margin, gy + r * ch, w - margin, gy + r * ch, "#9a9a9a", r === 0 ? 2 : 1.3);
+      for (let c = 0; c <= 7; c++) seg(margin + c * cw, gy, margin + c * cw, gy + rows * ch, "#9a9a9a", 1.3);
+      // notes area under the calendar
+      const ny = gy + rows * ch + 56;
+      label(margin, ny, "Notes", 26, "left", true);
+      const lg = Math.round(h / 28);
+      for (let y = ny + lg; y <= h - margin; y += lg) hline(y);
+      break;
+    }
+
+    case "practice": {
+      // ascender / dashed midline / baseline / faint descender, repeated
+      const G = Math.round(h / 13.5);
+      for (let y = margin + 20; y + G <= h - margin; y += G + Math.round(G * 0.22)) {
+        seg(margin, y, w - margin, y, "#9a9a9a", 1.3);
+        seg(margin, y + G * 0.36, w - margin, y + G * 0.36, "#8fb0d6", 1.3, [12, 10]);
+        seg(margin, y + G * 0.72, w - margin, y + G * 0.72, "#5f7fa6", 2);
+        seg(margin, y + G, w - margin, y + G, "#e2c4c4", 1, [3, 7]);
+      }
+      break;
+    }
+
+    case "isometric": {
+      const a = Math.round(w / 24); // triangle side
+      const dx = a * Math.cos(Math.PI / 6); // spacing of vertical lines
+      const box = { x0: margin, y0: margin, x1: w - margin, y1: h - margin };
+      const col = "#d0d0d0";
+      for (let x = margin; x <= w - margin + 0.1; x += dx) seg(x, margin, x, h - margin, col, 1);
+      const t = Math.tan(Math.PI / 6);
+      const span = (w - 2 * margin) * t;
+      for (let c = margin - span - a; c <= h - margin + span + a; c += a) {
+        // through (margin, c) with slopes +30° and -30°
+        const up = clipLine(margin, c, w - margin, c + span, box);
+        if (up) seg(up[0], up[1], up[2], up[3], col, 1);
+        const dn = clipLine(margin, c, w - margin, c - span, box);
+        if (dn) seg(dn[0], dn[1], dn[2], dn[3], col, 1);
+      }
+      break;
+    }
+
+    case "graph": {
+      const minor = Math.round((w / 210) * 2 * 100) / 100; // 2 mm
+      const n = Math.floor((w - 2 * margin) / minor);
+      const m = Math.floor((h - 2 * margin) / minor);
+      const x1 = margin + n * minor;
+      const y1 = margin + m * minor;
+      for (let i = 0; i <= n; i++) {
+        const major = i % 5 === 0;
+        seg(margin + i * minor, margin, margin + i * minor, y1, major ? "#b3b3b3" : "#dcdcdc", major ? 1.4 : 0.9);
+      }
+      for (let j = 0; j <= m; j++) {
+        const major = j % 5 === 0;
+        seg(margin, margin + j * minor, x1, margin + j * minor, major ? "#b3b3b3" : "#dcdcdc", major ? 1.4 : 0.9);
+      }
+      break;
+    }
+
+    case "semilog": {
+      // linear x (10 major divisions), logarithmic y (3 decades)
+      const left = margin + 40;
+      const right = w - margin;
+      const top = margin;
+      const bottom = h - margin;
+      const decades = 3;
+      const dh = (bottom - top) / decades;
+      for (let d = 0; d < decades; d++) {
+        const base = bottom - d * dh;
+        for (let k = 1; k <= 9; k++) {
+          const y = base - Math.log10(k) * dh;
+          seg(left, y, right, y, k === 1 ? "#9a9a9a" : "#cfcfcf", k === 1 ? 1.5 : 1);
+        }
+        label(left - 8, base + 8, String(10 ** d), 18, "right");
+      }
+      seg(left, top, right, top, "#a8a8a8", 1.4);
+      label(left - 8, top + 8, String(10 ** decades), 18, "right");
+      const cols = 20;
+      for (let i = 0; i <= cols; i++) {
+        const x = left + ((right - left) * i) / cols;
+        seg(x, top, x, bottom, i % 2 === 0 ? "#9a9a9a" : "#cfcfcf", i % 2 === 0 ? 1.4 : 1);
+      }
+      break;
+    }
+
+    case "storyboard": {
+      const cols = 2;
+      const rows = 3;
+      const gx = 36;
+      const fw = (w - 2 * margin - gx) / cols;
+      const cellH = (h - 2 * margin) / rows;
+      const fh = Math.min(fw * 9 / 16, cellH - 120);
+      for (let r = 0; r < rows; r++)
+        for (let c = 0; c < cols; c++) {
+          const x = margin + c * (fw + gx);
+          const y = margin + r * cellH;
+          rect(x, y, fw, fh, "#8a8a8a", 2);
+          label(x + 10, y + fh + 32, String(r * cols + c + 1), 22, "left", true);
+          for (let k = 1; k <= 2; k++) {
+            const ly = y + fh + 18 + k * 40;
+            seg(x + 44, ly, x + fw, ly, BLUE, 1.2);
+          }
+        }
+      break;
+    }
+
+    case "cornell2": {
+      // Cornell with a labelled header (topic/date), lined notes and summary
+      const head = Math.round(h * 0.1);
+      label(margin, head - 46, "Topic", 24, "left", true);
+      seg(margin + 80, head - 42, Math.round(w * 0.66), head - 42, "#b0b0b0", 1.3);
+      label(Math.round(w * 0.69), head - 46, "Date", 24, "left", true);
+      seg(Math.round(w * 0.69) + 66, head - 42, w - margin, head - 42, "#b0b0b0", 1.3);
+      seg(margin, head, w - margin, head, "#9a9a9a", 2);
+      const cueX = Math.round(w * 0.3);
+      const summaryY = Math.round(h * 0.8);
+      seg(cueX, head, cueX, summaryY, "#9a9a9a", 1.5);
+      seg(margin, summaryY, w - margin, summaryY, "#9a9a9a", 2);
+      label(margin + 4, head + 34, "Cues", 22, "left", true);
+      label(margin + 4, summaryY + 34, "Summary", 22, "left", true);
+      const gap = Math.round(h / 28);
+      for (let y = head + gap; y < summaryY - 6; y += gap) seg(cueX + 12, y, w - margin, y, "#dde6f0", 1.2);
+      for (let y = summaryY + 34 + gap; y <= h - margin; y += gap) seg(margin, y, w - margin, y, "#dde6f0", 1.2);
+      break;
+    }
   }
   return g;
 }
@@ -140,8 +368,26 @@ export const TEMPLATE_LABELS: Record<TemplateId, string> = {
   dotted: "Dot grid",
   cornell: "Cornell",
   music: "Music staff",
+  todo: "To-do checklist",
+  daily: "Daily planner",
+  weekly: "Weekly planner",
+  monthly: "Monthly calendar",
+  practice: "Handwriting practice",
+  isometric: "Isometric",
+  graph: "Graph paper (2 mm)",
+  semilog: "Semi-log graph",
+  storyboard: "Storyboard",
+  cornell2: "Cornell + header",
   custom: "Custom ruling",
+  image: "My template (image)",
 };
+
+// Groups for the page menu / gallery.
+export const TEMPLATE_GROUPS: { name: string; ids: TemplateId[] }[] = [
+  { name: "Lines & grids", ids: ["lined", "narrow", "grid", "dotted", "graph", "isometric", "semilog", "music", "blank"] },
+  { name: "Planners", ids: ["todo", "daily", "weekly", "monthly"] },
+  { name: "Study & creative", ids: ["cornell", "cornell2", "practice", "storyboard"] },
+];
 
 export const TEMPLATE_ORDER: TemplateId[] = [
   "lined",
@@ -149,9 +395,51 @@ export const TEMPLATE_ORDER: TemplateId[] = [
   "grid",
   "dotted",
   "cornell",
+  "cornell2",
+  "practice",
+  "todo",
+  "daily",
+  "weekly",
+  "monthly",
+  "graph",
+  "isometric",
+  "semilog",
+  "storyboard",
   "music",
   "blank",
 ];
+
+// Clip the segment (x1,y1)-(x2,y2) to a box (Liang–Barsky). Null if outside.
+export function clipLine(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  b: { x0: number; y0: number; x1: number; y1: number }
+): [number, number, number, number] | null {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  const p = [-dx, dx, -dy, dy];
+  const q = [x1 - b.x0, b.x1 - x1, y1 - b.y0, b.y1 - y1];
+  for (let i = 0; i < 4; i++) {
+    if (p[i] === 0) {
+      if (q[i] < 0) return null;
+    } else {
+      const r = q[i] / p[i];
+      if (p[i] < 0) {
+        if (r > t1) return null;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return null;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  if (t1 - t0 < 1e-6) return null;
+  return [x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy];
+}
 
 export function dashFor(style: RuleStyle): number[] | undefined {
   if (style === "dashed") return [14, 10];
@@ -161,7 +449,7 @@ export function dashFor(style: RuleStyle): number[] | undefined {
 
 // Build geometry for a user-defined ruling.
 export function customGeometry(rule: RuleSpec, w: number, h: number): Geometry {
-  const g: Geometry = { bg: "#ffffff", lines: [], dots: [] };
+  const g: Geometry = { bg: "#ffffff", lines: [], dots: [], texts: [] };
   const m = Math.max(0, Math.round(rule.margin || 0));
   const dash = dashFor(rule.style);
   const col = rule.color || "#b9cbe0";
@@ -211,6 +499,13 @@ export function drawGeometryToCanvas(
     ctx.beginPath();
     ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
     ctx.fill();
+  }
+  ctx.textBaseline = "alphabetic";
+  for (const t of g.texts) {
+    ctx.fillStyle = t.color;
+    ctx.font = `${t.bold ? "600 " : ""}${t.size}px sans-serif`;
+    ctx.textAlign = t.align || "left";
+    ctx.fillText(t.text, t.x, t.y);
   }
   ctx.restore();
 }

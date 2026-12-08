@@ -10,7 +10,28 @@ export type TemplateId =
   | "dotted"
   | "cornell"
   | "music"
-  | "custom";
+  | "todo"
+  | "daily"
+  | "weekly"
+  | "monthly"
+  | "practice"
+  | "isometric"
+  | "graph"
+  | "semilog"
+  | "storyboard"
+  | "cornell2"
+  | "custom"
+  | "image";
+
+// A template made from the user's own image (or a PDF page rendered to an
+// image), kept in the plugin settings so every notebook can use it.
+export interface UserTemplate {
+  id: string;
+  name: string;
+  path: string; // vault path of the background image (PNG/JPEG)
+  w: number; // natural pixel size (for the page aspect ratio)
+  h: number;
+}
 
 export type PageKind = "template" | "pdf";
 
@@ -90,6 +111,8 @@ export interface Page {
   template?: TemplateId;
   // for template === "custom"
   rule?: RuleSpec;
+  // for template === "image": vault path of the background image
+  bgImage?: string;
   // for pdf pages: 1-based page number inside the source PDF
   pdfPage?: number;
   strokes: Stroke[];
@@ -125,6 +148,8 @@ export interface Notebook {
   props?: Record<string, string>;
   favorites?: Favorite[];
   defaultRule?: RuleSpec; // used for new "custom" pages
+  defaultBgImage?: string; // used for new "image" pages
+  defaultBgAspect?: number; // h / w of that image
 }
 
 // A4 and Letter in a ~150 DPI pixel space used for freshly-created template
