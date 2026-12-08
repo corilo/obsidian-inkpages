@@ -225,6 +225,28 @@ export default class InkPagesPlugin extends Plugin {
       },
     });
 
+    // PDF ink round trip (BOOX NeoReader, Acrobat, Xodo…)
+    this.addCommand({
+      id: "inkpages-export-editable-ink",
+      name: "Export PDF with editable ink (NeoReader, Acrobat…)",
+      checkCallback: (checking) => {
+        const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+        if (!v) return false;
+        if (!checking) void v.exportPdf("annots");
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "inkpages-import-pdf-ink",
+      name: "Import ink written on this notebook's PDF",
+      checkCallback: (checking) => {
+        const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+        if (!v || !v.hasSourcePdf()) return false;
+        if (!checking) void v.importPdfInk(null);
+        return true;
+      },
+    });
+
     this.addSettingTab(new InkPagesSettingTab(this.app, this));
   }
 

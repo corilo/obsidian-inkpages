@@ -9,6 +9,14 @@ import { Notebook, Page, PAGE_PT, PX_TO_PT } from "./model";
 import { geometryForPage, areaLines } from "./templates";
 import { penPathRuns, polylinePath, penOpts, pencilFlatColor } from "./ink";
 import { hiddenLayers, strokeVisible } from "./layers";
+import { addInkAnnots, stripConvertedAnnots } from "./annots";
+
+export interface ExportOpts {
+  // "flat": handwriting drawn into the page (looks the same everywhere).
+  // "annots": handwriting as editable PDF ink annotations (NeoReader,
+  // Acrobat, Xodo… can show, move and erase them).
+  ink?: "flat" | "annots";
+}
 
 function hexToRgb(hex: string) {
   let h = hex.replace("#", "").trim();
@@ -211,9 +219,13 @@ async function drawTemplate(
 export async function exportNotebookToPdf(
   nb: Notebook,
   sourceBytes: ArrayBuffer | null,
-  readBinary?: (path: string) => Promise<ArrayBuffer | null>
+  readBinary?: (path: string) => Promise<ArrayBuffer | null>,
+  opts: ExportOpts = {}
 ): Promise<Uint8Array> {
   const out = await PDFDocument.create();
+  const asAnnots = opts.ink === "annots";
+  const ink = (page: any, p: Page, scale: number) =>
+    asAnnots ? addInkAnnots(out, page, p, scale) : drawPageStrokes(page, p, scale);
   const font = await out.embedFont(StandardFonts.TimesRoman);
   const labelFont = await out.embedFont(StandardFonts.Helvetica);
 
@@ -234,10 +246,12 @@ export async function exportNotebookToPdf(
       try {
         const [copied] = await out.copyPages(srcDoc, [p.pdfPage - 1]);
         out.addPage(copied);
+        // its annotations are already strokes in the notebook
+        if (nb.source?.annotsImported) stripConvertedAnnots(copied);
         const scale = copied.getWidth() / p.w;
         drawLinesPdf(copied, areaLines(p), scale);
         await drawPageImages(out, copied, p, scale, readBinary);
-        drawPageStrokes(copied, p, scale);
+        ink(copied, p, scale);
         drawPageTexts(copied, p, scale, font);
         continue;
       } catch (e) {
@@ -254,7 +268,7 @@ export async function exportNotebookToPdf(
     const scale = page.getWidth() / p.w;
     if (p.kind === "template") await drawTemplate(out, page, p, scale, labelFont, readBinary);
     await drawPageImages(out, page, p, scale, readBinary);
-    drawPageStrokes(page, p, scale);
+    ink(page, p, scale);
     drawPageTexts(page, p, scale, font);
   }
 

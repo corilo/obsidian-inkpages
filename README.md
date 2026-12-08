@@ -58,6 +58,9 @@ tablet), in the spirit of BOOX Notes:
 - **Page management** — add, insert, duplicate, reorder, delete.
 - **Export / flatten to a single PDF** that merges the original PDF pages,
   your added template pages, and all handwriting — ready to share.
+- **Write on the same PDF in BOOX NeoReader and InkPages**: export your
+  handwriting as *editable* PDF ink, and bring ink written in NeoReader
+  (or Acrobat, Xodo, Drawboard…) back as editable strokes.
 - **E-ink optimized UI**: flat, high-contrast, big tap targets, no animations.
 
 Notebooks are saved as `.ink` files in your vault (plain JSON), so they sync
@@ -449,10 +452,57 @@ the correctly-named `inkpages/` folder — just unzip it into
   Attribution lines required by ESV/NLT are added automatically (toggle off in
   settings if you must).
 
-**Export**
-- **Export** (top strip) writes `<name> (export).pdf` next to the notebook, merging
+**Export** (top strip) opens a menu:
+- **Export PDF** writes `<name> (export).pdf` next to the notebook, merging
   the source PDF pages + template pages + all your handwriting into one flat
   PDF.
+- **Export PDF with editable ink** writes `<name> (ink).pdf`. It looks the
+  same, but every stroke is a standard PDF *ink annotation*, so NeoReader,
+  Acrobat, Xodo… can show, move and erase it. Typed text, pictures and
+  templates are still drawn into the page.
+- **Import ink written on this PDF** / **Import ink from another PDF…** turn
+  the PDF's annotations into editable InkPages ink: ink → pen strokes,
+  highlights → highlighter, underline / strike-out / rectangles / ellipses /
+  polygons → lines, typed (FreeText) notes → text boxes. They land on a new
+  layer **“From PDF”** on the matching page (PDF page 3 → the notebook page made
+  from PDF page 3), and one Undo takes the whole import back. Sticky notes,
+  links, stamps and straight-line annotations stay in the PDF.
+
+#### Writing on the same PDF in NeoReader (BOOX) and InkPages
+
+NeoReader keeps your scribbles in its own database until you **export** the
+book from NeoReader as a PDF; the export holds them as standard annotations
+(vector since BOOX firmware 3.2). So the round trip is:
+
+1. In InkPages (PC or Boox): **Export → Export PDF with editable ink**.
+2. Open that `(ink).pdf` in NeoReader on the Boox and write on it.
+3. In NeoReader, export the PDF with annotations and put it in your vault
+   (or let NeoReader save into the vault's file if your setup syncs it).
+4. In the notebook: **Export → Import ink from another PDF…** and pick it
+   (or **Import ink written on this PDF** if it's the notebook's own PDF).
+
+What comes back:
+- ink that InkPages exported and nobody touched is recognised and skipped;
+- an InkPages stroke you **moved** in NeoReader comes back moved, keeping its
+  pen type and layer;
+- new ink is added; importing the same PDF twice adds nothing the second time.
+- Not carried over: strokes you **erased** in NeoReader stay in InkPages
+  (erase them there too), and NeoReader's own pen textures become plain lines
+  of the same colour and width.
+- Once a notebook's own PDF has been imported, its page background no longer
+  draws those annotations (they're your strokes now). If that PDF changes
+  later (more ink from NeoReader), opening the notebook offers **Import now**.
+
+Untested on hardware yet: whether NeoReader lets you *edit* ink annotations
+another app wrote, or only shows them. Writing new ink next to them works
+either way.
+
+**Just want your BOOX Notes notebooks in Obsidian?** That already exists —
+the community plugins **BOOX Notes Sync** (notebooks as PDFs, from the tablet
+or BOOX cloud) and **Boox Sync** (your exported PDF/PNG notes). InkPages can
+open those PDFs and you can write on them. BOOX `.note` files themselves are
+an undocumented format that changes between firmware versions, so InkPages
+doesn't read them.
 
 ### Settings
 - **Stylus only (palm rejection)** — on by default. Turn off if your Boox pen

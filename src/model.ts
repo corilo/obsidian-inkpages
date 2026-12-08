@@ -199,6 +199,13 @@ export interface Favorite {
 export interface SourceRef {
   // vault-relative path to the imported PDF
   path: string;
+  // Set once the PDF's own annotations (ink, highlights, shapes, typed text
+  // from NeoReader, Acrobat…) were imported as editable strokes: the page
+  // background is then drawn without them and exports leave them out, so
+  // nothing shows twice.
+  annotsImported?: boolean;
+  // the PDF file's modification time at that import (to spot new ink)
+  annotsMtime?: number;
 }
 
 export interface Notebook {

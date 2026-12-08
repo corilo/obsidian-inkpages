@@ -191,7 +191,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.23)
+## Already shipped (v0.1 → v0.24)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -207,6 +207,10 @@ stay as they are.
       v0.23 faster page turns (page cache + idle pre-render); v0.23.1 PDFs
       render again after closing and reopening a notebook (each open used to
       leave a pdf.js worker holding the whole PDF in memory).
+      v0.24 PDF ink round trip with BOOX NeoReader / Acrobat / Xodo:
+      export strokes as editable PDF ink annotations, import a PDF's ink,
+      highlights, shapes and typed notes as editable strokes (moved strokes
+      come back moved, re-imports add nothing).
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

@@ -61,7 +61,8 @@ export async function renderPdfPage(
   doc: any,
   pageNumber: number,
   canvas: HTMLCanvasElement,
-  targetWidth: number
+  targetWidth: number,
+  annotations = true
 ): Promise<RenderedPageInfo> {
   const page = await doc.getPage(pageNumber);
   const base = page.getViewport({ scale: 1 });
@@ -74,7 +75,12 @@ export async function renderPdfPage(
   const ctx = canvas.getContext("2d", { willReadFrequently: false })!;
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
-  await page.render({ canvasContext: ctx, viewport }).promise;
+  await page.render({
+    canvasContext: ctx,
+    viewport,
+    // AnnotationMode.ENABLE (1) draws the PDF's annotations, DISABLE (0) not
+    annotationMode: annotations ? pdfjs.AnnotationMode.ENABLE : pdfjs.AnnotationMode.DISABLE,
+  }).promise;
   return { width, height, pdfWidth: base.width, pdfHeight: base.height };
 }
 

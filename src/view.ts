@@ -520,7 +520,7 @@ export class InkPagesView extends TextFileView {
     this.iconBtn(bar, "undo-2", "Undo", () => this.undo());
     this.iconBtn(bar, "redo-2", "Redo", () => this.redo());
     bar.createDiv({ cls: "ip-sep" });
-    this.iconBtn(bar, "download", "Export PDF", () => this.exportPdf(), "Export");
+    this.iconBtn(bar, "download", "Export a PDF, or bring in ink written on it elsewhere", (e) => this.pdfMenu(e), "Export");
   }
 
   // ---- pen presets ----------------------------------------------------------
@@ -1461,6 +1461,7 @@ export class InkPagesView extends TextFileView {
       if (doc) {
         this.sourceDoc = doc;
         this.sourceDocPath = want;
+        void this.checkNewPdfInk();
       }
       return doc;
     });
@@ -1612,7 +1613,7 @@ export class InkPagesView extends TextFileView {
     try {
       const { renderPdfPage } = await import("./pdfjs");
       const c = document.createElement("canvas");
-      await withTimeout(renderPdfPage(doc, p.pdfPage!, c, PAGE_PX.a4.w), 25000, "prerender timed out");
+      await withTimeout(renderPdfPage(doc, p.pdfPage!, c, PAGE_PX.a4.w, this.pdfAnnotsShown()), 25000, "prerender timed out");
       if (!isCanvasBlank(c)) {
         // keep what's on screen: store, then bring the visible pages back to
         // "most recent" so the trim never drops them
@@ -1661,7 +1662,7 @@ export class InkPagesView extends TextFileView {
         try {
           const { renderPdfPage } = await import("./pdfjs");
           const info = await withTimeout(
-            renderPdfPage(doc, p.pdfPage, bg, PAGE_PX.a4.w),
+            renderPdfPage(doc, p.pdfPage, bg, PAGE_PX.a4.w, this.pdfAnnotsShown()),
             25000,
             "the PDF page took too long to render"
           );
@@ -1675,7 +1676,7 @@ export class InkPagesView extends TextFileView {
             this.dropPdfBg(); // out of memory is the usual cause: free the page cache first
             const small = document.createElement("canvas");
             await withTimeout(
-              renderPdfPage(doc, p.pdfPage, small, Math.round(PAGE_PX.a4.w / 2)),
+              renderPdfPage(doc, p.pdfPage, small, Math.round(PAGE_PX.a4.w / 2), this.pdfAnnotsShown()),
               25000,
               "the PDF page took too long to render"
             );
@@ -5298,7 +5299,7 @@ export class InkPagesView extends TextFileView {
         const { renderPdfPage } = await import("./pdfjs");
         pdfBg = document.createElement("canvas");
         try {
-          await withTimeout(renderPdfPage(doc, p.pdfPage, pdfBg, width), 30000, "thumbnail timed out");
+          await withTimeout(renderPdfPage(doc, p.pdfPage, pdfBg, width, this.pdfAnnotsShown()), 30000, "thumbnail timed out");
         } catch (_) {
           pdfBg = undefined;
         }
@@ -5378,25 +5379,235 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- export ---------------------------------------------------------------
-  private async exportPdf() {
+  // Export ▾ menu: flattened PDF, PDF with editable ink, and the way back
+  // (ink written on the PDF in NeoReader, Acrobat, Xodo… → editable strokes).
+  private pdfMenu(evt: MouseEvent) {
+    const m = new Menu();
+    m.addItem((i) =>
+      i.setTitle("Export PDF").setIcon("download").onClick(() => this.exportPdf("flat"))
+    );
+    m.addItem((i) =>
+      i
+        .setTitle("Export PDF with editable ink (NeoReader, Acrobat…)")
+        .setIcon("pen-line")
+        .onClick(() => this.exportPdf("annots"))
+    );
+    m.addSeparator();
+    if (this.nb.source)
+      m.addItem((i) =>
+        i
+          .setTitle("Import ink written on this PDF")
+          .setIcon("import")
+          .onClick(() => void this.importPdfInk(null))
+      );
+    m.addItem((i) =>
+      i
+        .setTitle("Import ink from another PDF…")
+        .setIcon("file-input")
+        .onClick(() => {
+          const pdfs = this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === "pdf");
+          if (!pdfs.length) return new Notice("No PDFs in this vault.");
+          new PdfInkPickModal(this.app, pdfs, (f) => void this.importPdfInk(f)).open();
+        })
+    );
+    m.showAtMouseEvent(evt);
+  }
+
+  hasSourcePdf() {
+    return !!this.nb?.source;
+  }
+  // Draw the PDF's own annotations on the page background, unless they were
+  // imported as strokes (then the strokes are what you see and edit).
+  private pdfAnnotsShown() {
+    return !this.nb.source?.annotsImported;
+  }
+
+  // Bring a PDF's markup annotations (ink, highlights, shapes, typed text)
+  // into the notebook as editable strokes on a "From PDF" layer.
+  // `file` null = the notebook's own PDF.
+  async importPdfInk(file: TFile | null) {
+    const src = this.nb.source;
+    const own = !file || (!!src && normalizePath(file.path) === normalizePath(src.path));
+    let doc: any = null;
+    let tmp: any = null;
     try {
-      new Notice("Exporting PDF…");
+      if (own) {
+        doc = await this.ensureSourceDoc();
+        if (!doc) return;
+      } else {
+        await this.plugin.ensurePdfReady();
+        const bytes = await this.app.vault.adapter.readBinary(file!.path);
+        const { loadPdf } = await import("./pdfjs");
+        tmp = (await withTimeout(loadPdf(bytes), 30000, "opening the PDF timed out")).doc;
+        doc = tmp;
+      }
+      const n: number = doc.numPages;
+      // PDF page k goes to the notebook page made from PDF page k; a notebook
+      // without PDF pages takes them in order.
+      const targets: [Page, number][] = [];
+      const pdfPages = this.nb.pages.filter((p) => p.kind === "pdf" && p.pdfPage);
+      if (pdfPages.length) {
+        for (const p of pdfPages) if (p.pdfPage! <= n) targets.push([p, p.pdfPage!]);
+      } else this.nb.pages.forEach((p, i) => i < n && targets.push([p, i + 1]));
+
+      const { readPageAnnots } = await import("./annots");
+      const snap = (p: Page) => ({
+        strokes: p.strokes.slice(),
+        ids: p.strokes.map((s) => s.layer),
+        layers: p.layers ? p.layers.map((l) => ({ ...l })) : undefined,
+        texts: p.texts ? p.texts.slice() : undefined,
+      });
+      type Snap = ReturnType<typeof snap>;
+      const restore = (p: Page, sn: Snap) => {
+        p.strokes.splice(0, p.strokes.length, ...sn.strokes);
+        sn.strokes.forEach((s, i) => {
+          if (sn.ids[i]) s.layer = sn.ids[i];
+          else delete s.layer;
+        });
+        if (sn.layers) p.layers = sn.layers.map((l) => ({ ...l }));
+        else delete p.layers;
+        if (sn.texts) p.texts = sn.texts.slice();
+        else delete p.texts;
+        this.touchPage(p);
+      };
+      const before = new Map<Page, Snap>();
+      let added = 0,
+        moved = 0,
+        same = 0,
+        skipped = 0,
+        texts = 0,
+        anyFound = false;
+      for (const [p, k] of targets) {
+        const r = await readPageAnnots(doc, k, p);
+        anyFound ||= r.found;
+        same += r.unchanged;
+        skipped += r.skipped;
+        if (!r.strokes.length && !r.texts.length && !r.moved.length) continue;
+        before.set(p, snap(p));
+        if (r.replaced.length) {
+          const gone = new Set(r.replaced);
+          p.strokes.splice(0, p.strokes.length, ...p.strokes.filter((s) => !gone.has(s)));
+          moved += r.replaced.length;
+        }
+        let layerId: string | null = null;
+        const layerFor = () => {
+          if (layerId) return layerId;
+          const ex = (p.layers || []).find((l) => l.name === "From PDF");
+          if (ex) return (layerId = ex.id);
+          const l = newLayer(p);
+          l.name = "From PDF";
+          return (layerId = l.id);
+        };
+        for (const s of r.moved) insertStroke(p, s);
+        for (const s of r.strokes) {
+          s.layer = layerFor();
+          added++;
+          insertStroke(p, s);
+        }
+        if (r.texts.length) {
+          p.texts = (p.texts || []).concat(r.texts);
+          texts += r.texts.length;
+        }
+        sortStrokes(p);
+        this.touchPage(p);
+      }
+      const after = new Map<Page, Snap>();
+      for (const p of before.keys()) after.set(p, snap(p));
+
+      // the notebook's own PDF: hide the annotations now held as strokes
+      const flagBefore = src ? { i: src.annotsImported, m: src.annotsMtime } : null;
+      if (own && src && anyFound) {
+        src.annotsImported = true;
+        const st = await this.app.vault.adapter.stat(normalizePath(src.path));
+        src.annotsMtime = st?.mtime ?? Date.now();
+      }
+      const flagAfter = src ? { i: src.annotsImported, m: src.annotsMtime } : null;
+      const setFlag = (f: typeof flagBefore) => {
+        if (!src || !f) return;
+        if (f.i) src.annotsImported = true;
+        else delete src.annotsImported;
+        if (f.m) src.annotsMtime = f.m;
+        else delete src.annotsMtime;
+      };
+      const changed = before.size > 0 || flagBefore?.i !== flagAfter?.i;
+      if (changed) {
+        const first = before.keys().next().value ?? this.nb.pages[this.current];
+        const apply = (which: Map<Page, Snap>, f: typeof flagBefore) => {
+          for (const [p, sn] of which) restore(p, sn);
+          setFlag(f);
+          this.dropThumbs();
+          void this.renderPage();
+        };
+        this.pushUndo({ page: first, undo: () => apply(before, flagBefore), do: () => apply(after, flagAfter) });
+        this.dropThumbs();
+        this.clearSelection();
+        await this.renderPage();
+        this.updateLayerBadge();
+        if (this.layersEl) this.renderLayers();
+        this.markDirty();
+      }
+      const parts: string[] = [];
+      if (added) parts.push(`${added} new stroke${added === 1 ? "" : "s"} (layer “From PDF”)`);
+      if (moved) parts.push(`${moved} moved`);
+      if (texts) parts.push(`${texts} text box${texts === 1 ? "" : "es"}`);
+      if (same) parts.push(`${same} already in the notebook`);
+      if (skipped) parts.push(`${skipped} note/line annotation${skipped === 1 ? "" : "s"} left in the PDF`);
+      new Notice(
+        anyFound
+          ? `Imported from ${own ? "this notebook's PDF" : file!.name}: ${parts.join(", ") || "nothing new"}.`
+          : `No ink or highlight annotations found in ${own ? "this notebook's PDF" : file!.name}. ` +
+              "If you wrote on it in NeoReader, export it there as a PDF first (that writes the annotations into the file).",
+        10000
+      );
+    } catch (e) {
+      console.error("InkPages: importing PDF ink failed", e);
+      new Notice(`InkPages could not import the PDF's ink: ${errText(e)}`, 10000);
+    } finally {
+      if (tmp) void Promise.resolve(tmp.destroy?.()).catch(() => {});
+    }
+  }
+
+  // After the notebook's PDF was changed elsewhere (NeoReader writing into
+  // it, then sync), offer to bring the new ink in — once per open.
+  private inkCheckDone = false;
+  private async checkNewPdfInk() {
+    const src = this.nb.source;
+    if (this.inkCheckDone || !src?.annotsImported || !src.annotsMtime) return;
+    this.inkCheckDone = true;
+    const st = await this.app.vault.adapter.stat(normalizePath(src.path)).catch(() => null);
+    if (!st || st.mtime <= src.annotsMtime + 2000) return;
+    const frag = document.createDocumentFragment();
+    frag.createSpan({
+      text: "This notebook's PDF changed since its ink was imported (written on in NeoReader?). New ink in it stays hidden until you import it. ",
+    });
+    const b = frag.createEl("button", { text: "Import now" });
+    b.onclick = () => void this.importPdfInk(null);
+    new Notice(frag, 15000);
+  }
+
+  async exportPdf(ink: "flat" | "annots" = "flat") {
+    try {
+      new Notice(ink === "annots" ? "Exporting PDF with editable ink…" : "Exporting PDF…");
       let sourceBytes: ArrayBuffer | null = null;
       if (this.nb.source) {
         const path = normalizePath(this.nb.source.path);
         if (await this.app.vault.adapter.exists(path))
           sourceBytes = await this.app.vault.adapter.readBinary(path);
       }
-      const pdfBytes = await exportNotebookToPdf(this.nb, sourceBytes, (path) =>
-        this.readVaultBinary(path)
+      const pdfBytes = await exportNotebookToPdf(
+        this.nb,
+        sourceBytes,
+        (path) => this.readVaultBinary(path),
+        { ink }
       );
       const base = this.file ? this.file.basename : "notebook";
       const dir = this.file?.parent?.path ?? "";
       const mk = (suffix: string) =>
         normalizePath((dir ? dir + "/" : "") + base + suffix + ".pdf");
-      let outPath = mk(" (export)");
+      const tag = ink === "annots" ? "ink" : "export";
+      let outPath = mk(` (${tag})`);
       let n = 2;
-      while (await this.app.vault.adapter.exists(outPath)) outPath = mk(` (export ${n++})`);
+      while (await this.app.vault.adapter.exists(outPath)) outPath = mk(` (${tag} ${n++})`);
       const ab = pdfBytes.buffer.slice(
         pdfBytes.byteOffset,
         pdfBytes.byteOffset + pdfBytes.byteLength
@@ -5409,6 +5620,22 @@ export class InkPagesView extends TextFileView {
       console.error("InkPages export failed", e);
       new Notice("Export failed — see console.");
     }
+  }
+}
+
+class PdfInkPickModal extends FuzzySuggestModal<TFile> {
+  constructor(app: App, private pdfs: TFile[], private onPick: (f: TFile) => void) {
+    super(app);
+    this.setPlaceholder("PDF with ink to import (e.g. exported from NeoReader)…");
+  }
+  getItems(): TFile[] {
+    return this.pdfs;
+  }
+  getItemText(f: TFile): string {
+    return f.path;
+  }
+  onChooseItem(f: TFile): void {
+    this.onPick(f);
   }
 }
 
