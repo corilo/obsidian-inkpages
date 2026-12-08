@@ -37,6 +37,8 @@ interface InkPagesSettings {
   activePreset: string;
   lastPenPreset: string;
   lastMarkPreset: string;
+  // colours you added with "Custom…" in the pen pop-up (newest first)
+  customColors: string[];
   // the user's own templates (images / PDF pages)
   userTemplates: UserTemplate[];
   // vault folder for InkPages assets (clip snapshots, template images)
@@ -70,6 +72,7 @@ const DEFAULTS: InkPagesSettings = {
   activePreset: "",
   lastPenPreset: "",
   lastMarkPreset: "",
+  customColors: [],
   userTemplates: [],
   assetFolder: "InkPages",
   showTagMarkers: true,
@@ -231,6 +234,9 @@ export default class InkPagesPlugin extends Plugin {
     this.settings = Object.assign({}, DEFAULTS, await this.loadData());
     this.settings.presets = sanitizePresets(this.settings.presets);
     if (!Array.isArray(this.settings.userTemplates)) this.settings.userTemplates = [];
+    this.settings.customColors = (Array.isArray(this.settings.customColors) ? this.settings.customColors : [])
+      .filter((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
+      .slice(0, 8);
     if (!this.settings.presets.some((p) => p.id === this.settings.activePreset))
       this.settings.activePreset = this.settings.presets[0].id;
   }

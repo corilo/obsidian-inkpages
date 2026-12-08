@@ -7,7 +7,7 @@
 import { PDFDocument, rgb, LineCapStyle, StandardFonts } from "pdf-lib";
 import { Notebook, Page, PAGE_PT, PX_TO_PT } from "./model";
 import { geometryForPage } from "./templates";
-import { penPathRuns, polylinePath } from "./ink";
+import { penPathRuns, polylinePath, penOpts, pencilFlatColor } from "./ink";
 
 function hexToRgb(hex: string) {
   let h = hex.replace("#", "").trim();
@@ -53,12 +53,14 @@ function drawPageStrokes(page: any, p: Page, scale: number) {
       });
     } else {
       // same pieces/widths as the on-screen renderer (ink.ts)
+      // (pencil grain is approximated by a lighter solid colour per level)
       const col = hexToRgb(s.color);
-      for (const run of penPathRuns(s.points, s.size, s.ps ?? 1)) {
+      const pencil = s.pen === "pencil";
+      for (const run of penPathRuns(s.points, s.size, penOpts(s.ps ?? 1, s.pen ?? "ballpoint"))) {
         page.drawSvgPath(scalePath(run.d, scale), {
           x: 0,
           y: Hpt,
-          borderColor: col,
+          borderColor: pencil ? hexToRgb(pencilFlatColor(s.color, run.lvl)) : col,
           borderWidth: Math.max(0.3, run.w * scale),
           borderLineCap: LineCapStyle.Round,
         });

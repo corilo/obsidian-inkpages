@@ -31,7 +31,7 @@ import {
 } from "./model";
 import { TEMPLATE_LABELS, TEMPLATE_GROUPS } from "./templates";
 import { TemplateGalleryModal, ApplyScope, PageSetup } from "./templates-modal";
-import { drawStroke, strokeHit, drawPenPieces, completePieces } from "./ink";
+import { drawStroke, strokeHit, drawPenPieces, completePieces, penOpts, PenType } from "./ink";
 import { withTimeout, errText } from "./util";
 import {
   buildIndexBlock,
@@ -58,9 +58,12 @@ import {
   PenPreset,
   PresetTool,
   PEN_COLORS,
-  WIDTH_RANGE,
-  TOOL_LABEL,
-  TOOL_ICON,
+  PRESET_KINDS,
+  PresetKind,
+  KIND_LABEL,
+  KIND_ICON,
+  presetKind,
+  widthRange,
   colorName,
   presetId,
   mmLabel,
@@ -109,6 +112,7 @@ export class InkPagesView extends TextFileView {
   color = "#111111";
   size = 4;
   ps = 0.5; // pressure sensitivity of the active pen preset
+  penType: PenType = "ballpoint"; // feel of the active pen preset
   textSize = 40;
   private presetRowEl?: HTMLElement;
   private clipLayer?: HTMLElement;
@@ -343,10 +347,10 @@ export class InkPagesView extends TextFileView {
     const inkTool = this.tool === "pen" || this.tool === "highlighter";
     this.presets.forEach((p, idx) => {
       const b = row.createEl("button", { cls: "ip-preset" });
-      b.setAttr("aria-label", `${TOOL_LABEL[p.tool]} ${mmLabel(p.size)} mm, ${colorName(p.color)}`);
+      b.setAttr("aria-label", `${KIND_LABEL[presetKind(p)]} ${mmLabel(p.size)} mm, ${colorName(p.color)}`);
       b.createDiv({ cls: "ip-preset-w", text: mmLabel(p.size) });
       const ic = b.createDiv({ cls: "ip-preset-ic" });
-      setIcon(ic, TOOL_ICON[p.tool]);
+      setIcon(ic, KIND_ICON[presetKind(p)]);
       const dot = b.createDiv({ cls: "ip-preset-col" });
       dot.style.background = p.color;
       if (p.id === activeId && inkTool) b.addClass("ip-active");
@@ -381,6 +385,7 @@ export class InkPagesView extends TextFileView {
     this.color = p.color;
     this.size = p.size;
     this.ps = p.tool === "pen" ? p.ps : 0;
+    this.penType = p.tool === "pen" ? p.pen ?? "ballpoint" : "ballpoint";
     if (this.tool !== "shape" || p.tool !== "pen") this.tool = p.tool;
     if (save) void this.plugin.saveSettings();
     if (this.toolbarEl) {
@@ -454,29 +459,43 @@ export class InkPagesView extends TextFileView {
       this.renderPresets();
     };
 
-    // type row + preview
+    // type row (the five pen feels + marker), then a preview
     const typeRow = pop.createDiv({ cls: "ip-pp-types" });
-    const preview = typeRow.createEl("canvas", { cls: "ip-pp-preview" });
-    preview.width = 300;
-    preview.height = 90;
-    typeRow.createDiv({ cls: "ip-pp-vsep" });
-    const typeBtns: Partial<Record<PresetTool, HTMLElement>> = {};
-    for (const t of ["pen", "highlighter"] as PresetTool[]) {
+    const typeBtns: Partial<Record<PresetKind, HTMLElement>> = {};
+    for (const k of PRESET_KINDS) {
       const tb = typeRow.createEl("button", { cls: "ip-pp-type" });
-      setIcon(tb.createDiv({ cls: "ip-pp-type-ic" }), TOOL_ICON[t]);
-      tb.createDiv({ cls: "ip-pp-type-lbl", text: TOOL_LABEL[t] });
+      tb.setAttr("aria-label", KIND_LABEL[k]);
+      setIcon(tb.createDiv({ cls: "ip-pp-type-ic" }), KIND_ICON[k]);
+      tb.createDiv({ cls: "ip-pp-type-lbl", text: KIND_LABEL[k] });
       tb.onclick = () => {
-        if (p.tool === t) return;
-        p.tool = t;
-        if (t === "highlighter") {
+        if (presetKind(p) === k) return;
+        const wasMark = p.tool === "highlighter";
+        const wasBrush = p.tool === "pen" && p.pen === "brush";
+        if (k === "highlighter") {
+          p.tool = "highlighter";
+          delete p.pen;
           p.size = Math.max(p.size, mmToPx(4));
-          if (p.color === "#111111") p.color = "#fbc02d";
-        } else if (pxToMm(p.size) > 1.5) p.size = mmToPx(0.5);
-        p.size = clampWidth(t, p.size);
+          if (p.color === "#111111" || p.color === "#444444") p.color = "#fbc02d";
+        } else {
+          p.tool = "pen";
+          if (k === "ballpoint") delete p.pen;
+          else p.pen = k;
+          if (wasMark) {
+            p.size = mmToPx(k === "brush" ? 1.5 : 0.5);
+            if (p.color === "#fbc02d") p.color = "#111111";
+          }
+          if (k === "brush" && pxToMm(p.size) < 0.8) p.size = mmToPx(1.5);
+          if (wasBrush && pxToMm(p.size) > 1) p.size = mmToPx(0.5);
+          if (k === "pencil" && p.ps < 0.3) p.ps = 0.6;
+        }
+        p.size = clampWidth(p.tool, p.size, p.pen);
         changed();
       };
-      typeBtns[t] = tb;
+      typeBtns[k] = tb;
     }
+    const preview = pop.createEl("canvas", { cls: "ip-pp-preview" });
+    preview.width = 840;
+    preview.height = 120;
 
     // line width
     const wSec = pop.createDiv({ cls: "ip-pp-sec" });
@@ -491,14 +510,14 @@ export class InkPagesView extends TextFileView {
     const wSlider = wSec.createEl("input", { cls: "ip-pp-slider ip-pp-wedge" });
     wSlider.type = "range";
     const stepBy = (dir: number) => {
-      const r = WIDTH_RANGE[p.tool];
-      p.size = clampWidth(p.tool, mmToPx(pxToMm(p.size) + dir * r.step));
+      const r = widthRange(p);
+      p.size = clampWidth(p.tool, mmToPx(pxToMm(p.size) + dir * r.step), p.pen);
       changed();
     };
     minus.onclick = () => stepBy(-1);
     plus.onclick = () => stepBy(1);
     wSlider.oninput = () => {
-      p.size = clampWidth(p.tool, mmToPx(Number(wSlider.value)));
+      p.size = clampWidth(p.tool, mmToPx(Number(wSlider.value)), p.pen);
       changed();
     };
 
@@ -535,18 +554,60 @@ export class InkPagesView extends TextFileView {
       };
       swatches.push(sw);
     }
+    // your own colours: "＋" opens the system colour picker; the last 8 are kept
+    const custRow = cSec.createDiv({ cls: "ip-pp-colors ip-pp-custom" });
+    const picker = cSec.createEl("input", { cls: "ip-pp-picker" });
+    picker.type = "color";
+    const st = this.plugin.settings;
+    const renderCustom = () => {
+      custRow.empty();
+      for (const hex of st.customColors) {
+        const sw = custRow.createEl("button", { cls: "ip-pp-color" });
+        sw.style.background = hex;
+        sw.setAttr("aria-label", `Custom ${hex}`);
+        sw.dataset.hex = hex;
+        sw.onclick = () => {
+          p.color = hex;
+          changed();
+        };
+        swatches.push(sw);
+      }
+      const add = custRow.createEl("button", { cls: "ip-pp-color ip-pp-addcolor" });
+      setIcon(add, "plus");
+      add.setAttr("aria-label", "Custom colour…");
+      add.onclick = () => {
+        picker.value = p.color;
+        picker.click();
+      };
+    };
+    picker.addEventListener("input", () => {
+      p.color = picker.value.toLowerCase();
+      changed();
+    });
+    picker.addEventListener("change", () => {
+      const hex = picker.value.toLowerCase();
+      if (!PEN_COLORS.some((c) => c.hex === hex)) {
+        st.customColors = [hex, ...st.customColors.filter((c) => c !== hex)].slice(0, 8);
+        swatches.splice(PEN_COLORS.length);
+        renderCustom();
+      }
+      p.color = hex;
+      changed();
+    });
+    renderCustom();
 
     const refresh = () => {
-      const r = WIDTH_RANGE[p.tool];
-      title.setText(`${TOOL_LABEL[p.tool]} ${mmLabel(p.size)}mm`);
-      for (const t of Object.keys(typeBtns) as PresetTool[])
-        typeBtns[t]!.toggleClass("ip-active", t === p.tool);
+      const r = widthRange(p);
+      const kind = presetKind(p);
+      title.setText(`${KIND_LABEL[kind]} ${mmLabel(p.size)}mm`);
+      for (const k of Object.keys(typeBtns) as PresetKind[])
+        typeBtns[k]!.toggleClass("ip-active", k === kind);
       wSlider.min = String(r.min);
       wSlider.max = String(r.max);
       wSlider.step = String(r.step);
       wSlider.value = String(pxToMm(p.size));
       wVal.setText(`${mmLabel(p.size)}mm`);
-      pSec.toggle(p.tool === "pen");
+      pSec.toggle(p.tool === "pen" && p.pen !== "felt");
       pSlider.value = String(Math.round(p.ps * 100));
       pVal.setText(`${Math.round(p.ps * 100)}%`);
       cName.setText(`${colorName(p.color)} (${p.color.toUpperCase()})`);
@@ -594,8 +655,10 @@ export class InkPagesView extends TextFileView {
     // show the width at roughly the size it appears on the page
     const k = Math.max(0.35, Math.min(1, this.scale || 0.6));
     const pts: number[][] = [];
-    for (let i = 0; i <= 60; i++) {
-      const t = i / 60;
+    // ~ handwriting sample spacing, so speed-dependent feels look right
+    const N = Math.round(c.width / k / 5);
+    for (let i = 0; i <= N; i++) {
+      const t = i / N;
       const x = 18 + t * (c.width - 36);
       const y = c.height / 2 + Math.sin(t * Math.PI * 3) * (c.height / 4) * (1 - t * 0.6);
       pts.push([x / k, y / k, 0.2 + 0.7 * Math.sin(Math.PI * t)]);
@@ -607,6 +670,7 @@ export class InkPagesView extends TextFileView {
       color: p.color,
       size: p.size,
       ps: p.tool === "pen" ? p.ps : 0,
+      pen: p.tool === "pen" ? p.pen : undefined,
       points: pts,
     });
     ctx.restore();
@@ -1460,7 +1524,7 @@ export class InkPagesView extends TextFileView {
     // (liveIdx counts pieces here, not points.)
     const done = completePieces(pts.length);
     if (done > this.liveIdx) {
-      drawPenPieces(ctx, pts, this.size, this.color, this.liveIdx, done, this.ps);
+      drawPenPieces(ctx, pts, this.size, this.color, this.liveIdx, done, penOpts(this.ps, this.penType));
       this.liveIdx = done;
     }
   }
@@ -1629,7 +1693,10 @@ export class InkPagesView extends TextFileView {
       size: this.size,
       points: this.cur,
     };
-    if (stroke.tool === "pen") stroke.ps = this.ps;
+    if (stroke.tool === "pen") {
+      stroke.ps = this.ps;
+      if (this.penType !== "ballpoint") stroke.pen = this.penType;
+    }
     this.cur = [];
     this.clearLive();
     this.commitStroke(p, stroke);

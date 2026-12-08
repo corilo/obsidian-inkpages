@@ -1,5 +1,6 @@
 // Data model for an InkPages notebook (stored as a .ink JSON file in the vault).
 
+import type { PenType } from "./ink";
 export type Tool = "pen" | "highlighter" | "eraser";
 export type PenTool = "pen" | "highlighter";
 export type TemplateId =
@@ -67,6 +68,8 @@ export interface Stroke {
   // Pressure sensitivity for pen strokes, 0 (constant width) .. 1 (full taper,
   // the default for strokes saved before pen presets existed).
   ps?: number;
+  // Pen type ("feel") of a pen stroke; missing = ballpoint.
+  pen?: PenType;
   // ids of the tagged clips this stroke belongs to
   cid?: string[];
   // Each point is [x, y, pressure]. Coordinates are in the page's own

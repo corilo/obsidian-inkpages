@@ -737,15 +737,17 @@
 .ip-pp-types {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   border-top: 1px solid #ccc;
   border-bottom: 1px solid #ccc;
   padding: 8px 0;
 }
 .ip-pp-preview {
-  width: 150px;
-  height: 45px;
-  flex: 0 0 auto;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 7 / 1;
+  margin: 6px 0 2px;
 }
 .ip-pp-vsep {
   width: 1px;
@@ -762,7 +764,8 @@
   border: none;
   box-shadow: none;
   color: #1c1c1c;
-  padding: 4px;
+  padding: 4px 0;
+  min-width: 0;
   height: auto;
   cursor: pointer;
 }
@@ -771,7 +774,8 @@
   height: 26px;
 }
 .ip-pp-type-lbl {
-  font-size: 12px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 .ip-pp-type.ip-active .ip-pp-type-ic {
   background: #1c1c1c;
@@ -863,6 +867,28 @@
   border: 1.5px solid #555;
   box-shadow: none;
   cursor: pointer;
+}
+.ip-pp-custom {
+  margin-top: 10px;
+}
+.ip-pp-addcolor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  border-style: dashed;
+  color: #333;
+}
+.ip-pp-addcolor svg {
+  width: 18px;
+  height: 18px;
+}
+.ip-pp-picker {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
 .ip-pp-color.ip-active {
   outline: 2.5px solid #1c1c1c;

@@ -157,10 +157,28 @@ the correctly-named `inkpages/` folder — just unzip it into
 - Each button in the top strip is a saved pen: its width in mm is shown
   above the icon and its colour below it.
 - Tap a preset to use it. Tap the **active** preset again to open its
-  settings: **Pen / Marker** type with a live preview, a **line-width
-  slider** (with ‹ › fine steps: pen 0.1–3 mm, marker 1–15 mm),
-  **pressure sensitivity** (0% = constant width, 100% = strong taper) and
-  16 **colours**. Changes apply immediately and are remembered.
+  settings: the **pen type** with a live preview, a **line-width slider**
+  (with ‹ › fine steps: pens 0.1–3 mm, brush 0.3–8 mm, marker 1–15 mm),
+  **pressure sensitivity** (0% = constant width, 100% = strongest response)
+  and **colours**: 16 built-in plus **＋** for any colour you like (the last
+  8 you picked stay in the palette). Changes apply immediately and are
+  remembered.
+- **Pen types** (each one looks the same while you write, after you lift
+  the pen, and in the exported PDF):
+  - **Ballpoint**: smooth line; pressure makes it wider.
+  - **Fountain**: a broad nib held at 45°. Up‑right strokes are hairlines,
+    down‑right strokes are full width, so writing gets calligraphic
+    thick/thin contrast. Pressure adds a little.
+  - **Pencil**: graphite grain. Press harder for a darker, slightly wider
+    line. (The PDF export uses a matching solid grey tone, since PDFs
+    have no grain.)
+  - **Brush**: strong pressure response, thinner when you move fast, with a
+    tapered start and end.
+  - **Felt‑tip**: constant width, ignores pressure.
+  - **Marker**: the translucent highlighter.
+- Your existing presets stay as they are (they become Ballpoint).
+  *Settings → Reset presets* gives the new defaults: ballpoint, fountain,
+  pencil, brush and marker.
 - **＋** adds a new preset (a copy of the current one, opened for editing);
   the trash icon in the pop-up deletes a preset. Up to 10.
 - The rail's **Pen** / **Mark** buttons switch to the last pen / marker

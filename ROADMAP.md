@@ -33,11 +33,12 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   8 paper colours; this page / all / default; per‑page size in the export.)*
 
 ### Ink & tools
-- [ ] **6. Pen types & palette** — fountain / ballpoint / pencil / marker /
+- [x] **6. Pen types & palette** — fountain / ballpoint / pencil / marker /
   brush feel, a custom color palette, and a quick‑access pen presets bar.
-  *(Partly done in v0.10: presets bar, 16‑colour palette, width slider,
-  pressure sensitivity. Remaining: distinct pen feels — fountain, pencil,
-  brush.)*
+  *(v0.10: presets bar, 16‑colour palette, width slider, pressure.
+  v0.14: ballpoint, fountain (45° nib), pencil (grain), brush (pressure +
+  speed + tapers), felt‑tip, marker; custom colours; all identical live,
+  committed and in the PDF.)*
 - [ ] **7. Eraser upgrades** — area/box eraser, erase‑by‑color, clear page.
 - [ ] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
   z‑order (front/back), non‑uniform resize, rotate with angle snap.
@@ -84,13 +85,14 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ---
 
-## Already shipped (v0.1 → v0.13)
+## Already shipped (v0.1 → v0.14)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
       v0.12 tagging of selections / text / pages, the index‑note structure
       (deep links `#p=` / `#c=` / `#page=`, snapshots, links section) and
-      page setup; v0.13 links on selections / text / pages.
+      page setup; v0.13 links on selections / text / pages; v0.14 pen types
+      and custom colours.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.
