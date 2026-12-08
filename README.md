@@ -380,6 +380,11 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Stylus only (palm rejection)** — on by default. Turn off if your Boox pen
   reports as touch, or to draw with a finger.
 - Default page size (A4 / Letter), default template, default pen width.
+- **Background around the page** — the grey "desk" the page sits on.
+  *Auto* (default) is medium grey with a light Obsidian theme and dark grey
+  with a dark theme; or pick Light grey / Medium grey / Dark. The page also
+  has a dark edge that stays the same thickness at any zoom, so a white
+  page never blends into its surroundings.
 
 ---
 

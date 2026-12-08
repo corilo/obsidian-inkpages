@@ -51,6 +51,7 @@ interface InkPagesSettings {
   eraserMode: "stroke" | "lasso" | "box";
   // two pages side by side when the screen is in landscape
   spreadView: boolean;
+  deskColor: "auto" | "light" | "medium" | "dark";
   // one-finger scrolling moves pages up/down only (horizontal locked)
   scrollLock: boolean;
   // draw live ink on a screen-sized low-latency layer
@@ -92,6 +93,7 @@ const DEFAULTS: InkPagesSettings = {
   penButtonErases: true,
   eraserMode: "stroke",
   spreadView: false,
+  deskColor: "auto",
   scrollLock: false,
   fastInk: true,
   showInputStats: false,
@@ -595,6 +597,26 @@ class InkPagesSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         })
       );
+    new Setting(containerEl)
+      .setName("Background around the page")
+      .setDesc(
+        "The 'desk' the page sits on. A darker desk makes a white page stand out. " +
+          "Auto: medium grey with a light Obsidian theme, dark grey with a dark theme."
+      )
+      .addDropdown((d) =>
+        d
+          .addOptions({ auto: "Auto (follow theme)", light: "Light grey", medium: "Medium grey", dark: "Dark" })
+          .setValue(this.plugin.settings.deskColor || "auto")
+          .onChange(async (v) => {
+            this.plugin.settings.deskColor = v as InkPagesSettings["deskColor"];
+            await this.plugin.saveSettings();
+            this.app.workspace.getLeavesOfType(VIEW_TYPE_INK).forEach((l) => {
+              const v = l.view;
+              if (v instanceof InkPagesView) v.applyDesk();
+            });
+          })
+      );
+
     new Setting(containerEl)
       .setName("Show tag markers on pages")
       .setDesc("Dotted outline + tag chip around tagged handwriting (screen only, never exported).")

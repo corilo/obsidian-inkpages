@@ -180,8 +180,20 @@
   flex: 1;
   position: relative;
   overflow: hidden;
-  background: #f3f3f3;
+  background: #bdbdbd;
   touch-action: none;
+}
+/* the desk around the page (settings: Background around the page) */
+.inkpages-root.ip-desk-light .ip-stage {
+  background: #ececec;
+}
+.inkpages-root.ip-desk-medium .ip-stage,
+.inkpages-root.ip-desk-auto .ip-stage {
+  background: #bdbdbd;
+}
+.inkpages-root.ip-desk-dark .ip-stage,
+.theme-dark .inkpages-root.ip-desk-auto .ip-stage {
+  background: #3a3a3a;
 }
 
 /* the pages on screen (one, or two side by side); zoom/pan applies here */
@@ -200,7 +212,9 @@
   flex: 0 0 auto;
   background: #fff;
   border: 1px solid #cccccc;
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.14);
+  /* a crisp dark edge, about 1.5 screen pixels at any zoom (the page is
+     scaled, so a plain 1px border shrinks to nothing when zoomed out) */
+  box-shadow: 0 0 0 calc(1.5px / var(--ip-k, 1)) #555555;
 }
 /* in a spread, the page you're working on gets a clear (e-ink friendly) frame */
 .ip-spread.ip-two .ip-page-active {

@@ -314,11 +314,19 @@ export class InkPagesView extends TextFileView {
     }
   }
 
+  // The shade around the page (settings: Background around the page).
+  applyDesk() {
+    const root = this.contentEl;
+    for (const c of ["auto", "light", "medium", "dark"]) root.removeClass("ip-desk-" + c);
+    root.addClass("ip-desk-" + (this.plugin.settings.deskColor || "auto"));
+  }
+
   // ---- lifecycle ------------------------------------------------------------
   async onOpen() {
     const root = this.contentEl;
     root.empty();
     root.addClass("inkpages-root");
+    this.applyDesk();
     this.buildTopbar(root);
     this.buildTagStrip(root);
     const body = root.createDiv({ cls: "ip-body" });
@@ -999,6 +1007,8 @@ export class InkPagesView extends TextFileView {
     const el = this.spreadEl || this.wrapper;
     if (!el) return;
     el.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.scale})`;
+    // lets CSS keep the page edge a constant width on screen at any zoom
+    el.style.setProperty("--ip-k", String(this.scale || 1));
     // a finger pan/zoom while the pen is down moves the page: re-measure
     if (this.strokeRect && this.liveCanvas)
       this.strokeRect = this.liveCanvas.getBoundingClientRect();
