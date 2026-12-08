@@ -184,15 +184,37 @@
   touch-action: none;
 }
 
-.ip-page {
+/* the pages on screen (one, or two side by side); zoom/pan applies here */
+.ip-spread {
   position: absolute;
   top: 0;
   left: 0;
   transform-origin: 0 0;
   will-change: transform;
+  display: flex;
+  align-items: flex-start;
+  gap: 48px; /* page pixels: the "gutter" between the two pages */
+}
+.ip-page {
+  position: relative;
+  flex: 0 0 auto;
   background: #fff;
   border: 1px solid #cccccc;
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.14);
+}
+/* in a spread, the page you're working on gets a clear (e-ink friendly) frame */
+.ip-spread.ip-two .ip-page-active {
+  outline: 8px solid #1c1c1c;
+  outline-offset: 4px;
+}
+.ip-footer .ip-on {
+  background: #1c1c1c;
+  color: #fff;
+  border-radius: 6px;
+}
+.ip-curpage {
+  font-weight: 700;
+  text-decoration: underline;
 }
 
 .ip-layer {

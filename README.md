@@ -245,6 +245,27 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Fingers**: one finger pans/scrolls, two fingers pinch to zoom. The pen
   still draws (set *Stylus only* off to also draw with one finger).
 - **★** → *Save current view…* remembers page + zoom + position by name.
+- **Two pages side by side** (landscape): when the screen is wider than it is
+  tall, the bottom bar shows an open-book button. Tap it to see pages
+  **1–2, 3–4, …** next to each other, like an open notebook.
+  - You can write on either page: touching a page makes it the active one
+    (framed in black, and in bold in the page counter, e.g. **1–2** / 5).
+    Tag, link, duplicate and delete in the bottom bar apply to the active
+    page.
+  - ‹ › move by two pages. Turn the device back to portrait and you're
+    back to one page; turn it to landscape again and the spread returns.
+  - Works with PDF pages too.
+- **Scroll lock** (the ↕ button in the bottom bar): pages fit the width and
+  one-finger scrolling only moves **up and down**. The horizontal position
+  stays fixed, even if your finger drifts sideways.
+  - When you're zoomed in, you roll down the page without it sliding
+    sideways.
+  - Scroll well past the bottom and the **next page** follows, at the same
+    zoom and position. Scroll well past the top and the previous page shows
+    its bottom. Otherwise the page snaps so its edge sits at the screen edge.
+  - Pinch-zoom still works. Tap ↕ again to pan freely.
+- On a computer, the mouse wheel / trackpad scrolls (Ctrl + wheel zooms);
+  with scroll lock on, only vertically.
 
 **Shapes & selection**
 - **Shapes** → line / rectangle / ellipse / arrow, then drag. Endpoints snap

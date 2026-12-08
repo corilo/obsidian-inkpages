@@ -150,6 +150,16 @@ export class InkPagesView extends TextFileView {
   private btnErase: { prev: EditorTool } | null = null;
   private btnEraseOff?: () => void;
   private eraseProtect: Stroke | null = null; // see switchMidGesture
+  // ---- pages on screen (one, or two side by side) ----
+  private spreadEl?: HTMLElement;
+  private slots: Slot[] = [];
+  private spreadBtn?: HTMLElement;
+  private lockBtn?: HTMLElement;
+  private lastStageW = 0;
+  private scrollToEnd = false;
+  private keepView: { scale: number; x: number } | null = null; // page turn by scrolling
+  private wheelT: number | null = null;
+  private resizeObs?: ResizeObserver;
   // ---- eraser ----
   private eraseColor: string | null = null; // only erase strokes of this colour
   private eraseRemoved: { index: number; stroke: Stroke }[] = []; // this swipe
@@ -300,6 +310,11 @@ export class InkPagesView extends TextFileView {
     for (const t of ["touchstart", "touchmove", "touchend", "mousemove", "mouseover", "pointermove"])
       this.stageEl.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
     document.addEventListener("visibilitychange", this.onVisibility);
+    this.stageEl.addEventListener("wheel", (e) => this.onWheel(e), { passive: false });
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObs = new ResizeObserver(() => this.onStageResize());
+      this.resizeObs.observe(this.stageEl);
+    }
     this.buildFooter(root);
     this.updateToolButtons();
     await this.loadCompanionMeta();
@@ -314,6 +329,7 @@ export class InkPagesView extends TextFileView {
   }
   async onClose() {
     document.removeEventListener("visibilitychange", this.onVisibility);
+    this.resizeObs?.disconnect();
     await this.flushSave();
     await this.flushIndexSync();
     this.closePresetPop();
@@ -891,9 +907,9 @@ export class InkPagesView extends TextFileView {
   // ---- footer ---------------------------------------------------------------
   private buildFooter(root: HTMLElement) {
     const f = root.createDiv({ cls: "ip-footer" });
-    this.iconBtn(f, "chevron-left", "Previous page", () => this.go(this.current - 1));
+    this.iconBtn(f, "chevron-left", "Previous page", () => this.step(-1));
     this.pageLabelEl = f.createDiv({ cls: "ip-pagelabel", text: "1 / 1" });
-    this.iconBtn(f, "chevron-right", "Next page", () => this.go(this.current + 1));
+    this.iconBtn(f, "chevron-right", "Next page", () => this.step(1));
 
     f.createDiv({ cls: "ip-sep" });
     this.iconBtn(f, "file-plus", "Add page", (e) => this.addPageMenu(e));
@@ -909,15 +925,41 @@ export class InkPagesView extends TextFileView {
     this.iconBtn(f, "zoom-out", "Zoom out", () => this.zoomBtn(0.8));
     this.iconBtn(f, "zoom-in", "Zoom in", () => this.zoomBtn(1.25));
     this.iconBtn(f, "scan", "Fit width", () => this.initTransform(true));
+    this.lockBtn = this.iconBtn(f, "move-vertical", "Scroll lock: roll pages up and down, horizontal position fixed", () =>
+      this.toggleScrollLock()
+    );
+    this.spreadBtn = this.iconBtn(f, "book-open", "Two pages side by side (landscape)", () => this.toggleSpread());
+    this.updateViewButtons();
     this.iconBtn(f, "star", "Saved views", (e) => this.viewsMenu(e));
   }
 
   private updatePageLabel() {
-    this.pageLabelEl.setText(`${this.current + 1} / ${this.nb.pages.length}`);
+    if (!this.pageLabelEl) return;
+    const n = this.nb.pages.length;
+    if (this.slots.length > 1) {
+      const a = this.slots[0].index + 1;
+      const b = this.slots[this.slots.length - 1].index + 1;
+      // the active page is the one in bold
+      this.pageLabelEl.empty();
+      const sa = this.pageLabelEl.createSpan({ text: String(a) });
+      this.pageLabelEl.createSpan({ text: "–" });
+      const sb = this.pageLabelEl.createSpan({ text: String(b) });
+      this.pageLabelEl.createSpan({ text: ` / ${n}` });
+      (this.current + 1 === a ? sa : sb).addClass("ip-curpage");
+    } else this.pageLabelEl.setText(`${this.current + 1} / ${n}`);
+  }
+  private contentWidth() {
+    return this.spreadEl?.offsetWidth || this.bg?.width || 1;
   }
   private go(index: number) {
     if (index < 0 || index >= this.nb.pages.length) return;
     this.clearSelection();
+    // already on screen (the other page of the spread): just make it active
+    const shown = this.slots.find((x) => x.index === index);
+    if (shown && this.slots.length > 1 && this.spreadEl?.isConnected) {
+      this.activateSlot(shown);
+      return;
+    }
     this.current = index;
     void this.renderPage();
   }
@@ -932,11 +974,12 @@ export class InkPagesView extends TextFileView {
   private fitScale(): number {
     if (!this.bg) return 1;
     const { w } = this.stageSize();
-    return (w - 24) / this.bg.width;
+    return (w - 24) / this.contentWidth();
   }
   private applyTransform() {
-    if (!this.wrapper) return;
-    this.wrapper.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.scale})`;
+    const el = this.spreadEl || this.wrapper;
+    if (!el) return;
+    el.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.scale})`;
     // a finger pan/zoom while the pen is down moves the page: re-measure
     if (this.strokeRect && this.liveCanvas)
       this.strokeRect = this.liveCanvas.getBoundingClientRect();
@@ -951,8 +994,20 @@ export class InkPagesView extends TextFileView {
     if (!this.bg) return;
     const { w } = this.stageSize();
     this.scale = this.fitScale();
-    this.pan.x = Math.max(12, (w - this.bg.width * this.scale) / 2);
+    this.pan.x = Math.max(12, (w - this.contentWidth() * this.scale) / 2);
     this.pan.y = 12;
+    if (this.keepView) {
+      this.scale = this.keepView.scale;
+      this.pan.x = this.keepView.x;
+      this.keepView = null;
+    }
+    if (this.scrollToEnd) {
+      // arrived from the next page by scrolling up: show this page's bottom
+      this.scrollToEnd = false;
+      const H = this.contentHeight();
+      const { h } = this.stageSize();
+      if (H > h) this.pan.y = h - 12 - H;
+    }
     this.applyTransform();
     if (refresh) void 0;
   }
@@ -1253,6 +1308,11 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- rendering ------------------------------------------------------------
+  // One page, or two side by side ("spread") when the screen is in landscape
+  // and two-page view is on. Every page shown gets its own full set of layers;
+  // the editor works on the *active* one (its canvases/layers are what
+  // this.pageRef, this.ink, this.liveCanvas… point at). Touching the other
+  // page makes it active instantly — nothing is re-rendered.
   private async renderPage() {
     if (!this.stageEl) return;
     // Each render gets a generation number; if another render starts while we
@@ -1261,11 +1321,25 @@ export class InkPagesView extends TextFileView {
     const gen = ++this.renderGen;
     this.stageEl.empty();
     this.resetDrawState();
-    const p = this.nb.pages[this.current];
-    if (!p) return;
+    if (!this.nb.pages[this.current]) return;
+    const idxs = this.spreadActive() ? this.spreadIndices() : [this.current];
+    const spread = this.stageEl.createDiv({ cls: "ip-spread" });
+    this.spreadEl = spread;
+    this.slots = [];
+    for (const i of idxs) {
+      const slot = await this.buildSlot(spread, i, gen);
+      if (!slot || gen !== this.renderGen) return; // superseded
+      this.slots.push(slot);
+    }
+    spread.toggleClass("ip-two", this.slots.length > 1);
+    this.activateSlot(this.slots.find((x) => x.index === this.current) || this.slots[0]);
+    this.initTransform();
+  }
+  private async buildSlot(spread: HTMLElement, index: number, gen: number): Promise<Slot | null> {
+    const p = this.nb.pages[index];
     this.pageRef = p;
 
-    const wrapper = this.stageEl.createDiv({ cls: "ip-page" });
+    const wrapper = spread.createDiv({ cls: "ip-page" });
     this.wrapper = wrapper;
     const bg = wrapper.createEl("canvas", { cls: "ip-layer ip-bg" });
     const ink = wrapper.createEl("canvas", { cls: "ip-layer ip-ink" });
@@ -1282,7 +1356,7 @@ export class InkPagesView extends TextFileView {
 
     if (p.kind === "pdf") {
       const doc = await this.ensureSourceDoc();
-      if (gen !== this.renderGen) return;
+      if (gen !== this.renderGen) return null;
       if (doc && p.pdfPage) {
         try {
           const { renderPdfPage } = await import("./pdfjs");
@@ -1291,7 +1365,7 @@ export class InkPagesView extends TextFileView {
             25000,
             "the PDF page took too long to render"
           );
-          if (gen !== this.renderGen) return;
+          if (gen !== this.renderGen) return null;
           p.w = info.width;
           p.h = info.height;
           // Some e-ink WebViews finish the render but leave the canvas white
@@ -1303,7 +1377,7 @@ export class InkPagesView extends TextFileView {
               25000,
               "the PDF page took too long to render"
             );
-            if (gen !== this.renderGen) return;
+            if (gen !== this.renderGen) return null;
             const bctx = bg.getContext("2d")!;
             bctx.fillStyle = "#ffffff";
             bctx.fillRect(0, 0, bg.width, bg.height);
@@ -1320,7 +1394,7 @@ export class InkPagesView extends TextFileView {
             }
           }
         } catch (e) {
-          if (gen !== this.renderGen) return;
+          if (gen !== this.renderGen) return null;
           console.error("InkPages: render page failed", e);
           this.fallbackBlank(bg, p, errText(e));
         }
@@ -1338,7 +1412,7 @@ export class InkPagesView extends TextFileView {
       const bctx = bg.getContext("2d")!;
       if (p.template === "image" && p.bgImage) {
         const img = await loadVaultImage(this.app, p.bgImage);
-        if (gen !== this.renderGen) return;
+        if (gen !== this.renderGen) return null;
         drawPageBackground(bctx, p);
         if (!img) {
           bctx.fillStyle = "#555";
@@ -1390,7 +1464,6 @@ export class InkPagesView extends TextFileView {
     this.clipLayer = wrapper.createDiv({ cls: "ip-cliplayer" });
 
     this.redrawInk(p);
-    this.refreshMeta();
     live.onpointerdown = (e) => this.onPointerDown(e);
     live.onpointermove = (e) => this.onPointerMove(e);
     // pointerrawupdate fires as soon as input arrives (pointermove is batched
@@ -1409,8 +1482,153 @@ export class InkPagesView extends TextFileView {
       e.stopPropagation();
     };
 
-    this.initTransform();
+
+    const slot: Slot = {
+      index,
+      page: p,
+      wrapper,
+      bg,
+      ink,
+      live,
+      selBar,
+      imageLayer,
+      textLayer,
+      clipLayer: this.clipLayer!,
+    };
+    // touching the other page of a spread makes it the active one first
+    wrapper.addEventListener(
+      "pointerdown",
+      () => {
+        if (this.pageRef !== slot.page && this.activePointerId === null && this.touch.size === 0)
+          this.activateSlot(slot);
+      },
+      true
+    );
+    return slot;
+  }
+  private activateSlot(slot: Slot) {
+    if (this.pageRef && this.pageRef !== slot.page && this.selection.length) this.clearSelection();
+    this.pageRef = slot.page;
+    this.wrapper = slot.wrapper;
+    this.bg = slot.bg;
+    this.ink = slot.ink;
+    this.liveCanvas = slot.live;
+    this.selBarEl = slot.selBar;
+    this.imageLayer = slot.imageLayer;
+    this.textLayer = slot.textLayer;
+    this.clipLayer = slot.clipLayer;
+    this.current = slot.index;
+    for (const x of this.slots) x.wrapper.toggleClass("ip-page-active", x === slot && this.slots.length > 1);
+    this.updateTextLayerMode();
+    this.refreshMeta();
     this.updatePageLabel();
+  }
+
+  // ---- two pages side by side (landscape) ------------------------------------
+  private isLandscape() {
+    const { w, h } = this.stageSize();
+    return w > h * 1.05;
+  }
+  private spreadActive() {
+    return !!this.plugin.settings.spreadView && this.isLandscape() && this.nb.pages.length > 1;
+  }
+  // Book-style pairs: pages 1–2, 3–4, …
+  private spreadIndices(): number[] {
+    const start = this.current - (this.current % 2);
+    return start + 1 < this.nb.pages.length ? [start, start + 1] : [start];
+  }
+  private toggleSpread() {
+    const st = this.plugin.settings;
+    st.spreadView = !st.spreadView;
+    void this.plugin.saveSettings();
+    this.updateViewButtons();
+    void this.renderPage();
+  }
+  // Previous / next: by page, or by spread.
+  private step(dir: number) {
+    if (this.slots.length > 1 || this.spreadActive()) {
+      const start = this.current - (this.current % 2);
+      this.go(start + 2 * dir);
+    } else this.go(this.current + dir);
+  }
+  private updateViewButtons() {
+    const st = this.plugin.settings;
+    if (this.spreadBtn) {
+      this.spreadBtn.toggle(this.isLandscape());
+      this.spreadBtn.toggleClass("ip-on", !!st.spreadView);
+    }
+    this.lockBtn?.toggleClass("ip-on", !!st.scrollLock);
+  }
+  // Rotating the device (or resizing the window) changes the width: switch
+  // between one and two pages if needed, and re-fit.
+  private onStageResize() {
+    const { w } = this.stageSize();
+    if (Math.abs(w - this.lastStageW) < 2) return;
+    this.lastStageW = w;
+    this.updateViewButtons();
+    const want = this.spreadActive() ? this.spreadIndices().length : 1;
+    if (this.slots.length && want !== this.slots.length) void this.renderPage();
+    else this.initTransform();
+  }
+
+  // ---- scroll lock: roll the page up/down, horizontal position fixed --------
+  private toggleScrollLock() {
+    const st = this.plugin.settings;
+    st.scrollLock = !st.scrollLock;
+    void this.plugin.saveSettings();
+    this.updateViewButtons();
+    if (st.scrollLock) this.initTransform(); // fit width, centred
+    new Notice(st.scrollLock ? "Scroll lock on: pages roll up and down only." : "Scroll lock off: pan freely.");
+  }
+  private contentHeight() {
+    return (this.spreadEl?.offsetHeight || this.bg?.height || 0) * this.scale;
+  }
+  // After a one-finger scroll / wheel in scroll-lock mode: pulled well past
+  // the top or bottom turns to the previous / next page; otherwise snap back
+  // so the page edge sits at the screen edge.
+  private settleScroll() {
+    if (!this.plugin.settings.scrollLock) return;
+    const { h } = this.stageSize();
+    const H = this.contentHeight();
+    const top = this.pan.y;
+    const bottom = top + H;
+    const multi = this.slots.length > 1;
+    const last = multi
+      ? this.current - (this.current % 2) + 2 >= this.nb.pages.length
+      : this.current >= this.nb.pages.length - 1;
+    const first = multi ? this.current < 2 : this.current === 0;
+    // the next page keeps the zoom and horizontal position (a continuous roll)
+    if (top > h * 0.28 && !first) {
+      this.scrollToEnd = true; // show the bottom of the previous page
+      this.keepView = { scale: this.scale, x: this.pan.x };
+      this.step(-1);
+      return;
+    }
+    if (bottom < h * 0.72 && !last) {
+      this.keepView = { scale: this.scale, x: this.pan.x };
+      this.step(1);
+      return;
+    }
+    if (H <= h - 24) this.pan.y = 12;
+    else if (top > 12) this.pan.y = 12;
+    else if (bottom < h - 12) this.pan.y = h - 12 - H;
+    this.applyTransform();
+  }
+  private onWheel(e: WheelEvent) {
+    e.preventDefault();
+    const r = this.stageEl.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) {
+      this.zoomAround(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY / 300));
+      return;
+    }
+    const k = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? r.height : 1;
+    if (!this.plugin.settings.scrollLock) this.pan.x -= (e.shiftKey ? e.deltaY : e.deltaX) * k;
+    if (!e.shiftKey) this.pan.y -= e.deltaY * k;
+    this.applyTransform();
+    if (this.plugin.settings.scrollLock) {
+      if (this.wheelT) window.clearTimeout(this.wheelT);
+      this.wheelT = window.setTimeout(() => this.settleScroll(), 220);
+    }
   }
 
   // Shown when a PDF page can't be drawn. Big and centred (small grey corner
@@ -1757,7 +1975,7 @@ export class InkPagesView extends TextFileView {
       }
       this.gesturePrev = now;
     } else if (this.touch.size === 1 && this.panPrev) {
-      this.pan.x += sp.x - this.panPrev.x;
+      if (!this.plugin.settings.scrollLock) this.pan.x += sp.x - this.panPrev.x;
       this.pan.y += sp.y - this.panPrev.y;
       this.panPrev = sp;
       this.applyTransform();
@@ -1773,8 +1991,10 @@ export class InkPagesView extends TextFileView {
       this.panPrev = [...this.touch.values()][0];
       this.gesturePrev = null;
     } else if (this.touch.size === 0) {
+      const wasPan = !!this.panPrev;
       this.panPrev = null;
       this.gesturePrev = null;
+      if (wasPan) this.settleScroll();
     } else {
       this.gesturePrev = this.computePinch();
     }
@@ -3404,6 +3624,10 @@ export class InkPagesView extends TextFileView {
   }
   private updateTextLayerMode() {
     const on = this.tool === "text";
+    for (const x of this.slots) {
+      x.textLayer.toggleClass("ip-text-mode", on);
+      x.imageLayer.toggleClass("ip-img-edit", on);
+    }
     if (this.textLayer) this.textLayer.toggleClass("ip-text-mode", on);
     // In text mode, bring images to the front so they can be moved/resized;
     // otherwise they sit behind the ink so you write on top of them.
@@ -3984,6 +4208,19 @@ export class InkPagesView extends TextFileView {
 }
 
 // Fuzzy picker for choosing a note to link to.
+interface Slot {
+  index: number;
+  page: Page;
+  wrapper: HTMLElement;
+  bg: HTMLCanvasElement;
+  ink: HTMLCanvasElement;
+  live: HTMLCanvasElement;
+  selBar: HTMLElement;
+  imageLayer: HTMLElement;
+  textLayer: HTMLElement;
+  clipLayer: HTMLElement;
+}
+
 class ConfirmModal extends Modal {
   constructor(
     app: App,

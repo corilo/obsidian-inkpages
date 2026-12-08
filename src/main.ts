@@ -49,6 +49,10 @@ interface InkPagesSettings {
   penButtonErases: boolean;
   // eraser: "stroke" (touch strokes), "lasso" (draw a loop), "box" (rectangle)
   eraserMode: "stroke" | "lasso" | "box";
+  // two pages side by side when the screen is in landscape
+  spreadView: boolean;
+  // one-finger scrolling moves pages up/down only (horizontal locked)
+  scrollLock: boolean;
   // draw live ink on a screen-sized low-latency layer
   fastInk: boolean;
   // show pen latency numbers in the bottom bar
@@ -87,6 +91,8 @@ const DEFAULTS: InkPagesSettings = {
   penOnly: true,
   penButtonErases: true,
   eraserMode: "stroke",
+  spreadView: false,
+  scrollLock: false,
   fastInk: true,
   showInputStats: false,
   defaultTemplate: "lined",

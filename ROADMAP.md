@@ -71,7 +71,10 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ### Canvas & navigation
 - [ ] **18. Infinite / expandable canvas** and vertical scroll (continuous)
-  mode, in addition to paginated.
+  mode, in addition to paginated. *(v0.18: scroll lock — vertical‑only
+  scrolling that rolls into the next/previous page at the same zoom — and a
+  two‑page side‑by‑side spread in landscape. Remaining: expandable canvas,
+  true continuous multi‑page scrolling.)*
 
 ### Documents & export
 - [ ] **19. Export options** — PNG per page, plain‑text export, export a single
@@ -93,7 +96,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ---
 
-## Already shipped (v0.1 → v0.17)
+## Already shipped (v0.1 → v0.18)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -101,7 +104,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
       (deep links `#p=` / `#c=` / `#page=`, snapshots, links section) and
       page setup; v0.13 links on selections / text / pages; v0.14 pen types
       and custom colours; v0.15 side‑button eraser;
-      v0.16 writing‑latency pass; v0.17 eraser modes.
+      v0.16 writing‑latency pass; v0.17 eraser modes; v0.18 two‑page spread
+      in landscape + scroll lock.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.
