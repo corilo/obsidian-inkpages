@@ -40,6 +40,8 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   speed + tapers), felt‑tip, marker; custom colours; all identical live,
   committed and in the PDF.)*
 - [ ] **7. Eraser upgrades** — area/box eraser, erase‑by‑color, clear page.
+  *(v0.15: hold the pen's side button, or use its eraser end, to erase;
+  release to return to the previous tool.)*
 - [ ] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
   z‑order (front/back), non‑uniform resize, rotate with angle snap.
 - [ ] **9. Shape recognition** — draw a rough shape, snap it to a clean one.
@@ -85,14 +87,14 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ---
 
-## Already shipped (v0.1 → v0.14)
+## Already shipped (v0.1 → v0.15)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
       v0.12 tagging of selections / text / pages, the index‑note structure
       (deep links `#p=` / `#c=` / `#page=`, snapshots, links section) and
       page setup; v0.13 links on selections / text / pages; v0.14 pen types
-      and custom colours.
+      and custom colours; v0.15 side‑button eraser.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

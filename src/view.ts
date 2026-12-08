@@ -144,6 +144,11 @@ export class InkPagesView extends TextFileView {
 
   // drawing state (pen / mouse / finger-draw)
   private drawing = false;
+  // Temporary eraser while the pen's side button / eraser end is in use;
+  // remembers the tool to go back to.
+  private btnErase: { prev: EditorTool } | null = null;
+  private btnEraseOff?: () => void;
+  private eraseProtect: Stroke | null = null; // see switchMidGesture
   private activePointerId: number | null = null;
   private cur: number[][] = [];
   private liveIdx = 0; // how many points of `cur` are already painted on the live layer
@@ -248,6 +253,7 @@ export class InkPagesView extends TextFileView {
   async onClose() {
     await this.flushIndexSync();
     this.closePresetPop();
+    this.endButtonErase();
     this.removeKeyboardViewportFix();
     this.stageEl?.empty();
   }
@@ -1297,6 +1303,12 @@ export class InkPagesView extends TextFileView {
       );
     live.onpointerup = (e) => this.onPointerUp(e);
     live.onpointercancel = (e) => this.onPointerUp(e);
+    // pressing the pen's side button on the screen is a "right click":
+    // don't open a context menu over the page
+    live.oncontextmenu = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
 
     this.initTransform();
     this.updatePageLabel();
@@ -1370,15 +1382,105 @@ export class InkPagesView extends TextFileView {
 
   private onPointerDown(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchDown(e);
+    if (this.penButtonHeld(e, true)) this.startButtonErase();
+    else if (this.btnErase) this.endButtonErase();
     this.penDown(e);
   }
   private onPointerMove(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchMove(e);
+    if (e.pointerType === "pen" && this.plugin.settings.penButtonErases !== false) {
+      const held = this.penButtonHeld(e);
+      const mine = e.pointerId === this.activePointerId; // pen is on the page
+      const hovering = this.activePointerId === null;
+      if (held && !this.btnErase) {
+        // pressed while hovering, or in the middle of a stroke
+        if (mine) this.switchMidGesture(e, true);
+        else if (hovering) this.startButtonErase();
+      } else if (!held && this.btnErase) {
+        // released: back to the previous tool (continuing to write if the
+        // pen is still on the screen)
+        if (mine) this.switchMidGesture(e, false);
+        else if (hovering) this.endButtonErase();
+      }
+    }
     this.penMove(e);
   }
   private onPointerUp(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchUp(e);
     this.penUp(e);
+    if (this.btnErase && !this.penButtonHeld(e)) this.endButtonErase();
+  }
+
+  // ---- pen side button / eraser end -> temporary eraser ----------------------
+  // Chromium reports the barrel button as buttons & 2 and a pen's eraser end
+  // as buttons & 32 (button 5).
+  private penButtonHeld(e: PointerEvent, down = false): boolean {
+    if (e.pointerType !== "pen" || this.plugin.settings.penButtonErases === false) return false;
+    if ((e.buttons & 2) !== 0 || (e.buttons & 32) !== 0) return true;
+    return down && (e.button === 2 || e.button === 5);
+  }
+  private startButtonErase() {
+    if (this.btnErase || this.tool === "eraser") return;
+    this.btnErase = { prev: this.tool };
+    if (this.tool === "select") this.clearSelection();
+    this.tool = "eraser";
+    this.closePresetPop();
+    this.updateToolButtons();
+    // the button can be released anywhere (over the toolbar, off the page):
+    // watch every pen event until it is
+    const watch = (ev: PointerEvent) => {
+      if (ev.pointerType !== "pen" || !this.btnErase) return;
+      if (ev.pointerId === this.activePointerId) return; // pen down: handled above
+      if (!this.penButtonHeld(ev)) this.endButtonErase();
+    };
+    const leave = (ev: PointerEvent) => {
+      if (ev.pointerType === "pen" && this.activePointerId === null) this.endButtonErase();
+    };
+    document.addEventListener("pointermove", watch, true);
+    document.addEventListener("pointerup", watch, true);
+    document.addEventListener("pointerleave", leave, true);
+    this.btnEraseOff = () => {
+      document.removeEventListener("pointermove", watch, true);
+      document.removeEventListener("pointerup", watch, true);
+      document.removeEventListener("pointerleave", leave, true);
+    };
+  }
+  private endButtonErase() {
+    this.btnEraseOff?.();
+    this.btnEraseOff = undefined;
+    if (!this.btnErase) return;
+    const prev = this.btnErase.prev;
+    this.btnErase = null;
+    if (this.tool === "eraser") this.tool = prev;
+    this.updateToolButtons();
+  }
+  // The button changed while the pen is on the screen: finish what the old
+  // tool was doing, switch, and carry on from this point with the new tool.
+  private switchMidGesture(e: PointerEvent, toEraser: boolean) {
+    const id = this.activePointerId;
+    let protect = false;
+    if (toEraser && this.drawing && (this.tool === "pen" || this.tool === "highlighter")) {
+      // A short stroke here almost always means the button was pressed a
+      // moment after the pen touched down: drop it. A longer one is kept, and
+      // the eraser leaves it alone until the pen lifts (it starts right on
+      // its tip).
+      let len = 0;
+      for (let i = 1; i < this.cur.length; i++)
+        len += Math.hypot(this.cur[i][0] - this.cur[i - 1][0], this.cur[i][1] - this.cur[i - 1][1]);
+      if (len < 60) {
+        this.cur = [];
+        this.clearLive();
+      } else protect = true;
+    }
+    const before = this.pageRef?.strokes.length ?? 0;
+    this.endGesture(e);
+    if (protect && this.pageRef && this.pageRef.strokes.length > before)
+      this.eraseProtect = this.pageRef.strokes[this.pageRef.strokes.length - 1];
+    if (toEraser) this.startButtonErase();
+    else this.endButtonErase();
+    this.activePointerId = id;
+    this.beginGesture(e);
+    this.lastSampleTs = e.timeStamp;
   }
   private onRawUpdate(e: PointerEvent) {
     if (e.pointerId !== this.activePointerId || !this.drawing) return;
@@ -1551,7 +1653,7 @@ export class InkPagesView extends TextFileView {
     const radius = 22 * (this.liveCanvas!.width / PAGE_PX.a4.w);
     const removed: { index: number; stroke: Stroke }[] = [];
     for (let i = p.strokes.length - 1; i >= 0; i--)
-      if (strokeHit(p.strokes[i], x, y, radius)) {
+      if (p.strokes[i] !== this.eraseProtect && strokeHit(p.strokes[i], x, y, radius)) {
         removed.push({ index: i, stroke: p.strokes[i] });
         p.strokes.splice(i, 1);
       }
@@ -1586,6 +1688,9 @@ export class InkPagesView extends TextFileView {
     // The page can't move while the pen is down, so measure once per stroke.
     this.strokeRect = live.getBoundingClientRect();
     this.lastSampleTs = e.timeStamp;
+    this.beginGesture(e);
+  }
+  private beginGesture(e: PointerEvent) {
     let [x, y] = this.toPage(e);
 
     if (this.tool === "eraser") {
@@ -1635,6 +1740,12 @@ export class InkPagesView extends TextFileView {
     try {
       this.liveCanvas!.releasePointerCapture(e.pointerId);
     } catch (_) {}
+    this.endGesture(e);
+    this.activePointerId = null;
+    this.strokeRect = null;
+    this.eraseProtect = null;
+  }
+  private endGesture(e: PointerEvent) {
     const p = this.pageRef!;
     const [x, y] = this.toPage(e);
 
@@ -1662,8 +1773,6 @@ export class InkPagesView extends TextFileView {
     } else {
       this.finishFreeStroke(p);
     }
-    this.activePointerId = null;
-    this.strokeRect = null;
   }
 
   private resetDrawState() {

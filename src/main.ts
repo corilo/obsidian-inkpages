@@ -45,6 +45,8 @@ interface InkPagesSettings {
   assetFolder: string;
   showTagMarkers: boolean;
   penOnly: boolean;
+  // holding the pen's side button (or using its eraser end) erases
+  penButtonErases: boolean;
   defaultTemplate: TemplateId;
   defaultPageSize: PageSize;
   onlineOCR: boolean;
@@ -77,6 +79,7 @@ const DEFAULTS: InkPagesSettings = {
   assetFolder: "InkPages",
   showTagMarkers: true,
   penOnly: true,
+  penButtonErases: true,
   defaultTemplate: "lined",
   defaultPageSize: "a4",
   onlineOCR: false,
@@ -445,6 +448,21 @@ class InkPagesSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.penOnly).onChange(async (v) => {
           this.plugin.settings.penOnly = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Pen button erases")
+      .setDesc(
+        "Press and hold the stylus side button (or turn the pen around to its eraser end, " +
+          "if it has one) to erase; let go and you're back on the tool you were using. " +
+          "If nothing happens on a Boox, check that the system isn't using the side button " +
+          "for something else."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.penButtonErases !== false).onChange(async (v) => {
+          this.plugin.settings.penButtonErases = v;
           await this.plugin.saveSettings();
         })
       );

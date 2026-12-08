@@ -186,6 +186,18 @@ the correctly-named `inkpages/` folder — just unzip it into
 
 **Writing**
 - The eraser removes whole strokes it touches (fast and clean on e-ink).
+- **Pen button = eraser**: press and hold the stylus **side button**
+  (Wacom EMR pens such as the BOOX Pen) and the pen erases. Let go and
+  you're back on the tool you were using (pen, marker, shape or lasso).
+  - The Erase button lights up while the side button is held, whether the
+    pen is hovering or touching the screen.
+  - Pressing or releasing the button mid-stroke switches right there. A
+    short line drawn just before you pressed is dropped, because that
+    usually means you pressed a moment late.
+  - Pens with an **eraser end** work the same way: flip the pen and erase.
+  - Turn this off with *Settings → Pen button erases*. If nothing happens on
+    a Boox, the system may be using the side button for something else;
+    check the stylus settings in the Boox system settings.
 - Ink is drawn exactly the same while you write and after you lift the pen,
   so strokes don't change shape when you finish them.
 - **Speed tip for Boox**: open *E-Ink Center* (pull-down shade → the
