@@ -295,12 +295,11 @@
 }
 :root body .ip-stats {
   font-size: 11px;
+  line-height: 1.25;
   color: #444;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 46%;
+  white-space: normal;
+  max-width: 58%;
 }
 :root body .ip-live {
   position: absolute;

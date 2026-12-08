@@ -262,9 +262,18 @@ the correctly-named `inkpages/` folder — just unzip it into
     the rest is Android's WebView compositor and the e-ink refresh. That is
     why the refresh mode above matters most. BOOX's own Notes app draws through
     a native pen path that web apps such as Obsidian can't use.
+  - **More pen samples on Boox** (v0.22.1): Obsidian's WebView on Boox gives
+    all the pen samples batched into one event the same timestamp. InkPages
+    used to keep only the first (oldest) sample of each batch, about 39 per
+    second, so strokes had fewer points and the ink was drawn up to a frame
+    behind the pen. Every sample is kept now; duplicates are recognised by
+    time *and* position.
   - *Settings → Show pen latency stats* prints, after each stroke, how long
     pen events waited (`wait avg/max`), the draw time, the pen's sample
-    rate and whether the low-latency layer is active. *Settings →
+    rate (and samples per event, with "same-time" when a batch shares one
+    timestamp), how many raw / move events arrived, the screen's frame rate
+    while you wrote and its longest gap, and whether the low-latency layer is
+    active. *Settings →
     Low-latency ink* turns the layer off, to compare.
   - **Erasing and moving a selection repaint only the area that changed**
     (v0.19). Before, every eraser frame and every step of a lasso move,

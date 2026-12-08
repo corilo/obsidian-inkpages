@@ -247,7 +247,13 @@ export class InkPagesView extends TextFileView {
   };
   // ---- input stats ----
   private statsEl?: HTMLElement;
-  private stats = { n: 0, samples: 0, waitSum: 0, waitMax: 0, drawSum: 0, t0: 0, t1: 0 };
+  private stats = InkPagesView.freshStats(0);
+  private static freshStats(t0: number) {
+    return {
+      n: 0, samples: 0, waitSum: 0, waitMax: 0, drawSum: 0, t0, t1: 0,
+      raw: 0, move: 0, listSum: 0, sameTs: 0, frames: 0, gapMax: 0, lastFrame: 0,
+    };
+  }
   redrawCount = { full: 0, part: 0 }; // read by tests
   private activePointerId: number | null = null;
   private cur: number[][] = [];
@@ -2177,6 +2183,40 @@ export class InkPagesView extends TextFileView {
   // Add the (coalesced) samples of an event that we haven't seen yet, then
   // paint just the new part of the stroke.
   private lastSampleTs = -1;
+  // Samples already taken this stroke. Some WebViews give every coalesced
+  // sample of a batch the same timestamp as the event, so "newer timestamp"
+  // alone would keep only the oldest sample of each batch and drop the rest
+  // (fewer points, and ink a frame behind). A sample is "seen" by its
+  // timestamp *and* position; pointerrawupdate and pointermove deliver the
+  // same samples, which this also de-duplicates.
+  private seenSamples: string[] = [];
+  private seenSet = new Set<string>();
+  private resetSeen() {
+    this.seenSamples = [];
+    this.seenSet.clear();
+  }
+  private markSeen(ev: PointerEvent): boolean {
+    const key = ev.timeStamp + ":" + ev.clientX + ":" + ev.clientY;
+    if (this.seenSet.has(key)) return false;
+    this.seenSet.add(key);
+    this.seenSamples.push(key);
+    if (this.seenSamples.length > 256) this.seenSet.delete(this.seenSamples.shift()!);
+    return true;
+  }
+  // stats only: display frames while the pen is down
+  private frameLoop = 0;
+  private countFrames() {
+    const id = ++this.frameLoop; // one loop per stroke
+    const tick = (t: number) => {
+      if (!this.drawing || id !== this.frameLoop) return;
+      const st = this.stats;
+      if (st.lastFrame) st.gapMax = Math.max(st.gapMax, t - st.lastFrame);
+      st.lastFrame = t;
+      st.frames++;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
   private ingestSamples(e: PointerEvent) {
     const list: PointerEvent[] =
       (e as any).getCoalescedEvents && (e as any).getCoalescedEvents().length
@@ -2190,8 +2230,13 @@ export class InkPagesView extends TextFileView {
     this.stats.waitSum += wait;
     if (wait > this.stats.waitMax) this.stats.waitMax = wait;
     this.stats.t1 = now;
+    if (e.type === "pointerrawupdate") this.stats.raw++;
+    else this.stats.move++;
+    this.stats.listSum += list.length;
+    if (list.length > 1 && list[0].timeStamp === list[list.length - 1].timeStamp) this.stats.sameTs++;
     for (const ev of list) {
-      if (ev.timeStamp <= this.lastSampleTs) continue;
+      if (ev.timeStamp < this.lastSampleTs) continue; // older than what we have
+      if (!this.markSeen(ev)) continue;
       this.lastSampleTs = ev.timeStamp;
       this.pushPoint(ev);
       const q = this.cur[this.cur.length - 1];
@@ -2308,7 +2353,8 @@ export class InkPagesView extends TextFileView {
     this.liveIdx = 0;
     this.fastOn = this.fastWanted() && this.fastBegin();
     if (this.fastOn) this.fastClearPending = false; // keep earlier strokes until this one ends
-    this.stats = { n: 0, samples: 0, waitSum: 0, waitMax: 0, drawSum: 0, t0: performance.now(), t1: 0 };
+    this.stats = InkPagesView.freshStats(performance.now());
+    if (this.plugin.settings.showInputStats) this.countFrames();
     this.drawFreeLive();
   }
   // Paint only what's new since the last call: O(new points) per event.
@@ -2613,6 +2659,8 @@ export class InkPagesView extends TextFileView {
     // The page can't move while the pen is down, so measure once per stroke.
     this.strokeRect = live.getBoundingClientRect();
     this.lastSampleTs = e.timeStamp;
+    this.resetSeen();
+    this.markSeen(e);
     this.lastInputAt = performance.now();
     this.beginGesture(e);
   }
@@ -2782,9 +2830,14 @@ export class InkPagesView extends TextFileView {
     const secs = Math.max(0.001, ((s.t1 || performance.now()) - s.t0) / 1000);
     const attrs = (this.fastCtx as any)?.getContextAttributes?.();
     const mode = this.plugin.settings.fastInk === false ? "page layer" : attrs?.desynchronized ? "low-latency ✓" : "fast layer (no desync)";
+    const ev = s.raw + s.move;
     this.statsEl.setText(
       `wait ${(s.waitSum / s.n).toFixed(1)}/${s.waitMax.toFixed(0)}ms · draw ${(s.drawSum / s.n).toFixed(2)}ms · ` +
-        `${Math.round(s.samples / secs)} samples/s · ${mode}${"onpointerrawupdate" in window ? " · raw" : ""}`
+        `${Math.round(s.samples / secs)} samples/s (${(s.listSum / Math.max(1, ev)).toFixed(1)}/event` +
+        `${s.sameTs ? `, ${s.sameTs} same-time` : ""}) · ` +
+        `events raw ${s.raw}/move ${s.move} · ` +
+        (s.frames ? `${Math.round(s.frames / secs)} fps, max gap ${Math.round(s.gapMax)}ms · ` : "") +
+        `${mode}`
     );
   }
   private commitStroke(p: Page, stroke: Stroke) {
