@@ -7,6 +7,7 @@ import {
   Platform,
   TFile,
   FuzzySuggestModal,
+  Modal,
   setIcon,
   normalizePath,
 } from "obsidian";
@@ -149,6 +150,11 @@ export class InkPagesView extends TextFileView {
   private btnErase: { prev: EditorTool } | null = null;
   private btnEraseOff?: () => void;
   private eraseProtect: Stroke | null = null; // see switchMidGesture
+  // ---- eraser ----
+  private eraseColor: string | null = null; // only erase strokes of this colour
+  private eraseRemoved: { index: number; stroke: Stroke }[] = []; // this swipe
+  private eraseArea: number[][] | null = null; // loop / box being drawn
+  private inkRedrawQueued = false;
   // ---- low-latency ink layer (screen space, see fastBegin) ----
   private fastInk?: HTMLCanvasElement;
   private fastCtx?: CanvasRenderingContext2D;
@@ -752,7 +758,13 @@ export class InkPagesView extends TextFileView {
       "highlighter"
     );
     this.sideBtn(side, "shapes", "Shapes", (e) => this.shapeMenu(e), "shape");
-    this.sideBtn(side, "eraser", "Erase", () => this.setTool("eraser"), "eraser");
+    const er = this.sideBtn(side, "eraser", "Erase", (e) => {
+      // like the pen presets: first tap picks the eraser, tapping it again
+      // opens its options
+      if (this.tool === "eraser" && !this.btnErase) this.eraserMenu(e);
+      else this.setTool("eraser");
+    }, "eraser");
+    er.createDiv({ cls: "ip-sidebtn-dot" });
     this.sideBtn(side, "lasso", "Select", () => this.setTool("select"), "select");
     this.sideBtn(side, "type", "Text", () => this.setTool("text"), "text");
     side.createDiv({ cls: "ip-side-sep" });
@@ -827,6 +839,29 @@ export class InkPagesView extends TextFileView {
   private updateToolButtons() {
     for (const t of ["pen", "highlighter", "eraser", "shape", "select", "text"])
       this.toolButtons[t]?.toggleClass("ip-active", this.tool === t);
+    const eb = this.toolButtons["eraser"];
+    if (eb) {
+      const mode = this.plugin.settings.eraserMode || "stroke";
+      if (eb.dataset.mode !== mode) {
+        eb.dataset.mode = mode;
+        const ic = eb.querySelector(".ip-sidebtn-ic") as HTMLElement | null;
+        if (ic) {
+          ic.empty();
+          setIcon(ic, mode === "lasso" ? "circle-dashed" : mode === "box" ? "square-dashed" : "eraser");
+        }
+      }
+      const dot = eb.querySelector(".ip-sidebtn-dot") as HTMLElement | null;
+      if (dot) {
+        dot.toggle(!!this.eraseColor);
+        if (this.eraseColor) dot.style.background = this.eraseColor;
+      }
+      eb.setAttr(
+        "aria-label",
+        `Erase (${mode === "lasso" ? "area" : mode === "box" ? "box" : "strokes"}${
+          this.eraseColor ? ", only " + colorName(this.eraseColor).toLowerCase() : ""
+        })`
+      );
+    }
     this.renderPresets();
   }
   private setTool(t: EditorTool) {
@@ -1845,28 +1880,192 @@ export class InkPagesView extends TextFileView {
     const p = this.pageRef!;
     const radius = 22 * (this.liveCanvas!.width / PAGE_PX.a4.w);
     const removed: { index: number; stroke: Stroke }[] = [];
+    for (let i = p.strokes.length - 1; i >= 0; i--) {
+      const s = p.strokes[i];
+      if (s !== this.eraseProtect && this.colorOk(s) && strokeHit(s, x, y, radius)) {
+        removed.push({ index: i, stroke: s });
+        p.strokes.splice(i, 1);
+      }
+    }
+    if (removed.length) {
+      // one undo step per swipe (pushed on pen-up); redraw at most once a frame
+      this.eraseRemoved.push(...removed);
+      this.queueInkRedraw();
+    }
+  }
+
+  // ---- eraser modes, colour filter, clear page --------------------------------
+  private eraserMode() {
+    return this.plugin.settings.eraserMode || "stroke";
+  }
+  private colorOk(s: Stroke) {
+    return !this.eraseColor || s.color.toLowerCase() === this.eraseColor;
+  }
+  private queueInkRedraw() {
+    if (this.inkRedrawQueued) return;
+    this.inkRedrawQueued = true;
+    requestAnimationFrame(() => {
+      this.inkRedrawQueued = false;
+      if (this.pageRef) this.redrawInk(this.pageRef);
+    });
+  }
+  // Remove the strokes matching `pred`; returns them with their indices
+  // (in removal order, which undo replays backwards).
+  private removeStrokes(p: Page, pred: (s: Stroke) => boolean) {
+    const removed: { index: number; stroke: Stroke }[] = [];
     for (let i = p.strokes.length - 1; i >= 0; i--)
-      if (p.strokes[i] !== this.eraseProtect && strokeHit(p.strokes[i], x, y, radius)) {
+      if (pred(p.strokes[i])) {
         removed.push({ index: i, stroke: p.strokes[i] });
         p.strokes.splice(i, 1);
       }
-    if (removed.length) {
-      this.redrawInk(p);
-      this.pushUndo({
-        page: p,
-        undo: () =>
-          removed
-            .slice()
-            .sort((a, b) => a.index - b.index)
-            .forEach((r) => p.strokes.splice(r.index, 0, r.stroke)),
-        do: () =>
-          removed.forEach((r) => {
-            const i = p.strokes.indexOf(r.stroke);
-            if (i >= 0) p.strokes.splice(i, 1);
-          }),
-      });
-      this.markDirty();
+    return removed;
+  }
+  private pushEraseUndo(p: Page, removed: { index: number; stroke: Stroke }[]) {
+    if (!removed.length) return;
+    const list = removed.slice();
+    this.pushUndo({
+      page: p,
+      undo: () => list.slice().reverse().forEach((r) => p.strokes.splice(r.index, 0, r.stroke)),
+      do: () =>
+        list.forEach((r) => {
+          const i = p.strokes.indexOf(r.stroke);
+          if (i >= 0) p.strokes.splice(i, 1);
+        }),
+    });
+    this.markDirty();
+  }
+  // Pen-up (or a side-button change) ends an eraser gesture.
+  private finishErase(p: Page) {
+    if (this.eraseArea) {
+      const area = this.eraseArea;
+      this.eraseArea = null;
+      this.clearLive(false);
+      let poly: number[][] | null = null;
+      if (this.eraserMode() === "box" && area.length >= 2) {
+        const [a, b] = area;
+        poly = [a, [b[0], a[1]], b, [a[0], b[1]]];
+      } else if (area.length >= 3) poly = area;
+      if (poly) {
+        // a stroke goes if at least half of it is inside the area
+        const removed = this.removeStrokes(p, (s) => {
+          if (s === this.eraseProtect || !this.colorOk(s) || !s.points.length) return false;
+          let inside = 0;
+          for (const pt of s.points) if (this.pointInPoly(poly!, pt[0], pt[1])) inside++;
+          return inside / s.points.length >= 0.5;
+        });
+        this.eraseRemoved.push(...removed);
+      }
     }
+    if (this.eraseRemoved.length) {
+      this.redrawInk(p);
+      this.pushEraseUndo(p, this.eraseRemoved);
+    }
+    this.eraseRemoved = [];
+  }
+  private drawEraseArea() {
+    const a = this.eraseArea;
+    if (!this.liveCanvas || !a) return;
+    const ctx = this.liveCtx();
+    ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
+    ctx.save();
+    ctx.strokeStyle = "#c62828";
+    ctx.fillStyle = "rgba(198, 40, 40, 0.08)";
+    ctx.setLineDash([10 / this.scale, 6 / this.scale]);
+    ctx.lineWidth = 2.5 / this.scale;
+    ctx.beginPath();
+    if (this.eraserMode() === "box") {
+      const b = a[1] || a[0];
+      ctx.rect(Math.min(a[0][0], b[0]), Math.min(a[0][1], b[1]), Math.abs(b[0] - a[0][0]), Math.abs(b[1] - a[0][1]));
+    } else {
+      ctx.moveTo(a[0][0], a[0][1]);
+      for (let i = 1; i < a.length; i++) ctx.lineTo(a[i][0], a[i][1]);
+      ctx.closePath();
+    }
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Colours used on this page, most-used first.
+  private pageColors(p: Page): string[] {
+    const n = new Map<string, number>();
+    for (const s of p.strokes) {
+      const c = s.color.toLowerCase();
+      n.set(c, (n.get(c) || 0) + 1);
+    }
+    return [...n.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]);
+  }
+  private colorTitle(hex: string) {
+    const name = colorName(hex);
+    return name === "Custom" ? hex.toUpperCase() : name;
+  }
+  private eraserMenu(e: MouseEvent) {
+    const st = this.plugin.settings;
+    const p = this.pageRef;
+    const m = new Menu();
+    const mode = (k: "stroke" | "lasso" | "box", title: string, icon: string) =>
+      m.addItem((i) =>
+        i.setTitle(title).setIcon(icon).setChecked(this.eraserMode() === k).onClick(() => {
+          st.eraserMode = k;
+          void this.plugin.saveSettings();
+          this.setTool("eraser");
+        })
+      );
+    mode("stroke", "Stroke eraser — touch a stroke to erase it", "eraser");
+    mode("lasso", "Area eraser — draw a loop around what to erase", "circle-dashed");
+    mode("box", "Box eraser — drag a rectangle", "square-dashed");
+    m.addSeparator();
+    m.addItem((i) =>
+      i.setTitle("Erase every colour").setIcon("palette").setChecked(!this.eraseColor).onClick(() => {
+        this.eraseColor = null;
+        this.updateToolButtons();
+      })
+    );
+    const colors = p ? this.pageColors(p) : [];
+    if (this.eraseColor && !colors.includes(this.eraseColor)) colors.unshift(this.eraseColor);
+    for (const c of colors.slice(0, 8))
+      m.addItem((i) =>
+        i
+          .setTitle(`Only erase ${this.colorTitle(c).toLowerCase()} ink`)
+          .setIcon("droplet")
+          .setChecked(this.eraseColor === c)
+          .onClick(() => {
+            this.eraseColor = c;
+            this.setTool("eraser");
+          })
+      );
+    m.addSeparator();
+    const what = this.eraseColor ? `all ${this.colorTitle(this.eraseColor).toLowerCase()} ink` : "all ink";
+    m.addItem((i) =>
+      i
+        .setTitle(`Clear ${what} on this page…`)
+        .setIcon("trash-2")
+        .onClick(() => this.clearPageFlow())
+    );
+    m.showAtMouseEvent(e);
+  }
+  private clearPageFlow() {
+    const p = this.pageRef;
+    if (!p) return;
+    const color = this.eraseColor;
+    const count = p.strokes.filter((s) => !color || s.color.toLowerCase() === color).length;
+    if (!count) {
+      new Notice(color ? `No ${this.colorTitle(color).toLowerCase()} ink on this page.` : "This page has no ink.");
+      return;
+    }
+    const what = color ? `${this.colorTitle(color).toLowerCase()} ink` : "ink";
+    new ConfirmModal(
+      this.app,
+      `Clear ${what} on page ${this.current + 1}?`,
+      `This removes ${count} stroke${count === 1 ? "" : "s"}. Text boxes and images stay. Undo brings the ink back.`,
+      "Clear",
+      () => {
+        const removed = this.removeStrokes(p, (s) => !color || s.color.toLowerCase() === color);
+        this.clearSelection();
+        this.redrawInk(p);
+        this.pushEraseUndo(p, removed);
+        new Notice(`Cleared ${removed.length} stroke${removed.length === 1 ? "" : "s"}. Undo restores them.`);
+      }
+    ).open();
   }
 
   private penDown(e: PointerEvent) {
@@ -1889,7 +2088,12 @@ export class InkPagesView extends TextFileView {
 
     if (this.tool === "eraser") {
       this.drawing = true;
-      this.eraseAt(x, y);
+      this.eraseRemoved = [];
+      if (this.eraserMode() === "stroke") this.eraseAt(x, y);
+      else {
+        this.eraseArea = [[x, y]];
+        this.drawEraseArea();
+      }
     } else if (this.tool === "shape") {
       this.drawing = true;
       [x, y] = this.snapPt(x, y);
@@ -1911,7 +2115,12 @@ export class InkPagesView extends TextFileView {
     const [x, y] = this.toPage(e);
 
     if (this.tool === "eraser") {
-      if (this.drawing) this.eraseAt(x, y);
+      if (!this.drawing) return;
+      if (this.eraseArea) {
+        if (this.eraserMode() === "box") this.eraseArea = [this.eraseArea[0], [x, y]];
+        else this.eraseArea.push([x, y]);
+        this.drawEraseArea();
+      } else this.eraseAt(x, y);
     } else if (this.tool === "shape") {
       if (this.drawing) {
         let [ex, ey] = this.snapPt(x, y);
@@ -1944,6 +2153,7 @@ export class InkPagesView extends TextFileView {
     const [x, y] = this.toPage(e);
 
     if (this.tool === "eraser") {
+      if (this.drawing) this.finishErase(p);
       this.drawing = false;
     } else if (this.tool === "shape") {
       if (this.drawing && this.shapeStart) {
@@ -3774,6 +3984,35 @@ export class InkPagesView extends TextFileView {
 }
 
 // Fuzzy picker for choosing a note to link to.
+class ConfirmModal extends Modal {
+  constructor(
+    app: App,
+    private heading: string,
+    private body: string,
+    private cta: string,
+    private onYes: () => void
+  ) {
+    super(app);
+  }
+  onOpen() {
+    const { contentEl } = this;
+    contentEl.addClass("ip-confirm");
+    contentEl.createEl("h3", { text: this.heading });
+    contentEl.createEl("p", { text: this.body });
+    const row = contentEl.createDiv({ cls: "ip-confirm-row" });
+    const no = row.createEl("button", { text: "Cancel" });
+    no.onclick = () => this.close();
+    const yes = row.createEl("button", { text: this.cta, cls: "mod-warning" });
+    yes.onclick = () => {
+      this.close();
+      this.onYes();
+    };
+  }
+  onClose() {
+    this.contentEl.empty();
+  }
+}
+
 class NoteLinkModal extends FuzzySuggestModal<TFile> {
   constructor(
     app: App,

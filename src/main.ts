@@ -47,6 +47,8 @@ interface InkPagesSettings {
   penOnly: boolean;
   // holding the pen's side button (or using its eraser end) erases
   penButtonErases: boolean;
+  // eraser: "stroke" (touch strokes), "lasso" (draw a loop), "box" (rectangle)
+  eraserMode: "stroke" | "lasso" | "box";
   // draw live ink on a screen-sized low-latency layer
   fastInk: boolean;
   // show pen latency numbers in the bottom bar
@@ -84,6 +86,7 @@ const DEFAULTS: InkPagesSettings = {
   showTagMarkers: true,
   penOnly: true,
   penButtonErases: true,
+  eraserMode: "stroke",
   fastInk: true,
   showInputStats: false,
   defaultTemplate: "lined",
@@ -246,6 +249,7 @@ export default class InkPagesPlugin extends Plugin {
     this.settings.customColors = (Array.isArray(this.settings.customColors) ? this.settings.customColors : [])
       .filter((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
       .slice(0, 8);
+    if (!["stroke", "lasso", "box"].includes(this.settings.eraserMode)) this.settings.eraserMode = "stroke";
     if (!this.settings.presets.some((p) => p.id === this.settings.activePreset))
       this.settings.activePreset = this.settings.presets[0].id;
   }

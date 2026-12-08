@@ -185,7 +185,22 @@ the correctly-named `inkpages/` folder — just unzip it into
   preset you used. *Settings → Reset presets* restores the defaults.
 
 **Writing**
-- The eraser removes whole strokes it touches (fast and clean on e-ink).
+- **Eraser**: tap **Erase** in the left rail to pick it, and tap it again
+  for its options:
+  - **Stroke eraser**: removes whole strokes it touches (fast and clean on
+    e-ink).
+  - **Area eraser**: draw a loop around what to erase. Every stroke that is
+    at least half inside the loop is removed when you lift the pen.
+  - **Box eraser**: drag a rectangle, same rule.
+  - **Only erase one colour**: pick a colour used on the page (e.g. *Only
+    erase red ink*) and every eraser mode leaves the other colours alone.
+    A coloured dot on the Erase button shows the filter is on; *Erase
+    every colour* turns it off.
+  - **Clear all ink on this page…** (or *all red ink…* with a filter):
+    asks first. Text boxes and images stay.
+  - Each eraser swipe, loop, box or clear is **one undo step**.
+  - The Erase button's icon shows the mode, and the pen's side button uses
+    the same mode and colour filter.
 - **Pen button = eraser**: press and hold the stylus **side button**
   (Wacom EMR pens such as the BOOX Pen) and the pen erases. Let go and
   you're back on the tool you were using (pen, marker, shape or lasso).
