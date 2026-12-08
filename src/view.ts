@@ -32,7 +32,19 @@ import {
 } from "./model";
 import { TEMPLATE_LABELS, TEMPLATE_GROUPS } from "./templates";
 import { TemplateGalleryModal, ApplyScope, PageSetup } from "./templates-modal";
-import { drawStroke, strokeHit, drawPenPieces, completePieces, penOpts, PenType } from "./ink";
+import {
+  drawStroke,
+  strokeHit,
+  drawPenPieces,
+  completePieces,
+  penOpts,
+  PenType,
+  Rect,
+  strokeBounds,
+  forgetBounds,
+  unionRect,
+  rectsOverlap,
+} from "./ink";
 import { withTimeout, errText } from "./util";
 import {
   buildIndexBlock,
@@ -165,6 +177,12 @@ export class InkPagesView extends TextFileView {
   private eraseRemoved: { index: number; stroke: Stroke }[] = []; // this swipe
   private eraseArea: number[][] | null = null; // loop / box being drawn
   private inkRedrawQueued = false;
+  private inkDirty: Rect | null = null; // area the queued redraw must repaint
+  // While a selection is being moved/resized/rotated its strokes are taken
+  // off the page ink and drawn on the live layer; liftRect is where they were.
+  private lifted = false;
+  private liftRect: Rect | null = null;
+  private scratch?: HTMLCanvasElement;
   // ---- low-latency ink layer (screen space, see fastBegin) ----
   private fastInk?: HTMLCanvasElement;
   private fastCtx?: CanvasRenderingContext2D;
@@ -183,6 +201,7 @@ export class InkPagesView extends TextFileView {
   // ---- input stats ----
   private statsEl?: HTMLElement;
   private stats = { n: 0, samples: 0, waitSum: 0, waitMax: 0, drawSum: 0, t0: 0, t1: 0 };
+  redrawCount = { full: 0, part: 0 }; // read by tests
   private activePointerId: number | null = null;
   private cur: number[][] = [];
   private liveIdx = 0; // how many points of `cur` are already painted on the live layer
@@ -1674,6 +1693,50 @@ export class InkPagesView extends TextFileView {
     ctx.clearRect(0, 0, this.ink.width, this.ink.height);
     for (const s of p.strokes) drawStroke(ctx, s);
     this.renderClipLayer(p);
+    this.redrawCount.full++;
+  }
+  // Repaint only `r` (page px): clear it and redraw, in order, the strokes
+  // that overlap it, clipped to it. Same pixels as a full redraw, because
+  // every stroke that can touch the area is redrawn in the same order (the
+  // pencil grain is anchored to the page, so it lines up too). Strokes in
+  // `skip` are left out (a lifted selection).
+  private redrawInkRect(p: Page, r: Rect | null, skip?: Set<Stroke>, clips = false) {
+    if (!this.ink || !r) return;
+    if (!this.drawing) this.fastClearNow();
+    const W = this.ink.width,
+      H = this.ink.height;
+    const x0 = Math.max(0, Math.floor(r[0])),
+      y0 = Math.max(0, Math.floor(r[1])),
+      x1 = Math.min(W, Math.ceil(r[2])),
+      y1 = Math.min(H, Math.ceil(r[3]));
+    if (x1 <= x0 || y1 <= y0) return;
+    if (!skip && (x1 - x0) * (y1 - y0) > W * H * 0.6) {
+      this.redrawInk(p); // most of the page anyway
+      return;
+    }
+    const area: Rect = [x0, y0, x1, y1];
+    // Drawn on a page-sized scratch canvas at the same coordinates, then the
+    // area is copied in. (Clipping, or drawing shifted onto a smaller canvas,
+    // makes the browser antialias stroke edges slightly differently; this way
+    // the pixels are exactly those of a full redraw.)
+    const w = x1 - x0,
+      h = y1 - y0;
+    const sc = (this.scratch ??= document.createElement("canvas"));
+    if (sc.width !== W || sc.height !== H) {
+      sc.width = W;
+      sc.height = H;
+    }
+    const sx = sc.getContext("2d")!;
+    sx.clearRect(x0, y0, w, h);
+    for (const s of p.strokes) {
+      if (skip && skip.has(s)) continue;
+      if (rectsOverlap(strokeBounds(s), area)) drawStroke(sx, s);
+    }
+    const ctx = this.ink.getContext("2d")!;
+    ctx.clearRect(x0, y0, w, h);
+    ctx.drawImage(sc, x0, y0, w, h, x0, y0, w, h);
+    if (clips) this.renderClipLayer(p);
+    this.redrawCount.part++;
   }
   private clearLive(fast = true) {
     if (fast) this.fastClearNow();
@@ -2108,8 +2171,10 @@ export class InkPagesView extends TextFileView {
       }
     }
     if (removed.length) {
-      // one undo step per swipe (pushed on pen-up); redraw at most once a frame
+      // one undo step per swipe (pushed on pen-up); repaint only where the
+      // removed strokes were, at most once a frame
       this.eraseRemoved.push(...removed);
+      for (const r of removed) this.inkDirty = unionRect(this.inkDirty, strokeBounds(r.stroke));
       this.queueInkRedraw();
     }
   }
@@ -2126,7 +2191,12 @@ export class InkPagesView extends TextFileView {
     this.inkRedrawQueued = true;
     requestAnimationFrame(() => {
       this.inkRedrawQueued = false;
-      if (this.pageRef) this.redrawInk(this.pageRef);
+      const r = this.inkDirty;
+      this.inkDirty = null;
+      if (this.pageRef) {
+        if (r) this.redrawInkRect(this.pageRef, r, undefined, this.eraseRemoved.some((x) => x.stroke.cid));
+        else this.redrawInk(this.pageRef);
+      }
     });
   }
   // Remove the strokes matching `pred`; returns them with their indices
@@ -2174,10 +2244,17 @@ export class InkPagesView extends TextFileView {
           return inside / s.points.length >= 0.5;
         });
         this.eraseRemoved.push(...removed);
+        let r: Rect | null = null;
+        for (const x of removed) r = unionRect(r, strokeBounds(x.stroke));
+        this.redrawInkRect(p, r, undefined, removed.some((x) => x.stroke.cid));
       }
     }
     if (this.eraseRemoved.length) {
-      this.redrawInk(p);
+      // a stroke-mode swipe's last frame may still be queued: paint it now
+      if (this.inkDirty) {
+        this.redrawInkRect(p, this.inkDirty, undefined, this.eraseRemoved.some((x) => x.stroke.cid));
+        this.inkDirty = null;
+      }
       this.pushEraseUndo(p, this.eraseRemoved);
     }
     this.eraseRemoved = [];
@@ -2545,19 +2622,21 @@ export class InkPagesView extends TextFileView {
     this.drawLasso();
   }
   private handleSelectMove(x: number, y: number) {
+    if (this.transform || this.moving) this.liftSelection();
     if (this.transform) {
       this.applyTransformMove(x, y);
     } else if (this.moving) {
       const dx = x - this.moveLast[0];
       const dy = y - this.moveLast[1];
-      for (const s of this.selection)
+      for (const s of this.selection) {
         for (const pt of s.points) {
           pt[0] += dx;
           pt[1] += dy;
         }
+        forgetBounds(s);
+      }
       this.moveLast = [x, y];
       this.moveTotal = [this.moveTotal[0] + dx, this.moveTotal[1] + dy];
-      this.redrawInk(this.pageRef!);
       this.drawSelChrome();
     } else if (this.lasso) {
       this.lasso.push([x, y]);
@@ -2569,8 +2648,12 @@ export class InkPagesView extends TextFileView {
     if (this.transform) {
       this.commitTransform(p);
       this.transform = null;
+      this.dropSelection();
+      this.drawSelChrome();
     } else if (this.moving) {
       this.moving = false;
+      this.dropSelection();
+      this.drawSelChrome();
       const [dx, dy] = this.moveTotal;
       if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
         const sel = this.selection.slice();
@@ -2588,11 +2671,13 @@ export class InkPagesView extends TextFileView {
   }
 
   private shiftStrokes(strokes: Stroke[], dx: number, dy: number) {
-    for (const s of strokes)
+    for (const s of strokes) {
       for (const pt of s.points) {
         pt[0] += dx;
         pt[1] += dy;
       }
+      forgetBounds(s);
+    }
     this.redrawInk(this.pageRef!);
     this.drawSelChrome();
   }
@@ -2633,8 +2718,28 @@ export class InkPagesView extends TextFileView {
         });
       });
     }
-    this.redrawInk(this.pageRef!);
     this.drawSelChrome();
+  }
+  // Take the selected strokes off the page ink (repainting only where they
+  // were) so a move/resize/rotate redraws just them, on the live layer.
+  private liftSelection() {
+    if (this.lifted || !this.selection.length || !this.pageRef) return;
+    let r: Rect | null = null;
+    for (const s of this.selection) r = unionRect(r, strokeBounds(s));
+    this.lifted = true;
+    this.liftRect = r;
+    this.redrawInkRect(this.pageRef, r, new Set(this.selection));
+  }
+  // Put them back: repaint where they were and where they are now.
+  private dropSelection() {
+    if (!this.lifted) return;
+    this.lifted = false;
+    let r = this.liftRect;
+    this.liftRect = null;
+    const p = this.pageRef;
+    if (!p) return;
+    for (const s of this.selection) r = unionRect(r, strokeBounds(s));
+    this.redrawInkRect(p, r, undefined, this.selection.some((s) => s.cid));
   }
   private commitTransform(p: Page) {
     const t = this.transform!;
@@ -2676,6 +2781,7 @@ export class InkPagesView extends TextFileView {
     if (!this.liveCanvas) return;
     const ctx = this.liveCtx();
     ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
+    if (this.lifted) for (const s of this.selection) drawStroke(ctx, s);
     const h = this.handles();
     if (!h) {
       if (this.selBarEl) this.selBarEl.style.display = "none";
@@ -2782,6 +2888,7 @@ export class InkPagesView extends TextFileView {
     this.markDirty();
   }
   private clearSelection() {
+    this.dropSelection();
     this.selection = [];
     this.lasso = null;
     this.moving = false;

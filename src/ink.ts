@@ -414,3 +414,43 @@ function distToSegmentSq(
   const ey = py - cy;
   return ex * ex + ey * ey;
 }
+
+// ---- bounding boxes (for partial redraws) -----------------------------------
+// [x0, y0, x1, y1] in page pixels.
+export type Rect = [number, number, number, number];
+
+// Cached per stroke. A stroke whose points array is replaced, grows, or
+// changes size is recomputed automatically; code that moves points in place
+// must call forgetBounds().
+const boundsCache = new WeakMap<Stroke, { pts: number[][]; n: number; size: number; b: Rect }>();
+
+// Bounds including the drawn width: the widest any pen type gets is about
+// 1.55 × size, so half of that plus a few pixels of antialiasing.
+export function strokeBounds(s: Stroke): Rect {
+  const c = boundsCache.get(s);
+  if (c && c.pts === s.points && c.n === s.points.length && c.size === s.size) return c.b;
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const p of s.points) {
+    if (p[0] < x0) x0 = p[0];
+    if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1];
+    if (p[1] > y1) y1 = p[1];
+  }
+  const pad = s.size * 0.8 + 3;
+  const b: Rect = s.points.length ? [x0 - pad, y0 - pad, x1 + pad, y1 + pad] : [0, 0, 0, 0];
+  boundsCache.set(s, { pts: s.points, n: s.points.length, size: s.size, b });
+  return b;
+}
+export function forgetBounds(s: Stroke) {
+  boundsCache.delete(s);
+}
+export function unionRect(a: Rect | null, b: Rect): Rect {
+  if (!a) return [b[0], b[1], b[2], b[3]];
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+}
+export function rectsOverlap(a: Rect, b: Rect) {
+  return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+}

@@ -237,6 +237,13 @@ the correctly-named `inkpages/` folder — just unzip it into
     pen events waited (`wait avg/max`), the draw time, the pen's sample
     rate and whether the low-latency layer is active. *Settings →
     Low-latency ink* turns the layer off, to compare.
+  - **Erasing and moving a selection repaint only the area that changed**
+    (v0.19). Before, every eraser frame and every step of a lasso move,
+    resize or rotate redrew the whole page: on a page with a few thousand
+    strokes that was close to half a second per step. Now the selected
+    strokes ride on the live layer while you drag and the page is touched up
+    once when you lift the pen; the result is pixel-for-pixel the same as a
+    full redraw.
   - Honest limit: BOOX's own Notes app draws through a Boox system API
     straight to the e-ink controller. Apps inside a WebView, like Obsidian,
     can't use it, so some extra delay remains.

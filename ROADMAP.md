@@ -20,11 +20,15 @@ were already done or didn't hold up are noted at the bottom of this list.)*
   pen‑up time, save time) for fast and normal refresh. Every later speed item
   is judged against these. No predicted/extrapolated points (they cause
   overshoot on e‑ink) and no file‑format change unless the numbers demand it.
-- [ ] **P2. Partial redraws for eraser & selection** — keep a bounding box per
+- [x] **P2. Partial redraws for eraser & selection** — keep a bounding box per
   stroke; the eraser repaints only the area of the strokes it removed instead
   of the whole page. While moving / resizing / rotating a lasso selection,
   draw the selected strokes on the live layer only and repaint the page once
   on pen‑up (today every move repaints the whole page).
+  *(v0.19: done. Bounding boxes cached per stroke; the eraser, area/box
+  eraser and lasso move/resize/rotate repaint only the affected area, with
+  pixels identical to a full redraw. A move step on a 3,000‑stroke page went
+  from ~470 ms to ~3 ms in testing.)*
 - [ ] **P3. Faster page turns** — keep the rendered backgrounds (template /
   PDF page) of the previous, current and next page in a small cache, so
   turning a page (or the two‑page spread) doesn't re‑render the PDF page
@@ -149,7 +153,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.18)
+## Already shipped (v0.1 → v0.19)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -158,7 +162,8 @@ stay as they are.
       page setup; v0.13 links on selections / text / pages; v0.14 pen types
       and custom colours; v0.15 side‑button eraser;
       v0.16 writing‑latency pass; v0.17 eraser modes; v0.18 two‑page spread
-      in landscape + scroll lock.
+      in landscape + scroll lock; v0.19 partial redraws for eraser and
+      selection.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.
