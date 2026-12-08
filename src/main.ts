@@ -25,10 +25,16 @@ import { BibleSuggest } from "./bible/suggest";
 import { openBibleInsert } from "./bible/modal";
 import { Provider, PROVIDER_LABELS } from "./bible/providers";
 import { withTimeout, errText } from "./util";
+import { PenPreset, defaultPresets, sanitizePresets } from "./presets";
 
 interface InkPagesSettings {
   penColor: string;
   penSize: number;
+  // BOOX-style pen presets (top bar) and which one is in use
+  presets: PenPreset[];
+  activePreset: string;
+  lastPenPreset: string;
+  lastMarkPreset: string;
   penOnly: boolean;
   defaultTemplate: TemplateId;
   defaultPageSize: "a4" | "letter";
@@ -53,6 +59,10 @@ interface InkPagesSettings {
 const DEFAULTS: InkPagesSettings = {
   penColor: "#111111",
   penSize: 4,
+  presets: [],
+  activePreset: "",
+  lastPenPreset: "",
+  lastMarkPreset: "",
   penOnly: true,
   defaultTemplate: "lined",
   defaultPageSize: "a4",
@@ -162,6 +172,9 @@ export default class InkPagesPlugin extends Plugin {
 
   async loadSettings() {
     this.settings = Object.assign({}, DEFAULTS, await this.loadData());
+    this.settings.presets = sanitizePresets(this.settings.presets);
+    if (!this.settings.presets.some((p) => p.id === this.settings.activePreset))
+      this.settings.activePreset = this.settings.presets[0].id;
   }
   async saveSettings() {
     await this.saveData(this.settings);
@@ -442,16 +455,17 @@ class InkPagesSettingTab extends PluginSettingTab {
     containerEl.createEl("h3", { text: "Pages & pen" });
 
     new Setting(containerEl)
-      .setName("Default pen width")
-      .addSlider((s) =>
-        s
-          .setLimits(1, 12, 0.5)
-          .setValue(this.plugin.settings.penSize)
-          .setDynamicTooltip()
-          .onChange(async (v) => {
-            this.plugin.settings.penSize = v;
-            await this.plugin.saveSettings();
-          })
+      .setName("Pen presets")
+      .setDesc(
+        "Pens, widths and colours are set from the preset row in the notebook's top bar (tap a preset twice to edit it, ＋ to add one). This restores the four starting presets."
+      )
+      .addButton((b) =>
+        b.setButtonText("Reset presets").onClick(async () => {
+          this.plugin.settings.presets = defaultPresets();
+          this.plugin.settings.activePreset = this.plugin.settings.presets[0].id;
+          await this.plugin.saveSettings();
+          new Notice("Pen presets reset. Reopen notebooks to see them.");
+        })
       );
 
     this.renderBibleSettings(containerEl);

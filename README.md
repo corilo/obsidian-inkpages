@@ -85,11 +85,24 @@ the correctly-named `inkpages/` folder — just unzip it into
 **Screen layout (BOOX Notes style)**
 - **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
   Text | **Insert** · **Paper** (page template gallery) · **Pages** (overview).
-- **Top strip**: four ink colours, S/M/L size, undo / redo, Export.
+- **Top strip**: your **pen presets**, undo / redo, Export.
 - **Bottom bar**: ‹ page › · add page (pick template) · duplicate · delete ·
   zoom − / + / fit · ★ saved views.
 - **Insert** menu: link to a note, image / attachment, text box, Bible
   verse, tag, property, date stamp.
+
+**Pen presets (like BOOX Notes)**
+- Each button in the top strip is a saved pen: its width in mm is shown
+  above the icon and its colour below it.
+- Tap a preset to use it. Tap the **active** preset again to open its
+  settings: **Pen / Marker** type with a live preview, a **line-width
+  slider** (with ‹ › fine steps: pen 0.1–3 mm, marker 1–15 mm),
+  **pressure sensitivity** (0% = constant width, 100% = strong taper) and
+  16 **colours**. Changes apply immediately and are remembered.
+- **＋** adds a new preset (a copy of the current one, opened for editing);
+  the trash icon in the pop-up deletes a preset. Up to 10.
+- The rail's **Pen** / **Mark** buttons switch to the last pen / marker
+  preset you used. *Settings → Reset presets* restores the defaults.
 
 **Writing**
 - The eraser removes whole strokes it touches (fast and clean on e-ink).

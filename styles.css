@@ -1,6 +1,7 @@
 /* InkPages — high-contrast, flat, e-ink friendly (no gradients/animations). */
 
 .inkpages-root {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -646,4 +647,224 @@
 }
 .ip-text-mode .ip-linkbox .ip-text-bar {
   display: flex;
+}
+
+/* ---- pen presets (top bar) ------------------------------------------- */
+.ip-presets {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.ip-preset {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 46px;
+  padding: 2px 6px 6px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #1c1c1c;
+  border-radius: 8px;
+  cursor: pointer;
+  height: auto;
+}
+.ip-preset-w {
+  font-size: 10px;
+  line-height: 1;
+  color: #333;
+  font-variant-numeric: tabular-nums;
+}
+.ip-preset-ic svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.8;
+}
+.ip-preset-col {
+  width: 18px;
+  height: 4px;
+  border-radius: 2px;
+  border: 1px solid #888;
+}
+.ip-preset.ip-active .ip-preset-ic {
+  background: #1c1c1c;
+  color: #fff;
+  border-radius: 6px;
+  padding: 2px 4px;
+}
+/* small pointer under the active preset, like BOOX */
+.ip-preset.ip-active::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-bottom-color: #1c1c1c;
+  border-top: 0;
+}
+.ip-preset-add {
+  align-self: center;
+  padding: 6px;
+}
+
+/* ---- preset pop-up ------------------------------------------------------ */
+.ip-preset-pop {
+  position: absolute;
+  z-index: 50;
+  background: #fff;
+  color: #111;
+  border: 1.5px solid #1c1c1c;
+  border-radius: 10px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.18);
+  padding: 10px 16px 14px;
+  font-size: 14px;
+  max-height: calc(100% - 70px);
+  overflow-y: auto;
+}
+.ip-pp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+}
+.ip-pp-title {
+  font-weight: 600;
+}
+.ip-pp-types {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid #ccc;
+  border-bottom: 1px solid #ccc;
+  padding: 8px 0;
+}
+.ip-pp-preview {
+  width: 150px;
+  height: 45px;
+  flex: 0 0 auto;
+}
+.ip-pp-vsep {
+  width: 1px;
+  align-self: stretch;
+  background: #bbb;
+}
+.ip-pp-type {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: #1c1c1c;
+  padding: 4px;
+  height: auto;
+  cursor: pointer;
+}
+.ip-pp-type-ic svg {
+  width: 26px;
+  height: 26px;
+}
+.ip-pp-type-lbl {
+  font-size: 12px;
+}
+.ip-pp-type.ip-active .ip-pp-type-ic {
+  background: #1c1c1c;
+  color: #fff;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.ip-pp-sec {
+  padding: 10px 0 6px;
+  border-bottom: 1px solid #ccc;
+}
+.ip-pp-sec:last-child {
+  border-bottom: none;
+}
+.ip-pp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.ip-pp-val {
+  font-variant-numeric: tabular-nums;
+  min-width: 58px;
+  text-align: center;
+}
+.ip-pp-stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ip-pp-step {
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  border: 1.5px solid #1c1c1c;
+  border-radius: 6px;
+  box-shadow: none;
+  color: #1c1c1c;
+}
+.ip-pp-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 28px;
+  margin: 0;
+  background: linear-gradient(#1c1c1c, #1c1c1c) no-repeat center / 100% 2px;
+  cursor: pointer;
+}
+/* tapered track for line width */
+.ip-pp-wedge {
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'%3E%3Cpath d='M0 9.5 L92 2 Q100 2 100 10 Q100 18 92 18 L0 10.5 Z' fill='%231c1c1c'/%3E%3C/svg%3E")
+    no-repeat center / 100% 22px;
+}
+.ip-pp-slider::-webkit-slider-runnable-track {
+  background: transparent;
+  height: 28px;
+}
+.ip-pp-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #1c1c1c;
+}
+.ip-pp-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid #1c1c1c;
+}
+.ip-pp-colors {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 10px 6px;
+  justify-items: center;
+}
+.ip-pp-color {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid #555;
+  box-shadow: none;
+  cursor: pointer;
+}
+.ip-pp-color.ip-active {
+  outline: 2.5px solid #1c1c1c;
+  outline-offset: 3px;
 }

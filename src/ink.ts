@@ -18,11 +18,13 @@
 import { Stroke } from "./model";
 
 // Width for a given pressure. Pressure 0.5 (mouse / no pressure) == size.
-// Quantised to 0.5px so runs of equal width can be batched into one path.
-export function penWidth(size: number, pressure: number): number {
+// `ps` is the pressure sensitivity, 0 (constant width) .. 1 (full taper).
+// Quantised to 0.25px so runs of equal width can be batched into one path.
+export function penWidth(size: number, pressure: number, ps = 1): number {
   const p = pressure > 0 ? Math.min(1, pressure) : 0.5;
-  const w = Math.max(0.6, size * (0.45 + 1.1 * p));
-  return Math.round(w * 2) / 2;
+  const k = Math.max(0, Math.min(1, ps));
+  const w = Math.max(0.5, size * (1 - k + k * (0.45 + 1.1 * p)));
+  return Math.round(w * 4) / 4;
 }
 
 function mid(a: number[], b: number[]): [number, number] {
@@ -60,7 +62,8 @@ export function drawPenPieces(
   size: number,
   color: string,
   from: number,
-  to: number
+  to: number,
+  ps = 1
 ) {
   if (to <= from) return;
   ctx.save();
@@ -71,7 +74,7 @@ export function drawPenPieces(
   let open = false;
   for (let k = from; k < to; k++) {
     const g = pieceGeom(pts, k);
-    const w = penWidth(size, g.p);
+    const w = penWidth(size, g.p, ps);
     if (w !== curW) {
       if (open) ctx.stroke();
       ctx.lineWidth = w;
@@ -92,7 +95,8 @@ export function drawPenTail(
   ctx: CanvasRenderingContext2D,
   pts: number[][],
   size: number,
-  color: string
+  color: string,
+  ps = 1
 ) {
   const n = pts.length;
   ctx.save();
@@ -100,13 +104,13 @@ export function drawPenTail(
   ctx.strokeStyle = color;
   ctx.lineCap = "round";
   if (n === 1) {
-    const w = penWidth(size, pts[0][2] ?? 0.5);
+    const w = penWidth(size, pts[0][2] ?? 0.5, ps);
     ctx.beginPath();
     ctx.arc(pts[0][0], pts[0][1], w / 2, 0, Math.PI * 2);
     ctx.fill();
   } else if (n >= 2) {
     const m = mid(pts[n - 2], pts[n - 1]);
-    ctx.lineWidth = penWidth(size, pts[n - 1][2] ?? 0.5);
+    ctx.lineWidth = penWidth(size, pts[n - 1][2] ?? 0.5, ps);
     ctx.beginPath();
     ctx.moveTo(m[0], m[1]);
     ctx.lineTo(pts[n - 1][0], pts[n - 1][1]);
@@ -119,13 +123,14 @@ export function drawPenTail(
 // export. Mirrors drawPenPieces + drawPenTail exactly.
 export function penPathRuns(
   pts: number[][],
-  size: number
+  size: number,
+  ps = 1
 ): { d: string; w: number; dot?: boolean }[] {
   const n = pts.length;
   const runs: { d: string; w: number; dot?: boolean }[] = [];
   if (n === 0) return runs;
   if (n === 1) {
-    const w = penWidth(size, pts[0][2] ?? 0.5);
+    const w = penWidth(size, pts[0][2] ?? 0.5, ps);
     const x = pts[0][0];
     const y = pts[0][1];
     // a zero-length line with round caps renders as a dot
@@ -140,7 +145,7 @@ export function penPathRuns(
   };
   for (let k = 0; k < n - 1; k++) {
     const g = pieceGeom(pts, k);
-    const w = penWidth(size, g.p);
+    const w = penWidth(size, g.p, ps);
     if (w !== curW) {
       flush();
       curW = w;
@@ -160,7 +165,7 @@ export function penPathRuns(
   const m = mid(pts[n - 2], pts[n - 1]);
   runs.push({
     d: `M ${m[0].toFixed(2)} ${m[1].toFixed(2)} L ${pts[n - 1][0].toFixed(2)} ${pts[n - 1][1].toFixed(2)}`,
-    w: penWidth(size, pts[n - 1][2] ?? 0.5),
+    w: penWidth(size, pts[n - 1][2] ?? 0.5, ps),
   });
   return runs;
 }
@@ -208,8 +213,9 @@ export function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke) {
     strokePolyline(ctx, s, 1, false);
     ctx.restore();
   } else {
-    drawPenPieces(ctx, s.points, s.size, s.color, 0, completePieces(s.points.length));
-    drawPenTail(ctx, s.points, s.size, s.color);
+    const ps = s.ps ?? 1;
+    drawPenPieces(ctx, s.points, s.size, s.color, 0, completePieces(s.points.length), ps);
+    drawPenTail(ctx, s.points, s.size, s.color, ps);
   }
 }
 

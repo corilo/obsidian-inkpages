@@ -43,6 +43,9 @@ export interface Stroke {
   // "free" = pressure-tapered handwriting, "poly" = constant-width polyline
   // (used for straight lines and shapes). Defaults to "free".
   kind?: "free" | "poly";
+  // Pressure sensitivity for pen strokes, 0 (constant width) .. 1 (full taper,
+  // the default for strokes saved before pen presets existed).
+  ps?: number;
   // Each point is [x, y, pressure]. Coordinates are in the page's own
   // pixel space (page.w x page.h), independent of on-screen zoom.
   points: number[][];

@@ -54,7 +54,7 @@ function drawPageStrokes(page: any, p: Page, scale: number) {
     } else {
       // same pieces/widths as the on-screen renderer (ink.ts)
       const col = hexToRgb(s.color);
-      for (const run of penPathRuns(s.points, s.size)) {
+      for (const run of penPathRuns(s.points, s.size, s.ps ?? 1)) {
         page.drawSvgPath(scalePath(run.d, scale), {
           x: 0,
           y: Hpt,

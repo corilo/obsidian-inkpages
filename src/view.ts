@@ -34,6 +34,20 @@ import {
 import { TemplateGalleryModal, ApplyScope } from "./templates-modal";
 import { drawStroke, strokeHit, drawPenPieces, completePieces } from "./ink";
 import { withTimeout, errText } from "./util";
+import {
+  PenPreset,
+  PresetTool,
+  PEN_COLORS,
+  WIDTH_RANGE,
+  TOOL_LABEL,
+  TOOL_ICON,
+  colorName,
+  presetId,
+  mmLabel,
+  mmToPx,
+  pxToMm,
+  clampWidth,
+} from "./presets";
 import { exportNotebookToPdf } from "./export";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { snapToTemplate, snapAngle } from "./snap";
@@ -74,7 +88,11 @@ export class InkPagesView extends TextFileView {
   shape: ShapeKind = "rect";
   color = "#111111";
   size = 4;
+  ps = 0.5; // pressure sensitivity of the active pen preset
   textSize = 40;
+  private presetRowEl?: HTMLElement;
+  private presetPop?: HTMLElement;
+  private presetPopOff?: () => void;
 
   // view transform (page-pixel -> screen-pixel)
   private scale = 1;
@@ -150,9 +168,7 @@ export class InkPagesView extends TextFileView {
   }
   setViewData(data: string, clear: boolean): void {
     this.nb = parseNotebook(data);
-    this.tool = "pen";
-    this.color = this.plugin.settings.penColor;
-    this.size = this.plugin.settings.penSize;
+    this.applyPreset(this.activePresetObj(), false);
     this.sourceDoc = null;
     this.sourceDocPath = null;
     this.undoStack = [];
@@ -195,6 +211,7 @@ export class InkPagesView extends TextFileView {
     this.installKeyboardViewportFix();
   }
   async onClose() {
+    this.closePresetPop();
     this.removeKeyboardViewportFix();
     this.stageEl?.empty();
   }
@@ -264,30 +281,13 @@ export class InkPagesView extends TextFileView {
     return b;
   }
 
-  // Slim top strip: pen colors + sizes on the left, undo/redo + export right.
+  // Slim top strip: the pen presets (BOOX style) on the left, undo/redo +
+  // export on the right.
   private buildTopbar(root: HTMLElement) {
     const bar = root.createDiv({ cls: "ip-topbar" });
     this.toolbarEl = bar;
-
-    for (const c of ["#111111", "#1f61c4", "#c62828", "#2e7d32"]) {
-      const sw = bar.createDiv({ cls: "ip-swatch" });
-      sw.style.background = c;
-      sw.onclick = () => this.setColor(c);
-      this.toolButtons["c:" + c] = sw;
-    }
-
-    bar.createDiv({ cls: "ip-sep" });
-    const sizes: [string, number][] = [
-      ["S", 2.5],
-      ["M", 4],
-      ["L", 7],
-    ];
-    for (const [lbl, val] of sizes) {
-      const b = bar.createEl("button", { cls: "ip-sizebtn", text: lbl });
-      b.onclick = () => this.setSize(val);
-      this.toolButtons["s:" + lbl] = b;
-    }
-
+    this.presetRowEl = bar.createDiv({ cls: "ip-presets" });
+    this.renderPresets();
     bar.createDiv({ cls: "ip-spacer" });
     this.iconBtn(bar, "undo-2", "Undo", () => this.undo());
     this.iconBtn(bar, "redo-2", "Redo", () => this.redo());
@@ -295,15 +295,300 @@ export class InkPagesView extends TextFileView {
     this.iconBtn(bar, "download", "Export PDF", () => this.exportPdf(), "Export");
   }
 
+  // ---- pen presets ----------------------------------------------------------
+  private get presets(): PenPreset[] {
+    return this.plugin.settings.presets;
+  }
+  private activePresetObj(): PenPreset {
+    const list = this.presets;
+    return list.find((p) => p.id === this.plugin.settings.activePreset) || list[0];
+  }
+  private renderPresets() {
+    const row = this.presetRowEl;
+    if (!row) return;
+    row.empty();
+    const activeId = this.plugin.settings.activePreset;
+    const inkTool = this.tool === "pen" || this.tool === "highlighter";
+    this.presets.forEach((p, idx) => {
+      const b = row.createEl("button", { cls: "ip-preset" });
+      b.setAttr("aria-label", `${TOOL_LABEL[p.tool]} ${mmLabel(p.size)} mm, ${colorName(p.color)}`);
+      b.createDiv({ cls: "ip-preset-w", text: mmLabel(p.size) });
+      const ic = b.createDiv({ cls: "ip-preset-ic" });
+      setIcon(ic, TOOL_ICON[p.tool]);
+      const dot = b.createDiv({ cls: "ip-preset-col" });
+      dot.style.background = p.color;
+      if (p.id === activeId && inkTool) b.addClass("ip-active");
+      b.onclick = () => {
+        const wasActive = this.plugin.settings.activePreset === p.id && this.tool === p.tool;
+        this.applyPreset(p, true); // re-renders the row
+        const fresh = (this.presetRowEl?.children[idx] as HTMLElement) || b;
+        if (wasActive) this.openPresetPop(p, fresh);
+        else this.closePresetPop();
+      };
+    });
+    if (this.presets.length < 10) {
+      const add = row.createEl("button", { cls: "ip-preset ip-preset-add" });
+      add.setAttr("aria-label", "Add a pen preset");
+      setIcon(add.createDiv({ cls: "ip-preset-ic" }), "plus");
+      add.onclick = () => {
+        const base = this.activePresetObj();
+        const np: PenPreset = { ...base, id: presetId() };
+        this.presets.push(np);
+        this.applyPreset(np, true);
+        const btns = this.presetRowEl!.querySelectorAll(".ip-preset:not(.ip-preset-add)");
+        this.openPresetPop(np, btns[btns.length - 1] as HTMLElement);
+      };
+    }
+  }
+  // Make `p` the pen in use (tool, width, colour, pressure).
+  private applyPreset(p: PenPreset, save: boolean) {
+    const st = this.plugin.settings;
+    st.activePreset = p.id;
+    if (p.tool === "pen") st.lastPenPreset = p.id;
+    else st.lastMarkPreset = p.id;
+    this.color = p.color;
+    this.size = p.size;
+    this.ps = p.tool === "pen" ? p.ps : 0;
+    if (this.tool !== "shape" || p.tool !== "pen") this.tool = p.tool;
+    if (save) void this.plugin.saveSettings();
+    if (this.toolbarEl) {
+      this.clearSelection();
+      this.updateToolButtons();
+      this.updateTextLayerMode();
+    }
+  }
+  // Rail "Pen" / "Mark": switch to the last preset of that type.
+  private selectToolPreset(t: PresetTool) {
+    const st = this.plugin.settings;
+    const last = t === "pen" ? st.lastPenPreset : st.lastMarkPreset;
+    let p = this.presets.find((x) => x.id === last && x.tool === t);
+    if (!p) p = this.presets.find((x) => x.tool === t);
+    if (!p) {
+      p = {
+        id: presetId(),
+        tool: t,
+        size: t === "pen" ? mmToPx(0.5) : mmToPx(5),
+        color: t === "pen" ? "#111111" : "#fbc02d",
+        ps: t === "pen" ? 0.5 : 0,
+      };
+      this.presets.push(p);
+    }
+    this.closePresetPop();
+    this.applyPreset(p, true);
+  }
+
+  private closePresetPop() {
+    this.presetPopOff?.();
+    this.presetPopOff = undefined;
+    this.presetPop?.remove();
+    this.presetPop = undefined;
+  }
+
+  // The BOOX-like pen settings pop-up: type, preview, width slider with
+  // steppers, pressure sensitivity, colours, delete.
+  private openPresetPop(p: PenPreset, anchor: HTMLElement) {
+    this.closePresetPop();
+    const root = this.contentEl;
+    const pop = root.createDiv({ cls: "ip-preset-pop" });
+    this.presetPop = pop;
+    let saveT: number | null = null;
+    const persist = () => {
+      if (saveT) window.clearTimeout(saveT);
+      saveT = window.setTimeout(() => void this.plugin.saveSettings(), 400);
+    };
+    const changed = () => {
+      this.applyPreset(p, false);
+      persist();
+      refresh();
+      this.renderPresets();
+    };
+
+    // header
+    const head = pop.createDiv({ cls: "ip-pp-head" });
+    const title = head.createDiv({ cls: "ip-pp-title" });
+    const del = head.createEl("button", { cls: "ip-iconbtn ip-pp-del" });
+    setIcon(del, "trash-2");
+    del.setAttr("aria-label", "Delete this preset");
+    del.onclick = () => {
+      if (this.presets.length <= 1) {
+        new Notice("Keep at least one pen preset.");
+        return;
+      }
+      const i = this.presets.indexOf(p);
+      if (i >= 0) this.presets.splice(i, 1);
+      const next = this.presets[Math.max(0, i - 1)];
+      this.closePresetPop();
+      this.applyPreset(next, true);
+      this.renderPresets();
+    };
+
+    // type row + preview
+    const typeRow = pop.createDiv({ cls: "ip-pp-types" });
+    const preview = typeRow.createEl("canvas", { cls: "ip-pp-preview" });
+    preview.width = 300;
+    preview.height = 90;
+    typeRow.createDiv({ cls: "ip-pp-vsep" });
+    const typeBtns: Partial<Record<PresetTool, HTMLElement>> = {};
+    for (const t of ["pen", "highlighter"] as PresetTool[]) {
+      const tb = typeRow.createEl("button", { cls: "ip-pp-type" });
+      setIcon(tb.createDiv({ cls: "ip-pp-type-ic" }), TOOL_ICON[t]);
+      tb.createDiv({ cls: "ip-pp-type-lbl", text: TOOL_LABEL[t] });
+      tb.onclick = () => {
+        if (p.tool === t) return;
+        p.tool = t;
+        if (t === "highlighter") {
+          p.size = Math.max(p.size, mmToPx(4));
+          if (p.color === "#111111") p.color = "#fbc02d";
+        } else if (pxToMm(p.size) > 1.5) p.size = mmToPx(0.5);
+        p.size = clampWidth(t, p.size);
+        changed();
+      };
+      typeBtns[t] = tb;
+    }
+
+    // line width
+    const wSec = pop.createDiv({ cls: "ip-pp-sec" });
+    const wHead = wSec.createDiv({ cls: "ip-pp-row" });
+    wHead.createDiv({ cls: "ip-pp-lbl", text: "Line width" });
+    const stepper = wHead.createDiv({ cls: "ip-pp-stepper" });
+    const minus = stepper.createEl("button", { cls: "ip-pp-step" });
+    setIcon(minus, "chevron-left");
+    const wVal = stepper.createDiv({ cls: "ip-pp-val" });
+    const plus = stepper.createEl("button", { cls: "ip-pp-step" });
+    setIcon(plus, "chevron-right");
+    const wSlider = wSec.createEl("input", { cls: "ip-pp-slider ip-pp-wedge" });
+    wSlider.type = "range";
+    const stepBy = (dir: number) => {
+      const r = WIDTH_RANGE[p.tool];
+      p.size = clampWidth(p.tool, mmToPx(pxToMm(p.size) + dir * r.step));
+      changed();
+    };
+    minus.onclick = () => stepBy(-1);
+    plus.onclick = () => stepBy(1);
+    wSlider.oninput = () => {
+      p.size = clampWidth(p.tool, mmToPx(Number(wSlider.value)));
+      changed();
+    };
+
+    // pressure sensitivity (pen only)
+    const pSec = pop.createDiv({ cls: "ip-pp-sec" });
+    const pHead = pSec.createDiv({ cls: "ip-pp-row" });
+    pHead.createDiv({ cls: "ip-pp-lbl", text: "Pressure sensitivity" });
+    const pVal = pHead.createDiv({ cls: "ip-pp-val" });
+    const pSlider = pSec.createEl("input", { cls: "ip-pp-slider" });
+    pSlider.type = "range";
+    pSlider.min = "0";
+    pSlider.max = "100";
+    pSlider.step = "10";
+    pSlider.oninput = () => {
+      p.ps = Number(pSlider.value) / 100;
+      changed();
+    };
+
+    // colours
+    const cSec = pop.createDiv({ cls: "ip-pp-sec" });
+    const cHead = cSec.createDiv({ cls: "ip-pp-row" });
+    cHead.createDiv({ cls: "ip-pp-lbl", text: "Colors" });
+    const cName = cHead.createDiv({ cls: "ip-pp-val" });
+    const grid = cSec.createDiv({ cls: "ip-pp-colors" });
+    const swatches: HTMLElement[] = [];
+    for (const c of PEN_COLORS) {
+      const sw = grid.createEl("button", { cls: "ip-pp-color" });
+      sw.style.background = c.hex;
+      sw.setAttr("aria-label", c.name);
+      sw.dataset.hex = c.hex;
+      sw.onclick = () => {
+        p.color = c.hex;
+        changed();
+      };
+      swatches.push(sw);
+    }
+
+    const refresh = () => {
+      const r = WIDTH_RANGE[p.tool];
+      title.setText(`${TOOL_LABEL[p.tool]} ${mmLabel(p.size)}mm`);
+      for (const t of Object.keys(typeBtns) as PresetTool[])
+        typeBtns[t]!.toggleClass("ip-active", t === p.tool);
+      wSlider.min = String(r.min);
+      wSlider.max = String(r.max);
+      wSlider.step = String(r.step);
+      wSlider.value = String(pxToMm(p.size));
+      wVal.setText(`${mmLabel(p.size)}mm`);
+      pSec.toggle(p.tool === "pen");
+      pSlider.value = String(Math.round(p.ps * 100));
+      pVal.setText(`${Math.round(p.ps * 100)}%`);
+      cName.setText(`${colorName(p.color)} (${p.color.toUpperCase()})`);
+      for (const sw of swatches)
+        sw.toggleClass("ip-active", sw.dataset.hex!.toLowerCase() === p.color.toLowerCase());
+      this.drawPresetPreview(preview, p);
+    };
+    refresh();
+
+    // position under the tapped preset, kept on screen
+    const rr = root.getBoundingClientRect();
+    const ar = anchor.getBoundingClientRect();
+    const pw = Math.min(440, rr.width - 16);
+    pop.style.width = pw + "px";
+    const left = Math.max(8, Math.min(rr.width - pw - 8, ar.left - rr.left + ar.width / 2 - pw / 2));
+    pop.style.left = left + "px";
+    pop.style.top = ar.bottom - rr.top + 6 + "px";
+
+    // close on a tap outside / Escape
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (pop.contains(t) || anchor.contains(t)) return;
+      if (this.presetRowEl?.contains(t)) return; // preset buttons handle it
+      this.closePresetPop();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") this.closePresetPop();
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey, true);
+    this.presetPopOff = () => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey, true);
+      if (saveT) {
+        window.clearTimeout(saveT);
+        void this.plugin.saveSettings();
+      }
+    };
+  }
+
+  // A sample squiggle drawn with the preset, like BOOX's pen preview.
+  private drawPresetPreview(c: HTMLCanvasElement, p: PenPreset) {
+    const ctx = c.getContext("2d")!;
+    ctx.clearRect(0, 0, c.width, c.height);
+    // show the width at roughly the size it appears on the page
+    const k = Math.max(0.35, Math.min(1, this.scale || 0.6));
+    const pts: number[][] = [];
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60;
+      const x = 18 + t * (c.width - 36);
+      const y = c.height / 2 + Math.sin(t * Math.PI * 3) * (c.height / 4) * (1 - t * 0.6);
+      pts.push([x / k, y / k, 0.2 + 0.7 * Math.sin(Math.PI * t)]);
+    }
+    ctx.save();
+    ctx.scale(k, k);
+    drawStroke(ctx, {
+      tool: p.tool,
+      color: p.color,
+      size: p.size,
+      ps: p.tool === "pen" ? p.ps : 0,
+      points: pts,
+    });
+    ctx.restore();
+  }
+
   // Left vertical tool rail (the primary tools), BOOX-style.
   private buildSidebar(body: HTMLElement) {
     const side = body.createDiv({ cls: "ip-side" });
-    this.sideBtn(side, "pencil", "Pen", () => this.setTool("pen"), "pen");
+    this.sideBtn(side, "pencil", "Pen", () => this.selectToolPreset("pen"), "pen");
     this.sideBtn(
       side,
       "highlighter",
       "Mark",
-      () => this.setTool("highlighter"),
+      () => this.selectToolPreset("highlighter"),
       "highlighter"
     );
     this.sideBtn(side, "shapes", "Shapes", (e) => this.shapeMenu(e), "shape");
@@ -366,32 +651,14 @@ export class InkPagesView extends TextFileView {
   private updateToolButtons() {
     for (const t of ["pen", "highlighter", "eraser", "shape", "select", "text"])
       this.toolButtons[t]?.toggleClass("ip-active", this.tool === t);
-    for (const key of Object.keys(this.toolButtons))
-      if (key.startsWith("c:"))
-        this.toolButtons[key].toggleClass("ip-active", key === "c:" + this.color);
+    this.renderPresets();
   }
   private setTool(t: EditorTool) {
     this.tool = t;
+    if (t !== "pen" && t !== "highlighter") this.closePresetPop();
     this.clearSelection();
     this.updateToolButtons();
     this.updateTextLayerMode();
-  }
-  private setColor(c: string) {
-    this.color = c;
-    this.plugin.settings.penColor = c;
-    this.plugin.saveSettings();
-    if (this.tool === "eraser" || this.tool === "select") this.tool = "pen";
-    this.updateToolButtons();
-  }
-  private setSize(v: number) {
-    if (this.tool === "text") {
-      // map S/M/L to text sizes
-      this.textSize = v <= 2.5 ? 28 : v <= 4 ? 40 : 56;
-      return;
-    }
-    this.size = v;
-    this.plugin.settings.penSize = v;
-    this.plugin.saveSettings();
   }
   private shapeMenu(evt: MouseEvent) {
     const menu = new Menu();
@@ -1025,7 +1292,7 @@ export class InkPagesView extends TextFileView {
     // (liveIdx counts pieces here, not points.)
     const done = completePieces(pts.length);
     if (done > this.liveIdx) {
-      drawPenPieces(ctx, pts, this.size, this.color, this.liveIdx, done);
+      drawPenPieces(ctx, pts, this.size, this.color, this.liveIdx, done, this.ps);
       this.liveIdx = done;
     }
   }
@@ -1194,6 +1461,7 @@ export class InkPagesView extends TextFileView {
       size: this.size,
       points: this.cur,
     };
+    if (stroke.tool === "pen") stroke.ps = this.ps;
     this.cur = [];
     this.clearLive();
     this.commitStroke(p, stroke);
