@@ -110,6 +110,36 @@ function drawPageTexts(page: any, p: Page, scale: number, font: any) {
   }
 }
 
+async function drawPageImages(
+  out: PDFDocument,
+  page: any,
+  p: Page,
+  scale: number,
+  readBinary?: (path: string) => Promise<ArrayBuffer | null>
+) {
+  if (!readBinary || !p.images || !p.images.length) return;
+  const Hpt = page.getHeight();
+  for (const im of p.images) {
+    try {
+      const bytes = await readBinary(im.path);
+      if (!bytes) continue;
+      const lower = im.path.toLowerCase();
+      const embedded =
+        lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+          ? await out.embedJpg(bytes)
+          : await out.embedPng(bytes);
+      page.drawImage(embedded, {
+        x: im.x * scale,
+        y: Hpt - (im.y + im.h) * scale,
+        width: im.w * scale,
+        height: im.h * scale,
+      });
+    } catch (e) {
+      console.error("InkPages export: could not embed image", im.path, e);
+    }
+  }
+}
+
 function drawTemplate(page: any, p: Page, scale: number) {
   const Hpt = page.getHeight();
   const g = geometryForPage(p);
@@ -134,7 +164,8 @@ function drawTemplate(page: any, p: Page, scale: number) {
 
 export async function exportNotebookToPdf(
   nb: Notebook,
-  sourceBytes: ArrayBuffer | null
+  sourceBytes: ArrayBuffer | null,
+  readBinary?: (path: string) => Promise<ArrayBuffer | null>
 ): Promise<Uint8Array> {
   const out = await PDFDocument.create();
   const font = await out.embedFont(StandardFonts.TimesRoman);
@@ -157,6 +188,7 @@ export async function exportNotebookToPdf(
         const [copied] = await out.copyPages(srcDoc, [p.pdfPage - 1]);
         out.addPage(copied);
         const scale = copied.getWidth() / p.w;
+        await drawPageImages(out, copied, p, scale, readBinary);
         drawPageStrokes(copied, p, scale);
         drawPageTexts(copied, p, scale, font);
         continue;
@@ -170,6 +202,7 @@ export async function exportNotebookToPdf(
     const page = out.addPage([sizePt.w, sizePt.h]);
     const scale = page.getWidth() / p.w;
     if (p.kind === "template") drawTemplate(page, p, scale);
+    await drawPageImages(out, page, p, scale, readBinary);
     drawPageStrokes(page, p, scale);
     drawPageTexts(page, p, scale, font);
   }

@@ -59,6 +59,20 @@ export interface TextBox {
   color: string;
   text: string;
   serif?: boolean;
+  // When set, this box is a link: tapping it opens the target (a vault note
+  // name/path for a wikilink, or an http(s) URL). Rendered as a link chip.
+  link?: string;
+}
+
+// An image/attachment placed on a page (page-pixel coordinates). `path` is the
+// vault-relative path to the image file.
+export interface ImageObj {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  path: string;
 }
 
 export interface Page {
@@ -77,6 +91,7 @@ export interface Page {
   pdfPage?: number;
   strokes: Stroke[];
   texts?: TextBox[];
+  images?: ImageObj[];
 }
 
 // A saved zoom/pan view the user can jump back to. zoom is relative to
@@ -143,6 +158,7 @@ export function newTemplatePage(
     rule: template === "custom" ? rule || { ...DEFAULT_RULE } : undefined,
     strokes: [],
     texts: [],
+    images: [],
   };
 }
 
@@ -174,6 +190,7 @@ export function parseNotebook(data: string): Notebook {
     for (const p of nb.pages) {
       if (!p.strokes) p.strokes = [];
       if (!p.texts) p.texts = [];
+      if (!p.images) p.images = [];
       if (!p.id) p.id = uid();
     }
     return nb;

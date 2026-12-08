@@ -1,10 +1,12 @@
 import {
+  App,
   TextFileView,
   WorkspaceLeaf,
   Menu,
   Notice,
   Platform,
   TFile,
+  FuzzySuggestModal,
   normalizePath,
 } from "obsidian";
 import {
@@ -12,6 +14,7 @@ import {
   Page,
   Stroke,
   TextBox,
+  ImageObj,
   Tool,
   TemplateId,
   RuleSpec,
@@ -87,6 +90,7 @@ export class InkPagesView extends TextFileView {
   private wrapper?: HTMLElement;
   private selBarEl?: HTMLElement;
   private textLayer?: HTMLElement;
+  private imageLayer?: HTMLElement;
   private pageRef?: Page;
 
   // drawing state (pen / mouse / finger-draw)
@@ -270,16 +274,50 @@ export class InkPagesView extends TextFileView {
 
   private buildMetabar(root: HTMLElement) {
     const bar = root.createDiv({ cls: "ip-metabar" });
-    bar.createEl("button", { cls: "ip-tool", text: "✍ Tag" }).onclick = () =>
-      this.addTagFlow();
-    bar.createEl("button", { cls: "ip-tool", text: "✍ Property" }).onclick =
-      () => this.addPropertyFlow();
     bar.createEl("button", { cls: "ip-tool", text: "▦ Overview" }).onclick =
       () => this.openOverview();
-    bar.createEl("button", { cls: "ip-tool", text: "📖 Verse" }).onclick = () =>
-      this.insertVerseFlow();
     bar.createDiv({ cls: "ip-sep" });
     this.tagbarEl = bar.createDiv({ cls: "ip-tagbar" });
+  }
+
+  // The bottom-bar insert/editing menu: tag, property, link, image, verse, date.
+  private insertMenu(evt: MouseEvent) {
+    const menu = new Menu();
+    menu.addItem((i) =>
+      i.setTitle("Link to a note…").setIcon("link").onClick(() => this.insertLinkFlow())
+    );
+    menu.addItem((i) =>
+      i
+        .setTitle("Image / attachment…")
+        .setIcon("image")
+        .onClick(() => this.insertImageFlow())
+    );
+    menu.addItem((i) =>
+      i
+        .setTitle("Text box")
+        .setIcon("type")
+        .onClick(() => {
+          this.setTool("text");
+          new Notice("Text tool on — tap the page to add a text box.");
+        })
+    );
+    menu.addItem((i) =>
+      i.setTitle("Bible verse…").setIcon("book-open").onClick(() => this.insertVerseFlow())
+    );
+    menu.addSeparator();
+    menu.addItem((i) =>
+      i.setTitle("Tag (handwrite or type)…").setIcon("hash").onClick(() => this.addTagFlow())
+    );
+    menu.addItem((i) =>
+      i
+        .setTitle("Property…")
+        .setIcon("list")
+        .onClick(() => this.addPropertyFlow())
+    );
+    menu.addItem((i) =>
+      i.setTitle("Date stamp").setIcon("calendar").onClick(() => this.insertDateStamp())
+    );
+    menu.showAtMouseEvent(evt);
   }
 
   private updateToolButtons() {
@@ -338,6 +376,9 @@ export class InkPagesView extends TextFileView {
     f.createEl("button", { cls: "ip-nav", text: "▶" }).onclick = () =>
       this.go(this.current + 1);
 
+    f.createDiv({ cls: "ip-sep" });
+    f.createEl("button", { cls: "ip-nav ip-primary", text: "＋ Insert" }).onclick =
+      (e) => this.insertMenu(e as MouseEvent);
     f.createDiv({ cls: "ip-sep" });
     f.createEl("button", { cls: "ip-nav", text: "＋ Page" }).onclick = (e) =>
       this.addPageMenu(e);
@@ -639,6 +680,10 @@ export class InkPagesView extends TextFileView {
     selBar.createEl("button", { text: "Done" }).onclick = () =>
       this.clearSelection();
     this.selBarEl = selBar;
+
+    const imageLayer = wrapper.createDiv({ cls: "ip-imglayer" });
+    this.imageLayer = imageLayer;
+    this.renderImageLayer(p);
 
     const textLayer = wrapper.createDiv({ cls: "ip-textlayer" });
     this.textLayer = textLayer;
@@ -1636,7 +1681,11 @@ export class InkPagesView extends TextFileView {
     return [(cx - r.left) / this.scale, (cy - r.top) / this.scale];
   }
   private updateTextLayerMode() {
-    if (this.textLayer) this.textLayer.toggleClass("ip-text-mode", this.tool === "text");
+    const on = this.tool === "text";
+    if (this.textLayer) this.textLayer.toggleClass("ip-text-mode", on);
+    // In text mode, bring images to the front so they can be moved/resized;
+    // otherwise they sit behind the ink so you write on top of them.
+    if (this.imageLayer) this.imageLayer.toggleClass("ip-img-edit", on);
   }
   private renderTextLayer(p: Page) {
     if (!this.textLayer) return;
@@ -1644,6 +1693,10 @@ export class InkPagesView extends TextFileView {
     for (const tb of p.texts || []) this.renderTextBox(p, tb);
   }
   private renderTextBox(p: Page, tb: TextBox) {
+    if (tb.link) {
+      this.renderLinkBox(p, tb);
+      return;
+    }
     const el = this.textLayer!.createDiv({ cls: "ip-text" });
     el.style.left = tb.x + "px";
     el.style.top = tb.y + "px";
@@ -1788,6 +1841,328 @@ export class InkPagesView extends TextFileView {
     this.markDirty();
   }
 
+  // ---- links ----------------------------------------------------------------
+  private viewportTopLeft(): [number, number] {
+    const vx = Math.max(0, -this.pan.x / this.scale) + 40;
+    const vy = Math.max(0, -this.pan.y / this.scale) + 40;
+    return [Math.round(vx), Math.round(vy)];
+  }
+  private openLink(target: string) {
+    if (/^https?:\/\//i.test(target)) {
+      window.open(target, "_blank");
+      return;
+    }
+    this.app.workspace.openLinkText(target, this.file?.path ?? "", true);
+  }
+  private renderLinkBox(p: Page, tb: TextBox) {
+    const el = this.textLayer!.createDiv({ cls: "ip-text ip-linkbox" });
+    el.style.left = tb.x + "px";
+    el.style.top = tb.y + "px";
+    const chip = el.createDiv({ cls: "ip-linkchip" });
+    chip.style.fontSize = tb.size + "px";
+    chip.setText("🔗 " + (tb.text || tb.link!));
+    chip.onclick = (e) => {
+      e.stopPropagation();
+      if (this.tool === "text") return; // in edit mode, dragging takes over
+      this.openLink(tb.link!);
+    };
+    const bar = el.createDiv({ cls: "ip-text-bar" });
+    const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
+    const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕" });
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    del.onclick = () => this.deleteTextBox(p, tb);
+    this.attachBoxDrag(move, el, tb, "move");
+  }
+  private insertLinkFlow() {
+    const files = this.app.vault.getMarkdownFiles();
+    if (!files.length) {
+      new Notice("No notes in the vault to link to yet.");
+      return;
+    }
+    new NoteLinkModal(this.app, files, (f) => this.addLinkBox(f.basename)).open();
+  }
+  private addLinkBox(target: string, label?: string) {
+    const p = this.pageRef;
+    if (!p) return;
+    if (!p.texts) p.texts = [];
+    const [vx, vy] = this.viewportTopLeft();
+    const box: TextBox = {
+      id: uid(),
+      x: vx,
+      y: vy,
+      w: 320,
+      size: Math.max(22, Math.round(this.textSize * 0.7)),
+      color: "#1f61c4",
+      text: label || target,
+      link: target,
+      serif: false,
+    };
+    p.texts.push(box);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        const i = p.texts!.indexOf(box);
+        if (i >= 0) p.texts!.splice(i, 1);
+        this.renderTextLayer(p);
+      },
+      do: () => {
+        p.texts!.push(box);
+        this.renderTextLayer(p);
+      },
+    });
+    this.setTool("text");
+    this.renderTextLayer(p);
+    this.markDirty();
+    new Notice("Link added — leave Text mode and tap it to open the note.");
+  }
+  private insertDateStamp() {
+    const p = this.pageRef;
+    if (!p) return;
+    if (!p.texts) p.texts = [];
+    const text = new Date().toLocaleDateString(undefined, {
+      weekday: "short",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+    const [vx, vy] = this.viewportTopLeft();
+    const box: TextBox = {
+      id: uid(),
+      x: vx,
+      y: vy,
+      w: 360,
+      size: this.textSize,
+      color: this.color,
+      text,
+      serif: true,
+    };
+    p.texts.push(box);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        const i = p.texts!.indexOf(box);
+        if (i >= 0) p.texts!.splice(i, 1);
+        this.renderTextLayer(p);
+      },
+      do: () => {
+        p.texts!.push(box);
+        this.renderTextLayer(p);
+      },
+    });
+    this.renderTextLayer(p);
+    this.markDirty();
+  }
+
+  // ---- images / attachments -------------------------------------------------
+  private renderImageLayer(p: Page) {
+    if (!this.imageLayer) return;
+    this.imageLayer.empty();
+    for (const im of p.images || []) this.renderImageObject(p, im);
+  }
+  private renderImageObject(p: Page, im: ImageObj) {
+    const el = this.imageLayer!.createDiv({ cls: "ip-imgobj" });
+    el.style.left = im.x + "px";
+    el.style.top = im.y + "px";
+    el.style.width = im.w + "px";
+    el.style.height = im.h + "px";
+    const img = el.createEl("img");
+    img.draggable = false;
+    try {
+      img.src = this.app.vault.adapter.getResourcePath(normalizePath(im.path));
+    } catch (_) {}
+    const bar = el.createDiv({ cls: "ip-img-bar" });
+    const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
+    const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕" });
+    const rz = el.createDiv({ cls: "ip-img-resize" });
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    del.onclick = () => this.deleteImage(p, im);
+    this.attachImageDrag(move, el, im, "move");
+    this.attachImageDrag(rz, el, im, "resize");
+  }
+  private attachImageDrag(
+    handle: HTMLElement,
+    el: HTMLElement,
+    im: ImageObj,
+    mode: "move" | "resize"
+  ) {
+    handle.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      const sx = e.clientX;
+      const sy = e.clientY;
+      const ox = im.x;
+      const oy = im.y;
+      const ow = im.w;
+      const oh = im.h;
+      const aspect = oh / ow || 1;
+      const move = (ev: PointerEvent) => {
+        const dx = (ev.clientX - sx) / this.scale;
+        const dy = (ev.clientY - sy) / this.scale;
+        if (mode === "move") {
+          im.x = Math.round(ox + dx);
+          im.y = Math.round(oy + dy);
+          el.style.left = im.x + "px";
+          el.style.top = im.y + "px";
+        } else {
+          const nw = Math.max(40, Math.round(ow + dx));
+          im.w = nw;
+          im.h = Math.round(nw * aspect);
+          el.style.width = im.w + "px";
+          el.style.height = im.h + "px";
+        }
+      };
+      const up = (ev: PointerEvent) => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        try {
+          handle.releasePointerCapture(ev.pointerId);
+        } catch (_) {}
+        this.markDirty();
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+    });
+  }
+  private deleteImage(p: Page, im: ImageObj) {
+    const i = (p.images || []).indexOf(im);
+    if (i < 0) return;
+    p.images!.splice(i, 1);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        p.images!.splice(i, 0, im);
+        this.renderImageLayer(p);
+      },
+      do: () => {
+        const j = p.images!.indexOf(im);
+        if (j >= 0) p.images!.splice(j, 1);
+        this.renderImageLayer(p);
+      },
+    });
+    this.renderImageLayer(p);
+    this.markDirty();
+  }
+  private insertImageFlow() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*";
+    input.style.display = "none";
+    input.addEventListener("change", async () => {
+      const file = input.files && input.files[0];
+      input.remove();
+      if (!file) return;
+      try {
+        new Notice("Adding image…");
+        const saved = await this.saveImageToVault(file);
+        if (!saved) {
+          new Notice("Could not save that image.");
+          return;
+        }
+        const p = this.pageRef;
+        if (!p) return;
+        if (!p.images) p.images = [];
+        const pw = p.w || PAGE_PX.a4.w;
+        const natW = saved.w || Math.round(pw * 0.5);
+        const natH = saved.h || Math.round(natW * 0.75);
+        const boxW = Math.min(Math.round(pw * 0.5), natW);
+        const boxH = Math.round(boxW * (natH / natW));
+        const [vx, vy] = this.viewportTopLeft();
+        const im: ImageObj = {
+          id: uid(),
+          x: vx,
+          y: vy,
+          w: boxW,
+          h: boxH,
+          path: saved.path,
+        };
+        p.images.push(im);
+        this.pushUndo({
+          page: p,
+          undo: () => {
+            const i = p.images!.indexOf(im);
+            if (i >= 0) p.images!.splice(i, 1);
+            this.renderImageLayer(p);
+          },
+          do: () => {
+            p.images!.push(im);
+            this.renderImageLayer(p);
+          },
+        });
+        this.setTool("text");
+        this.renderImageLayer(p);
+        this.markDirty();
+        new Notice("Image added — in Text mode drag to move / corner to resize.");
+      } catch (e) {
+        console.error("InkPages: image insert failed", e);
+        new Notice("Could not add image — see console.");
+      }
+    });
+    document.body.appendChild(input);
+    input.click();
+  }
+  private async saveImageToVault(
+    file: File
+  ): Promise<{ path: string; w: number; h: number } | null> {
+    const buf = await file.arrayBuffer();
+    const url = URL.createObjectURL(file);
+    const imgEl = await new Promise<HTMLImageElement | null>((res) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = () => res(null);
+      im.src = url;
+    });
+    const natW = imgEl?.naturalWidth || 0;
+    const natH = imgEl?.naturalHeight || 0;
+    let bytes: ArrayBuffer = buf;
+    let ext = (file.name.split(".").pop() || "").toLowerCase();
+    // pdf-lib can only embed PNG/JPEG, so re-encode anything else to PNG.
+    if (ext !== "png" && ext !== "jpg" && ext !== "jpeg") {
+      if (imgEl) {
+        const c = document.createElement("canvas");
+        c.width = natW || 800;
+        c.height = natH || 600;
+        c.getContext("2d")!.drawImage(imgEl, 0, 0);
+        const blob: Blob | null = await new Promise((res) =>
+          c.toBlob((b) => res(b), "image/png")
+        );
+        if (blob) bytes = await blob.arrayBuffer();
+      }
+      ext = "png";
+    }
+    URL.revokeObjectURL(url);
+    const folder = this.file?.parent?.path ?? "";
+    const rawBase = (file.name.replace(/\.[^.]+$/, "") || "image").replace(
+      /[\\/:*?"<>|]/g,
+      "_"
+    );
+    const path = await this.uniqueVaultPath(
+      (folder ? folder + "/" : "") + rawBase,
+      ext
+    );
+    await this.app.vault.createBinary(path, bytes);
+    return { path, w: natW, h: natH };
+  }
+  private async uniqueVaultPath(base: string, ext: string): Promise<string> {
+    let p = normalizePath(`${base}.${ext}`);
+    let n = 2;
+    while (await this.app.vault.adapter.exists(p)) {
+      p = normalizePath(`${base} ${n}.${ext}`);
+      n++;
+    }
+    return p;
+  }
+  private async readVaultBinary(path: string): Promise<ArrayBuffer | null> {
+    try {
+      const np = normalizePath(path);
+      if (await this.app.vault.adapter.exists(np))
+        return await this.app.vault.adapter.readBinary(np);
+    } catch (_) {}
+    return null;
+  }
+
   private openOverview() {
     new OverviewModal(this.app, {
       title: this.file?.basename || "Contents",
@@ -1851,7 +2226,9 @@ export class InkPagesView extends TextFileView {
         if (await this.app.vault.adapter.exists(path))
           sourceBytes = await this.app.vault.adapter.readBinary(path);
       }
-      const pdfBytes = await exportNotebookToPdf(this.nb, sourceBytes);
+      const pdfBytes = await exportNotebookToPdf(this.nb, sourceBytes, (path) =>
+        this.readVaultBinary(path)
+      );
       const base = this.file ? this.file.basename : "notebook";
       const dir = this.file?.parent?.path ?? "";
       const mk = (suffix: string) =>
@@ -1871,5 +2248,26 @@ export class InkPagesView extends TextFileView {
       console.error("InkPages export failed", e);
       new Notice("Export failed — see console.");
     }
+  }
+}
+
+// Fuzzy picker for choosing a note to link to.
+class NoteLinkModal extends FuzzySuggestModal<TFile> {
+  constructor(
+    app: App,
+    private files: TFile[],
+    private onPick: (f: TFile) => void
+  ) {
+    super(app);
+    this.setPlaceholder("Link to which note?");
+  }
+  getItems(): TFile[] {
+    return this.files;
+  }
+  getItemText(f: TFile): string {
+    return f.path;
+  }
+  onChooseItem(f: TFile): void {
+    this.onPick(f);
   }
 }

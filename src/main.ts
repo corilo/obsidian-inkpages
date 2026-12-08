@@ -3,6 +3,7 @@ import {
   Plugin,
   PluginSettingTab,
   Setting,
+  Menu,
   Notice,
   TFile,
   MarkdownView,
@@ -84,8 +85,8 @@ export default class InkPagesPlugin extends Plugin {
     );
     this.registerExtensions(["ink"], VIEW_TYPE_INK);
 
-    this.addRibbonIcon("pencil", "New InkPages notebook", () =>
-      this.createBlankNotebook()
+    this.addRibbonIcon("pencil", "InkPages", (evt) =>
+      this.showCreateMenu(evt as MouseEvent)
     );
 
     this.addCommand({
@@ -94,9 +95,17 @@ export default class InkPagesPlugin extends Plugin {
       callback: () => this.createBlankNotebook(),
     });
 
+    // The "does it all" import: pick a PDF from the device, copy it into the
+    // vault, and open it as an annotatable notebook — one step.
     this.addCommand({
       id: "inkpages-import-pdf",
-      name: "Import a PDF as a notebook",
+      name: "Import a PDF (from this device) and open it",
+      callback: () => this.importPdfFromDevice(),
+    });
+
+    this.addCommand({
+      id: "inkpages-open-vault-pdf",
+      name: "Annotate a PDF already in the vault",
       callback: () => this.pickPdfToImport(),
     });
 
@@ -178,6 +187,68 @@ export default class InkPagesPlugin extends Plugin {
     const path = await this.uniquePath(base, "ink");
     const file = await this.app.vault.create(path, serializeNotebook(nb));
     await this.openInk(file);
+  }
+
+  private showCreateMenu(evt: MouseEvent) {
+    const menu = new Menu();
+    menu.addItem((i) =>
+      i
+        .setTitle("New blank notebook")
+        .setIcon("file-plus")
+        .onClick(() => this.createBlankNotebook())
+    );
+    menu.addItem((i) =>
+      i
+        .setTitle("Import a PDF (from this device)…")
+        .setIcon("file-down")
+        .onClick(() => this.importPdfFromDevice())
+    );
+    menu.addItem((i) =>
+      i
+        .setTitle("Annotate a PDF already in the vault…")
+        .setIcon("folder-open")
+        .onClick(() => this.pickPdfToImport())
+    );
+    if (evt instanceof MouseEvent) menu.showAtMouseEvent(evt);
+    else menu.showAtPosition({ x: 0, y: 0 });
+  }
+
+  // Open the device's native file picker, copy the chosen PDF into the vault,
+  // then open it as a notebook. Works on desktop and on mobile/Boox (Obsidian
+  // runs in a WebView, so a file <input> opens the system picker).
+  private importPdfFromDevice() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "application/pdf,.pdf";
+    input.style.display = "none";
+    input.addEventListener("change", async () => {
+      const chosen = input.files && input.files[0];
+      input.remove();
+      if (!chosen) return;
+      try {
+        new Notice("Reading PDF…");
+        const buf = await chosen.arrayBuffer();
+        const folder = this.app.workspace.getActiveFile()?.parent?.path ?? "";
+        const rawName =
+          chosen.name.replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_") ||
+          "Imported PDF";
+        const base = (folder ? folder + "/" : "") + rawName;
+        const destPath = await this.uniquePath(base, "pdf");
+        await this.app.vault.createBinary(destPath, buf);
+        const tf = this.app.vault.getAbstractFileByPath(destPath);
+        if (tf instanceof TFile) {
+          await this.importPdf(tf);
+        } else {
+          new Notice("Saved the PDF but could not reopen it to annotate.");
+        }
+      } catch (e) {
+        console.error("InkPages: device PDF import failed", e);
+        new Notice("Could not import that PDF — see console for details.");
+      }
+    });
+    // Safari/WebView needs the element in the DOM before click().
+    document.body.appendChild(input);
+    input.click();
   }
 
   private pickPdfToImport() {

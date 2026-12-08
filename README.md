@@ -3,7 +3,14 @@
 An Obsidian plugin for handwriting notes with a stylus on your Boox (or any
 tablet), in the spirit of BOOX Notes:
 
-- **Import a PDF** and write directly on its pages.
+- **Import a PDF** straight from your device — the ribbon's InkPages menu (or
+  the "Import a PDF (from this device) and open it" command) opens the system
+  file picker, copies the PDF into your vault, and opens it ready to annotate.
+  (You can still annotate a PDF already in the vault, too.)
+- **Insert menu** on the bottom bar — drop in a **link to another note**
+  (tap to open it), an **image / attachment** (move & resize; exported into the
+  PDF), a **text box**, a **Bible verse**, a **date stamp**, or a **tag /
+  property**.
 - **Add pages from templates** — lined, narrow-ruled, grid, dot grid, Cornell,
   music staff, or blank.
 - **Custom ruling designer** — a live-preview gallery where you choose
