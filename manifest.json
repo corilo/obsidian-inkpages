@@ -3,7 +3,7 @@
   "name": "InkPages (Boox-style Notes)",
   "version": "0.6.0",
   "minAppVersion": "1.4.0",
-  "description": "Import PDFs, add template pages with a custom ruling designer (choose horizontal & vertical line spacing, margin, style and color), write by hand, and drop typed text boxes on the page. Pinch-zoom & pan, saved views, lasso resize/rotate, snapping shapes, handwritten tags & properties, overview/TOC, and Bible reference recognition that inserts verses onto the page (ESV/NLT/WEB via API; NIV via licensed API.Bible). E-ink optimized for Boox. Export a merged PDF.",
+  "description": "Boox-style handwriting notebooks: write on imported PDFs, add template pages with a custom ruling designer, typed text boxes, lasso editing, shapes, handwritten tags, Bible-verse insertion, and flattened PDF export.",
   "author": "Built with Claude Code",
   "isDesktopOnly": false
 }
