@@ -88,7 +88,7 @@ import { exportNotebookToPdf } from "./export";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { snapToTemplate, snapAngle } from "./snap";
 import { captureHandwrittenText } from "./capture";
-import { OverviewModal } from "./overview";
+import { PagesPanel, OutlineEntry } from "./pages-panel";
 import { openBibleInsert } from "./bible/modal";
 import type InkPagesPlugin from "./main";
 
@@ -174,6 +174,13 @@ export class InkPagesView extends TextFileView {
   // width only when a notebook opens, on "Fit width", when the two-page view
   // is switched, and when the screen width changes (refitNext).
   private viewReady = false;
+  // pages panel (thumbnails / outline / tags) and its caches
+  private panel: PagesPanel | null = null;
+  private pagesBtn?: HTMLElement;
+  private panelOrder = "";
+  private pageRev = new WeakMap<Page, number>(); // bumped on every edit of a page
+  private thumbCache = new Map<string, { sig: string; w: number; url: string }>();
+  private outlineCache: { path: string; items: OutlineEntry[] } | null = null;
   private refitNext = true;
   private wheelT: number | null = null;
   private resizeObs?: ResizeObserver;
@@ -268,7 +275,11 @@ export class InkPagesView extends TextFileView {
     this.selection = [];
     if (clear || this.current >= this.nb.pages.length || this.current < 0)
       this.current = 0;
-    if (clear) this.refitNext = true; // another notebook: start fitted
+    if (clear) {
+      this.refitNext = true; // another notebook: start fitted
+      this.dropThumbs();
+      this.outlineCache = null;
+    }
     if (this.toolbarEl) {
       this.updateToolButtons();
       void this.loadCompanionMeta();
@@ -288,6 +299,7 @@ export class InkPagesView extends TextFileView {
   // goes to the background or the notebook closes). `meta` = the change may
   // affect the index note (a plain new stroke doesn't).
   private markDirty(meta = true) {
+    if (this.pageRef) this.touchPage(this.pageRef);
     if (!this.savePending) this.saveSince = performance.now();
     this.savePending = true;
     this.scheduleSave(1500);
@@ -349,6 +361,7 @@ export class InkPagesView extends TextFileView {
       this.resizeObs.observe(this.stageEl);
     }
     this.buildFooter(root);
+    this.panel = new PagesPanel(root, this.panelHost());
     this.updateToolButtons();
     await this.loadCompanionMeta();
     await this.renderPage();
@@ -362,6 +375,8 @@ export class InkPagesView extends TextFileView {
   }
   async onClose() {
     document.removeEventListener("visibilitychange", this.onVisibility);
+    this.panel?.close();
+    this.dropThumbs();
     this.resizeObs?.disconnect();
     await this.flushSave();
     await this.flushIndexSync();
@@ -819,7 +834,7 @@ export class InkPagesView extends TextFileView {
     side.createDiv({ cls: "ip-side-sep" });
     this.sideBtn(side, "plus-circle", "Insert", (e) => this.insertMenu(e));
     this.sideBtn(side, "layout-grid", "Paper", () => this.openTemplateGallery());
-    this.sideBtn(side, "layout-dashboard", "Pages", () => this.openOverview());
+    this.pagesBtn = this.sideBtn(side, "layout-dashboard", "Pages", () => this.openOverview());
   }
 
   // Slim strip under the top bar that shows the notebook's tags/properties,
@@ -991,6 +1006,7 @@ export class InkPagesView extends TextFileView {
     const shown = this.slots.find((x) => x.index === index);
     if (shown && this.slots.length > 1 && this.spreadEl?.isConnected) {
       this.activateSlot(shown);
+      this.syncPanel();
       return;
     }
     this.current = index;
@@ -1393,6 +1409,7 @@ export class InkPagesView extends TextFileView {
     this.activateSlot(this.slots.find((x) => x.index === this.current) || this.slots[0]);
     this.initTransform(false, !this.refitNext);
     this.refitNext = false;
+    this.syncPanel();
   }
   private async buildSlot(spread: HTMLElement, index: number, gen: number): Promise<Slot | null> {
     const p = this.nb.pages[index];
@@ -2961,6 +2978,7 @@ export class InkPagesView extends TextFileView {
     this.afterHistory(c);
   }
   private afterHistory(c: UndoCmd) {
+    this.touchPage(c.page);
     const idx = this.nb.pages.indexOf(c.page);
     this.clearSelection();
     if (idx >= 0 && idx !== this.current) {
@@ -3679,8 +3697,7 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- overview (thumbnails + TOC + tags) -----------------------------------
-  private drawThumb(page: Page, canvas: HTMLCanvasElement) {
-    const maxW = 150;
+  private drawThumb(page: Page, canvas: HTMLCanvasElement, maxW = 150, pdfBg?: HTMLCanvasElement) {
     const w = page.w || PAGE_PX.a4.w;
     const h = page.h || PAGE_PX.a4.h;
     canvas.width = maxW;
@@ -3696,6 +3713,10 @@ export class InkPagesView extends TextFileView {
           if (img && canvas.isConnected) this.drawThumb(page, canvas);
         });
       }
+    } else if (pdfBg) {
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(pdfBg, 0, 0, w, h);
     } else {
       ctx.fillStyle = "#f3f3f3";
       ctx.fillRect(0, 0, w, h);
@@ -4274,27 +4295,147 @@ export class InkPagesView extends TextFileView {
     return null;
   }
 
+  // ---- pages panel ----------------------------------------------------------
   private openOverview() {
-    new OverviewModal(this.app, {
-      title: this.file?.basename || "Contents",
-      pages: this.nb.pages,
-      current: this.current,
-      tags: this.nb.tags ?? [],
-      props: this.nb.props ?? {},
-      drawThumb: (p, c) => this.drawThumb(p, c),
-      onJump: (i) => this.go(i),
-      onRename: (i, title) => {
+    if (!this.panel) return;
+    this.panel.toggle();
+    this.panelOrder = this.nb.pages.map((p) => p.id).join(",");
+    this.pagesBtn?.toggleClass("ip-active", this.panel.isOpen());
+  }
+  // After a page change: move the highlight, or rebuild if pages were added,
+  // removed or reordered.
+  private syncPanel() {
+    if (!this.panel?.isOpen()) return;
+    const order = this.nb.pages.map((p) => p.id).join(",");
+    if (order !== this.panelOrder) {
+      this.panelOrder = order;
+      this.panel.refresh();
+    } else this.panel.setCurrent(this.current);
+  }
+  private panelHost() {
+    return {
+      app: this.app,
+      pages: () => this.nb.pages,
+      current: () => this.current,
+      thumbUrl: (p: Page, w: number) => this.thumbUrl(p, w),
+      hasPdf: () => !!this.nb.source,
+      pdfOutline: () => this.pdfOutline(),
+      notebookTags: () => this.nb.tags ?? [],
+      go: (i: number) => this.go(i),
+      rename: (i: number, title: string) => {
         this.nb.pages[i].title = title || undefined;
         this.markDirty();
       },
-      onTagClick: (t) => this.openTagSearch(t),
-      onReorder: (from, to) => {
+      insertAfter: (i: number) => this.insertPageAt(i + 1),
+      duplicate: (i: number) => {
+        this.current = i;
+        this.duplicatePage();
+      },
+      move: (from: number, to: number) => {
         this.reorderPage(from, to);
         void this.renderPage();
       },
-      onAddPage: (afterIndex) => this.insertPageAt(afterIndex + 1),
-      onDeletePage: (i) => this.removePageAt(i),
-    }).open();
+      remove: (i: number) =>
+        new ConfirmModal(
+          this.app,
+          `Delete page ${i + 1}?`,
+          "The page and everything written on it are removed from this notebook.",
+          "Delete",
+          () => this.removePageAt(i)
+        ).open(),
+      openTag: (t: string) => this.openTagSearch(t),
+      onClosed: () => this.pagesBtn?.removeClass("ip-active"),
+    };
+  }
+  private touchPage(p: Page) {
+    this.pageRev.set(p, (this.pageRev.get(p) || 0) + 1);
+  }
+  private thumbSig(p: Page) {
+    return [
+      this.pageRev.get(p) || 0,
+      p.kind,
+      p.pdfPage ?? "",
+      p.template ?? "",
+      p.bgImage ?? "",
+      p.bgColor ?? "",
+      p.w,
+      p.h,
+      p.rule ? JSON.stringify(p.rule) : "",
+      p.strokes.length,
+      (p.texts || []).map((t) => t.text.length + "@" + t.x + "," + t.y).join(";"),
+      this.nb.source?.path ?? "",
+    ].join("|");
+  }
+  private dropThumbs() {
+    for (const c of this.thumbCache.values()) URL.revokeObjectURL(c.url);
+    this.thumbCache.clear();
+  }
+  // A thumbnail of the page as it looks (PDF page, template, ink, text) as
+  // an image URL; cached until the page changes. JPEG keeps a 300-page
+  // notebook's thumbnails to a few MB.
+  private async thumbUrl(p: Page, width: number): Promise<string | null> {
+    const sig = this.thumbSig(p);
+    const hit = this.thumbCache.get(p.id);
+    if (hit && hit.sig === sig && hit.w >= width) return hit.url;
+    let pdfBg: HTMLCanvasElement | undefined;
+    if (p.kind === "pdf" && p.pdfPage) {
+      const doc = await this.ensureSourceDoc();
+      if (doc) {
+        const { renderPdfPage } = await import("./pdfjs");
+        pdfBg = document.createElement("canvas");
+        try {
+          await withTimeout(renderPdfPage(doc, p.pdfPage, pdfBg, width), 30000, "thumbnail timed out");
+        } catch (_) {
+          pdfBg = undefined;
+        }
+      }
+    } else if (p.kind === "template" && p.bgImage) {
+      await loadVaultImage(this.app, p.bgImage); // so the template image is ready to draw
+    }
+    const c = document.createElement("canvas");
+    this.drawThumb(p, c, width, pdfBg);
+    const blob: Blob | null = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+    if (!blob) return null;
+    const url = URL.createObjectURL(blob);
+    const old = this.thumbCache.get(p.id);
+    if (old) URL.revokeObjectURL(old.url);
+    this.thumbCache.set(p.id, { sig, w: width, url });
+    return url;
+  }
+  // The source PDF's own outline (table of contents), flattened with levels.
+  private async pdfOutline(): Promise<OutlineEntry[]> {
+    const src = this.nb.source?.path;
+    if (!src) return [];
+    if (this.outlineCache?.path === src) return this.outlineCache.items;
+    const doc = await this.ensureSourceDoc();
+    if (!doc) return [];
+    const out: OutlineEntry[] = [];
+    const walk = async (items: any[] | null, level: number) => {
+      for (const it of items || []) {
+        let pdfPage = -1;
+        try {
+          let dest = it.dest;
+          if (typeof dest === "string") dest = await doc.getDestination(dest);
+          if (Array.isArray(dest) && dest[0] != null) {
+            const ref = dest[0];
+            const idx = typeof ref === "number" ? ref : await doc.getPageIndex(ref);
+            pdfPage = idx + 1;
+          }
+        } catch (_) {
+          pdfPage = -1;
+        }
+        out.push({ title: String(it.title || "").trim() || "Untitled", pdfPage, level });
+        if (out.length > 2000) return;
+        await walk(it.items, level + 1);
+      }
+    };
+    try {
+      await walk(await doc.getOutline(), 0);
+    } catch (e) {
+      console.warn("InkPages: could not read the PDF outline", e);
+    }
+    this.outlineCache = { path: src, items: out };
+    return out;
   }
   // Insert a fresh page (using the notebook's default template/ruling) at a
   // given index. Used by the overview's add buttons.

@@ -28,8 +28,8 @@ tablet), in the spirit of BOOX Notes:
   **snapping** to the template grid and 45° angles.
 - **Lasso select** — loop around strokes to **move, resize, rotate**,
   duplicate, or delete them.
-- **Overview / table of contents** — thumbnail grid, per-page titles, jump
-  links, reordering, and your tags.
+- **Pages panel** (BOOX style) — slides in beside the page: rendered
+  thumbnails (PDF page + your ink), the **PDF's own outline**, and tags.
 - **Typed text boxes on the page** — drop editable text anywhere on a page
   alongside your handwriting; moves/resizes/exports with the page.
 - **Bible reference recognition** — type `John 3:16` in any note, or use the
@@ -131,7 +131,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 
 **Screen layout (BOOX Notes style)**
 - **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
-  Text | **Insert** · **Paper** (page template gallery) · **Pages** (overview).
+  Text | **Insert** · **Paper** (page template gallery) · **Pages** (thumbnails, outline, tags).
 - **Top strip**: your **pen presets**, undo / redo, Export.
 - **Bottom bar**: ‹ page › · add page (pick template) · duplicate · delete ·
   zoom − / + / fit · ★ saved views.
@@ -297,10 +297,22 @@ the correctly-named `inkpages/` folder — just unzip it into
   keep the PDF's size; image templates keep the image's shape.
 - The exported PDF uses each page's own size and orientation.
 
-**Pages (overview)**
-- Thumbnails of every page with editable titles, jump links, reordering,
-  **＋ Add page** (header, or the ＋ under any page to insert after it) and
-  🗑 delete (tap twice to confirm), plus your tags.
+**Pages panel** (tap **Pages** in the rail; **Back** or Pages again closes it)
+- It slides in over the right half, so the page stays visible on the left;
+  ⤢ makes it full width. Three tabs:
+  - **Pages**: a thumbnail of every page as it really looks: the PDF page,
+    the template, your handwriting and text. Only the thumbnails you scroll
+    to are drawn, one at a time, and they're kept until the page changes,
+    so a 300-page PDF opens instantly. Tap a thumbnail to go there; the
+    page you're on has a thick frame. *Go to page 12 / 263*: tap the number
+    and type a page. Each page's **⋮** menu: go to it, give it a title,
+    insert a page after it, duplicate, move up / down, delete (asks first).
+  - **Outline**: the **PDF's own table of contents** (chapters and
+    sub-chapters, indented) with page numbers; tap one to jump. The chapter
+    you're in is highlighted. Pages you gave a title are listed below
+    (*Your page titles*), so plain notebooks get an outline too.
+  - **Tags**: the notebook's tags, and every tag on a page or on tagged
+    handwriting with the pages it's on (tap a number to go there).
 
 **Tags & properties**
 - **Tag a selection of handwriting**: **Select** (lasso) a few words or a

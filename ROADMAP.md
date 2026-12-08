@@ -33,9 +33,12 @@ were already done or didn't hold up are noted at the bottom of this list.)*
   PDF page) of the previous, current and next page in a small cache, so
   turning a page (or the two‑page spread) doesn't re‑render the PDF page
   every time. Pre‑render the next page when the pen is idle.
-- [ ] **P4. Cached thumbnails** — store a small raster per page, refreshed when
+- [~] **P4. Cached thumbnails** — store a small raster per page, refreshed when
   the page is idle after an edit, so the overview opens instantly instead of
-  replaying every stroke of every page.
+  replaying every stroke of every page. *(v0.21: the new Pages panel draws
+  only the thumbnails in view, one at a time, with the real PDF page, and
+  keeps them (JPEG) until the page changes. Remaining: keep them between
+  sessions.)*
 - [ ] **P5. Cap the fast‑ink layer's resolution** at about 1.5× the screen's
   CSS pixels on high‑DPI panels (less to clear and copy per frame); check that
   pen strokes still look crisp.
@@ -155,7 +158,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.20)
+## Already shipped (v0.1 → v0.21)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -165,7 +168,8 @@ stay as they are.
       and custom colours; v0.15 side‑button eraser;
       v0.16 writing‑latency pass; v0.17 eraser modes; v0.18 two‑page spread
       in landscape + scroll lock; v0.19 partial redraws for eraser and
-      selection, page/desk contrast; v0.20 lines per page.
+      selection, page/desk contrast; v0.20 lines per page; v0.21 pages panel
+      (thumbnails, PDF outline, tags).
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.
@@ -175,7 +179,8 @@ stay as they are.
 - [x] Lasso select: move, **resize, rotate**, duplicate, delete.
 - [x] Finger **pinch‑zoom & pan**; saved **views (★)**; palm rejection.
 - [x] Handwritten **tags & properties** → native Obsidian metadata.
-- [x] **Overview / table of contents**: thumbnails, titles, jump links, reorder.
+- [x] **Pages panel** (v0.21, replaces the overview): rendered thumbnails,
+      PDF outline, tags; per-page title / insert / duplicate / move / delete.
 - [x] **Bible reference recognition** → insert verses (ESV/NLT/WEB via API; NIV
       via licensed API.Bible). No copyrighted text bundled.
 - [x] **Typed text boxes** on the page; scripture inserted into a text box.
