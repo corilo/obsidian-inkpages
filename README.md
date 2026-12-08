@@ -255,6 +255,10 @@ the correctly-named `inkpages/` folder — just unzip it into
 **Navigation & views**
 - **Fingers**: one finger pans/scrolls, two fingers pinch to zoom. The pen
   still draws (set *Stylus only* off to also draw with one finger).
+- **Changing page keeps your zoom and position** (handy for multi-page
+  PDFs): the next page appears at the same zoom, showing the same part of
+  the page. The page is fitted to the width only when you open a notebook,
+  tap *Fit width*, switch the two-page view, or rotate the screen.
 - **★** → *Save current view…* remembers page + zoom + position by name.
 - **Two pages side by side** (landscape): when the screen is wider than it is
   tall, the bottom bar shows an open-book button. Tap it to see pages

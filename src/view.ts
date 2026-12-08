@@ -170,6 +170,11 @@ export class InkPagesView extends TextFileView {
   private lastStageW = 0;
   private scrollToEnd = false;
   private keepView: { scale: number; x: number } | null = null; // page turn by scrolling
+  // Changing page keeps the zoom and position; the page is fitted to the
+  // width only when a notebook opens, on "Fit width", when the two-page view
+  // is switched, and when the screen width changes (refitNext).
+  private viewReady = false;
+  private refitNext = true;
   private wheelT: number | null = null;
   private resizeObs?: ResizeObserver;
   // ---- eraser ----
@@ -263,6 +268,7 @@ export class InkPagesView extends TextFileView {
     this.selection = [];
     if (clear || this.current >= this.nb.pages.length || this.current < 0)
       this.current = 0;
+    if (clear) this.refitNext = true; // another notebook: start fitted
     if (this.toolbarEl) {
       this.updateToolButtons();
       void this.loadCompanionMeta();
@@ -1019,8 +1025,11 @@ export class InkPagesView extends TextFileView {
       this.drawFreeLive();
     }
   }
-  private initTransform(refresh = false) {
+  // Fit the page to the width, or with keep=true (a page change) keep the
+  // current zoom and position, only nudged so the new page stays on screen.
+  private initTransform(refresh = false, keep = false) {
     if (!this.bg) return;
+    const prev = keep && this.viewReady ? { s: this.scale, x: this.pan.x, y: this.pan.y } : null;
     const { w } = this.stageSize();
     this.scale = this.fitScale();
     this.pan.x = Math.max(12, (w - this.contentWidth() * this.scale) / 2);
@@ -1029,7 +1038,13 @@ export class InkPagesView extends TextFileView {
       this.scale = this.keepView.scale;
       this.pan.x = this.keepView.x;
       this.keepView = null;
+    } else if (prev) {
+      this.scale = prev.s;
+      this.pan.x = prev.x;
+      this.pan.y = prev.y;
+      this.keepOnScreen();
     }
+    this.viewReady = true;
     if (this.scrollToEnd) {
       // arrived from the next page by scrolling up: show this page's bottom
       this.scrollToEnd = false;
@@ -1039,6 +1054,20 @@ export class InkPagesView extends TextFileView {
     }
     this.applyTransform();
     if (refresh) void 0;
+  }
+  // Pages can differ in size: keep the page covering the screen (when it is
+  // bigger than the screen) or fully visible (when smaller).
+  private keepOnScreen() {
+    const { w, h } = this.stageSize();
+    const W = this.contentWidth() * this.scale;
+    const H = this.contentHeight();
+    const fit = (v: number, size: number, screen: number) => {
+      const a = 12,
+        b = screen - 12 - size;
+      return Math.min(Math.max(a, b), Math.max(Math.min(a, b), v));
+    };
+    this.pan.x = fit(this.pan.x, W, w);
+    this.pan.y = fit(this.pan.y, H, h);
   }
   private clampScale(s: number) {
     return Math.max(0.05, Math.min(16, s));
@@ -1362,7 +1391,8 @@ export class InkPagesView extends TextFileView {
     }
     spread.toggleClass("ip-two", this.slots.length > 1);
     this.activateSlot(this.slots.find((x) => x.index === this.current) || this.slots[0]);
-    this.initTransform();
+    this.initTransform(false, !this.refitNext);
+    this.refitNext = false;
   }
   private async buildSlot(spread: HTMLElement, index: number, gen: number): Promise<Slot | null> {
     const p = this.nb.pages[index];
@@ -1571,6 +1601,7 @@ export class InkPagesView extends TextFileView {
     st.spreadView = !st.spreadView;
     void this.plugin.saveSettings();
     this.updateViewButtons();
+    this.refitNext = true; // one page <-> two pages: fit the new width
     void this.renderPage();
   }
   // Previous / next: by page, or by spread.
@@ -1596,8 +1627,10 @@ export class InkPagesView extends TextFileView {
     this.lastStageW = w;
     this.updateViewButtons();
     const want = this.spreadActive() ? this.spreadIndices().length : 1;
-    if (this.slots.length && want !== this.slots.length) void this.renderPage();
-    else this.initTransform();
+    if (this.slots.length && want !== this.slots.length) {
+      this.refitNext = true;
+      void this.renderPage();
+    } else this.initTransform();
   }
 
   // ---- scroll lock: roll the page up/down, horizontal position fixed --------
