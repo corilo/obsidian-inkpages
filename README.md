@@ -40,7 +40,10 @@ tablet), in the spirit of BOOX Notes:
 - **Shapes** — straight line, rectangle, ellipse/circle, arrow, with optional
   **snapping** to the template grid and 45° angles.
 - **Lasso select** — loop around strokes to **move, resize, rotate**,
-  duplicate, or delete them.
+  duplicate, delete, **tag** or **link** them. The bar with these actions
+  appears right next to the selection, at the same size at any zoom
+  (v0.22.3: before, it sat at the page's top-right corner and was off
+  screen when zoomed in).
 - **Pages panel** (BOOX style) — slides in beside the page: rendered
   thumbnails (PDF page + your ink), the **PDF's own outline**, and tags.
 - **Typed text boxes on the page** — drop editable text anywhere on a page

@@ -1090,6 +1090,7 @@ export class InkPagesView extends TextFileView {
     // a finger pan/zoom while the pen is down moves the page: re-measure
     if (this.strokeRect && this.liveCanvas)
       this.strokeRect = this.liveCanvas.getBoundingClientRect();
+    if (this.selection.length) this.placeSelBar();
     // the fast layer is in screen space: anything on it is now misplaced
     this.fastClearNow();
     if (this.fastOn && this.drawing && this.fastBegin()) {
@@ -1567,18 +1568,8 @@ export class InkPagesView extends TextFileView {
     wrapper.style.width = `${bg.width}px`;
     wrapper.style.height = `${bg.height}px`;
 
-    const selBar = wrapper.createDiv({ cls: "ip-selbar" });
-    selBar.style.display = "none";
-    selBar.createEl("button", { text: "Delete" }).onclick = () =>
-      this.deleteSelection();
-    selBar.createEl("button", { text: "Duplicate" }).onclick = () =>
-      this.duplicateSelection();
-    selBar.createEl("button", { text: "# Tag" }).onclick = () =>
-      void this.tagSelectionFlow();
-    selBar.createEl("button", { text: "🔗 Link" }).onclick = () =>
-      void this.linkSelectionFlow();
-    selBar.createEl("button", { text: "Done" }).onclick = () =>
-      this.clearSelection();
+    // one selection bar for the view, in screen space (see placeSelBar)
+    const selBar = this.ensureSelBar();
     this.selBarEl = selBar;
 
     const imageLayer = wrapper.createDiv({ cls: "ip-imglayer" });
@@ -3089,6 +3080,48 @@ export class InkPagesView extends TextFileView {
     ctx.stroke();
     ctx.restore();
   }
+  // The bar with Delete / Duplicate / # Tag / Link / Done lives on the stage,
+  // not on the page: it keeps its size at any zoom and is placed next to the
+  // selection, inside the visible area (on the page it sat at the page's
+  // top-right corner, off screen when zoomed in).
+  private sharedSelBar?: HTMLElement;
+  private ensureSelBar(): HTMLElement {
+    if (this.sharedSelBar && this.sharedSelBar.isConnected) return this.sharedSelBar;
+    const bar = this.stageEl.createDiv({ cls: "ip-selbar" });
+    bar.style.display = "none";
+    bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    bar.createEl("button", { text: "Delete" }).onclick = () => this.deleteSelection();
+    bar.createEl("button", { text: "Duplicate" }).onclick = () => this.duplicateSelection();
+    bar.createEl("button", { text: "# Tag" }).onclick = () => void this.tagSelectionFlow();
+    bar.createEl("button", { text: "🔗 Link" }).onclick = () => void this.linkSelectionFlow();
+    bar.createEl("button", { text: "Done" }).onclick = () => this.clearSelection();
+    this.sharedSelBar = bar;
+    return bar;
+  }
+  private placeSelBar() {
+    const bar = this.selBarEl;
+    const live = this.liveCanvas;
+    if (!bar || !live || bar.style.display === "none") return;
+    const h = this.handles();
+    if (!h) return;
+    const lr = live.getBoundingClientRect();
+    const sr = this.stageEl.getBoundingClientRect();
+    const k = lr.width / live.width;
+    const x0 = lr.left - sr.left + h.bb[0] * k;
+    const x1 = lr.left - sr.left + h.bb[2] * k;
+    const y0 = lr.top - sr.top + Math.min(h.bb[1], h.rot[1]) * k;
+    const y1 = lr.top - sr.top + h.bb[3] * k;
+    const W = sr.width, H = sr.height;
+    const bw = bar.offsetWidth || 300, bh = bar.offsetHeight || 44;
+    const gap = 14 + HANDLE;
+    // below the selection, else above it, else at the bottom of the screen
+    let top = y1 + gap;
+    if (top + bh > H - 8) top = y0 - gap - bh;
+    if (top < 8) top = H - bh - 8;
+    const left = Math.max(8, Math.min(W - bw - 8, (x0 + x1) / 2 - bw / 2));
+    bar.style.left = Math.round(left) + "px";
+    bar.style.top = Math.round(top) + "px";
+  }
   private drawSelChrome() {
     if (!this.liveCanvas) return;
     const ctx = this.liveCtx();
@@ -3119,7 +3152,10 @@ export class InkPagesView extends TextFileView {
     ctx.arc(h.rot[0], h.rot[1], hs * 1.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    if (this.selBarEl) this.selBarEl.style.display = "flex";
+    if (this.selBarEl) {
+      this.selBarEl.style.display = "flex";
+      this.placeSelBar();
+    }
   }
   private finishLasso(p: Page) {
     if (!this.lasso || this.lasso.length < 3) {
