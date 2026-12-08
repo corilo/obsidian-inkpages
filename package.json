@@ -1,6 +1,6 @@
 {
   "name": "inkpages",
-  "version": "0.22.3",
+  "version": "0.23.0",
   "description": "Boox-style handwriting + PDF notes for Obsidian",
   "main": "main.js",
   "scripts": {
@@ -8,7 +8,13 @@
     "dev": "npm run assets && node esbuild.config.mjs",
     "build": "npm run assets && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
   },
-  "keywords": ["obsidian", "pdf", "handwriting", "boox", "eink"],
+  "keywords": [
+    "obsidian",
+    "pdf",
+    "handwriting",
+    "boox",
+    "eink"
+  ],
   "license": "MIT",
   "devDependencies": {
     "@types/node": "^20.11.0",
@@ -19,7 +25,6 @@
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "3.11.174",
-    "perfect-freehand": "^1.2.2"
+    "pdfjs-dist": "3.11.174"
   }
 }

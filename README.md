@@ -286,6 +286,11 @@ the correctly-named `inkpages/` folder — just unzip it into
     while you wrote and its longest gap, and whether the low-latency layer is
     active. *Settings →
     Low-latency ink* turns the layer off, to compare.
+  - **Faster page turns** (v0.23): rendered PDF pages are kept for the
+    page you're on and the ones next to it, and the next and previous pages
+    are rendered ahead while the pen is idle (never while you write), so
+    turning a page usually copies a ready image instead of rendering the
+    PDF again.
   - **Erasing and moving a selection repaint only the area that changed**
     (v0.19). Before, every eraser frame and every step of a lasso move,
     resize or rotate redrew the whole page: on a page with a few thousand

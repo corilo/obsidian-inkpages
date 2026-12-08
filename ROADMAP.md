@@ -39,23 +39,35 @@ were already done or didn't hold up are noted at the bottom of this list.)*
   eraser and lasso move/resize/rotate repaint only the affected area, with
   pixels identical to a full redraw. A move step on a 3,000‑stroke page went
   from ~470 ms to ~3 ms in testing.)*
-- [ ] **P3. Faster page turns** — keep the rendered backgrounds (template /
+- [x] **P3. Faster page turns** — keep the rendered backgrounds (template /
   PDF page) of the previous, current and next page in a small cache, so
   turning a page (or the two‑page spread) doesn't re‑render the PDF page
   every time. Pre‑render the next page when the pen is idle.
+  *(v0.23: rendered PDF pages are kept for the shown page(s) and their
+  neighbours (3 pages, 6 in a spread, ~9 MB each), and the next and previous
+  page are rendered ahead once the pen has been idle for ~0.6 s, never while
+  writing. Lined areas are drawn on top each time, so cached pages are pixel
+  for pixel the same as a fresh render. With the CPU slowed 6× to approximate
+  a Boox, a page turn went from ~390 ms to ~155 ms in testing (desktop:
+  ~45 → ~27 ms).)*
 - [~] **P4. Cached thumbnails** — store a small raster per page, refreshed when
   the page is idle after an edit, so the overview opens instantly instead of
   replaying every stroke of every page. *(v0.21: the new Pages panel draws
   only the thumbnails in view, one at a time, with the real PDF page, and
   keeps them (JPEG) until the page changes. Remaining: keep them between
   sessions.)*
-- [ ] **P5. Cap the fast‑ink layer's resolution** at about 1.5× the screen's
-  CSS pixels on high‑DPI panels (less to clear and copy per frame); check that
-  pen strokes still look crisp.
-- [ ] **P6. Small cleanups** — remove the unused `perfect-freehand`
-  dependency; check that pencil grain looks the same on pen‑up when the page is
-  zoomed (fast layer → committed stroke); cache the brush's running length
-  (already capped, so a micro‑gain only).
+- [x] **P5. Cap the fast‑ink layer's resolution** — *checked, not needed:*
+  the device stats show drawing at 0.03 ms per pen event, so the layer's
+  size isn't what costs time, and a lower resolution would only make the
+  stroke being written softer.
+- [x] **P6. Small cleanups** — removed the unused `perfect-freehand`
+  dependency. Pencil grain checked at zoom: the stroke looks the same before
+  and after pen‑up (grain included); the only difference, for every pen
+  type, is slightly softer edges once committed when zoomed in, because the
+  page canvas is 1240 px wide and scaled up, while the stroke being written
+  is drawn at screen resolution. (Possible later: render the page canvas at
+  screen resolution when zoomed.) The brush's running length is already
+  capped at 28 px; left as is.
 
 - [ ] **D1. Monochrome chrome** — replace the blue selection / text‑box /
   active colours with black, remove drop shadows, use `:active` feedback
@@ -173,7 +185,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.22)
+## Already shipped (v0.1 → v0.23)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -185,7 +197,8 @@ stay as they are.
       in landscape + scroll lock; v0.19 partial redraws for eraser and
       selection, page/desk contrast; v0.20 lines per page; v0.21 pages panel
       (thumbnails, PDF outline, tags); v0.22 lined areas, layers, draw
-      ahead of the pen.
+      ahead of the pen, dark-theme chrome, selection bar at any zoom;
+      v0.23 faster page turns (page cache + idle pre-render).
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

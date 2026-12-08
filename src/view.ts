@@ -1469,7 +1469,106 @@ export class InkPagesView extends TextFileView {
     this.syncPanel();
     this.updateLayerBadge();
     if (this.layersEl) this.renderLayers();
+    this.schedulePrerender();
   }
+  // ---- page-turn cache (P3) ---------------------------------------------------
+  // Rendering a PDF page is the slow part of turning a page. Rendered PDF
+  // pages (without lined areas, which are drawn on top each time) are kept
+  // for the pages around the current one, and the next/previous pages are
+  // rendered ahead while the pen is idle, so a page turn is a copy.
+  private pdfBg = new Map<string, HTMLCanvasElement>(); // most recent last
+  // shown pages + the next and previous ones (3 single, 6 in a spread):
+  // each A4 page is ~9 MB of pixels, and e-ink WebViews are short on memory
+  private pdfBgMax() {
+    return Math.max(3, this.slots.length * 3);
+  }
+  private prerenderTimer: number | null = null;
+  private pdfBgKey(n: number) {
+    return (this.nb.source?.path ?? "") + "#" + n;
+  }
+  private pdfBgGet(n: number): HTMLCanvasElement | null {
+    const k = this.pdfBgKey(n);
+    const c = this.pdfBg.get(k);
+    if (!c) return null;
+    this.pdfBg.delete(k); // refresh: most recent last
+    this.pdfBg.set(k, c);
+    return c;
+  }
+  private pdfBgPut(n: number, src: HTMLCanvasElement) {
+    const c = document.createElement("canvas");
+    c.width = src.width;
+    c.height = src.height;
+    c.getContext("2d")!.drawImage(src, 0, 0);
+    this.pdfBgStore(n, c);
+  }
+  private pdfBgStore(n: number, c: HTMLCanvasElement) {
+    const k = this.pdfBgKey(n);
+    this.pdfBg.delete(k);
+    this.pdfBg.set(k, c);
+    while (this.pdfBg.size > this.pdfBgMax()) {
+      const oldest = this.pdfBg.keys().next().value as string;
+      const o = this.pdfBg.get(oldest);
+      if (o) o.width = o.height = 0; // give the memory back now
+      this.pdfBg.delete(oldest);
+    }
+  }
+  private dropPdfBg() {
+    for (const c of this.pdfBg.values()) c.width = c.height = 0;
+    this.pdfBg.clear();
+    if (this.prerenderTimer !== null) window.clearTimeout(this.prerenderTimer);
+    this.prerenderTimer = null;
+  }
+  // Pages a page turn would show next: the next page (or spread), then the
+  // previous one.
+  private neighbourPages(): number[] {
+    const n = this.nb.pages.length;
+    const shown = this.slots.map((x) => x.index);
+    if (!shown.length) return [];
+    const lo = Math.min(...shown),
+      hi = Math.max(...shown);
+    const step = shown.length;
+    const out: number[] = [];
+    for (let i = hi + 1; i <= hi + step && i < n; i++) out.push(i);
+    for (let i = lo - step; i < lo; i++) if (i >= 0) out.push(i);
+    return out;
+  }
+  private schedulePrerender(delay = 700) {
+    if (this.prerenderTimer !== null) window.clearTimeout(this.prerenderTimer);
+    this.prerenderTimer = window.setTimeout(() => {
+      this.prerenderTimer = null;
+      void this.prerenderNext();
+    }, delay);
+  }
+  private async prerenderNext() {
+    if (!this.nb.source) return;
+    // wait for a quiet pen: never compete with writing
+    const idle = this.activePointerId === null && performance.now() - this.lastInputAt > 600;
+    if (!idle) return this.schedulePrerender(800);
+    const gen = this.renderGen;
+    const todo = this.neighbourPages()
+      .map((i) => this.nb.pages[i])
+      .filter((p) => p && p.kind === "pdf" && p.pdfPage && !this.pdfBg.has(this.pdfBgKey(p.pdfPage)));
+    const p = todo[0];
+    if (!p) return;
+    const doc = await this.ensureSourceDoc();
+    if (!doc || gen !== this.renderGen) return;
+    try {
+      const { renderPdfPage } = await import("./pdfjs");
+      const c = document.createElement("canvas");
+      await withTimeout(renderPdfPage(doc, p.pdfPage!, c, PAGE_PX.a4.w), 25000, "prerender timed out");
+      if (!isCanvasBlank(c)) {
+        // keep what's on screen: store, then bring the visible pages back to
+        // "most recent" so the trim never drops them
+        this.pdfBgStore(p.pdfPage!, c);
+        for (const sl of this.slots) if (sl.page.pdfPage) this.pdfBgGet(sl.page.pdfPage);
+        this.prerendered++;
+      }
+    } catch (_) {
+      return; // the real page turn will render (and report) it
+    }
+    if (gen === this.renderGen && todo.length > 1) this.schedulePrerender(50);
+  }
+  private prerendered = 0;
   private async buildSlot(spread: HTMLElement, index: number, gen: number): Promise<Slot | null> {
     const p = this.nb.pages[index];
     this.pageRef = p;
@@ -1492,7 +1591,16 @@ export class InkPagesView extends TextFileView {
     if (p.kind === "pdf") {
       const doc = await this.ensureSourceDoc();
       if (gen !== this.renderGen) return null;
-      if (doc && p.pdfPage) {
+      const hit = doc && p.pdfPage ? this.pdfBgGet(p.pdfPage) : null;
+      if (hit) {
+        // rendered before (this session) or pre-rendered while the pen was idle
+        bg.width = hit.width;
+        bg.height = hit.height;
+        bg.getContext("2d")!.drawImage(hit, 0, 0);
+        p.w = hit.width;
+        p.h = hit.height;
+        drawPageAreas(bg.getContext("2d")!, p);
+      } else if (doc && p.pdfPage) {
         try {
           const { renderPdfPage } = await import("./pdfjs");
           const info = await withTimeout(
@@ -1503,6 +1611,7 @@ export class InkPagesView extends TextFileView {
           if (gen !== this.renderGen) return null;
           p.w = info.width;
           p.h = info.height;
+          if (!isCanvasBlank(bg)) this.pdfBgPut(p.pdfPage, bg);
           // Some e-ink WebViews finish the render but leave the canvas white
           // (memory pressure). Retry once at half resolution, scaled up.
           if (isCanvasBlank(bg)) {
@@ -5010,6 +5119,7 @@ export class InkPagesView extends TextFileView {
   private dropThumbs() {
     for (const c of this.thumbCache.values()) URL.revokeObjectURL(c.url);
     this.thumbCache.clear();
+    this.dropPdfBg();
   }
   // A thumbnail of the page as it looks (PDF page, template, ink, text) as
   // an image URL; cached until the page changes. JPEG keeps a 300-page
