@@ -15,6 +15,8 @@ tablet), in the spirit of BOOX Notes:
   duplicate, or delete them.
 - **Overview / table of contents** — thumbnail grid, per-page titles, jump
   links, reordering, and your tags.
+- **Bible reference recognition** — type `John 3:16` in any note and insert the
+  verse text from ESV / NLT / WEB (your API key) — see the copyright note below.
 - **Handwritten tags & properties** — write a tag or a property with the pen,
   recognize it to text, and it's saved as real Obsidian metadata (searchable).
 - **Palm rejection** (stylus-only mode) so your hand resting on the screen
@@ -102,6 +104,33 @@ the correctly-named `inkpages/` folder — just unzip it into
 - Recognition is **off by default**. Turn on *Settings → InkPages → Enable
   online recognition* to use it — note it sends the ink you write in the box to
   Google Input Tools. You can always just type instead.
+
+**Bible verses**
+- Type a reference like `John 3:16` in **any markdown note**. As you type a
+  book name it autocompletes; once you add `chapter:verse` a suggestion appears
+  to **insert the passage** in your chosen translation.
+- Command **"InkPages: Insert Bible passage…"** opens a lookup box (type a
+  reference, pick a translation, preview, insert/copy). The notebook toolbar's
+  **📖 Verse** button does the same and appends the passage to the notebook's
+  companion `.md` note (handwriting pages can't hold typed text yet).
+- Supports ranges (`Rom 8:28-30`), compact forms (`1cor13:4`), roman numerals
+  (`ii tim 2:15`), and all 66 books with abbreviations.
+- Optional **trigger prefix** in settings (e.g. `+`) if you want recognition
+  only after a marker instead of on every book-like word.
+
+  **Copyright — read this:** ESV, NIV and NLT are copyrighted; their text is
+  **not** bundled. Instead it's fetched at run time from official/licensed APIs
+  with **your own key**, entered in settings:
+  - **ESV** — free key from `api.esv.org` (Crossway usage limits apply).
+  - **NLT** — key from `api.nlt.to` (the demo key `TEST` works for light use).
+  - **NIV / others** — no free public API. If you've been granted an NIV (or
+    any) Bible on `scripture.api.bible`, enter that key + Bible ID; you are
+    responsible for your own licensing.
+  - **WEB** (World English Bible, public domain) works with **no key** via
+    `bible-api.com` and is the default. You can also set `kjv`, `bbe`, etc.
+
+  Attribution lines required by ESV/NLT are added automatically (toggle off in
+  settings if you must).
 
 **Export**
 - **⤓ Export PDF** writes `<name> (export).pdf` next to the notebook, merging

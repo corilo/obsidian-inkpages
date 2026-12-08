@@ -300,3 +300,26 @@
   font-size: 13px;
   padding: 4px 6px;
 }
+
+/* bible */
+.ip-bible-sugg .ip-bible-title {
+  font-weight: 600;
+}
+.ip-bible-sugg .ip-bible-note {
+  font-size: 12px;
+  opacity: 0.7;
+}
+.ip-bible-preview {
+  max-height: 40vh;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--background-modifier-border, #ccc);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.ip-bible-preview .ip-bible-title {
+  font-weight: 700;
+  margin-bottom: 4px;
+}

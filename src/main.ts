@@ -5,6 +5,7 @@ import {
   Setting,
   Notice,
   TFile,
+  MarkdownView,
   FuzzySuggestModal,
   normalizePath,
 } from "obsidian";
@@ -19,6 +20,9 @@ import {
 } from "./model";
 import { InkPagesView, VIEW_TYPE_INK } from "./view";
 import { TEMPLATE_LABELS, TEMPLATE_ORDER } from "./templates";
+import { BibleSuggest } from "./bible/suggest";
+import { openBibleInsert } from "./bible/modal";
+import { Provider, PROVIDER_LABELS } from "./bible/providers";
 
 interface InkPagesSettings {
   penColor: string;
@@ -29,6 +33,19 @@ interface InkPagesSettings {
   onlineOCR: boolean;
   ocrLang: string;
   snapToGrid: boolean;
+  // Bible
+  bibleEnabled: boolean;
+  bibleDefault: string;
+  bibleTriggerPrefix: string;
+  esvApiKey: string;
+  nltApiKey: string;
+  apiBibleKey: string;
+  apiBibleId: string;
+  webTranslation: string;
+  bibleFormat: "blockquote" | "inline";
+  bibleIncludeRef: boolean;
+  bibleIncludeTranslation: boolean;
+  bibleIncludeCopyright: boolean;
 }
 
 const DEFAULTS: InkPagesSettings = {
@@ -40,6 +57,18 @@ const DEFAULTS: InkPagesSettings = {
   onlineOCR: false,
   ocrLang: "en",
   snapToGrid: true,
+  bibleEnabled: true,
+  bibleDefault: "web",
+  bibleTriggerPrefix: "",
+  esvApiKey: "",
+  nltApiKey: "",
+  apiBibleKey: "",
+  apiBibleId: "",
+  webTranslation: "web",
+  bibleFormat: "blockquote",
+  bibleIncludeRef: true,
+  bibleIncludeTranslation: true,
+  bibleIncludeCopyright: true,
 };
 
 export default class InkPagesPlugin extends Plugin {
@@ -71,6 +100,14 @@ export default class InkPagesPlugin extends Plugin {
       callback: () => this.pickPdfToImport(),
     });
 
+    // Bible reference recognition while typing in markdown notes
+    this.registerEditorSuggest(new BibleSuggest(this));
+    this.addCommand({
+      id: "inkpages-insert-bible",
+      name: "Insert Bible passage…",
+      callback: () => this.insertBibleCommand(),
+    });
+
     // Right-click a PDF in the file explorer → import
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
@@ -89,6 +126,22 @@ export default class InkPagesPlugin extends Plugin {
   }
 
   onunload() {}
+
+  private async insertBibleCommand() {
+    const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
+    const initial = mdView?.editor?.getSelection() || "";
+    const md = await openBibleInsert(this.app, this, initial);
+    if (!md) return;
+    if (mdView?.editor) mdView.editor.replaceSelection(md + "\n");
+    else {
+      try {
+        await navigator.clipboard.writeText(md);
+        new Notice("No note focused — passage copied to clipboard.");
+      } catch (_) {
+        new Notice("No markdown note is focused to insert into.");
+      }
+    }
+  }
 
   async ensurePdfReady() {
     if (this.pdfReady) return;
@@ -312,10 +365,134 @@ class InkPagesSettingTab extends PluginSettingTab {
           })
       );
 
+    this.renderBibleSettings(containerEl);
+
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
         "Tip: on your Boox, open a .ink notebook, pick a template with “＋ Page”, and write with the stylus. Use “⤓ Export PDF” to flatten everything (including imported PDF pages) into a shareable PDF.",
     });
+  }
+
+  private renderBibleSettings(containerEl: HTMLElement) {
+    const s = this.plugin.settings;
+    containerEl.createEl("h3", { text: "Bible verses" });
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text:
+        "Type a reference like “John 3:16” in any markdown note and pick the suggestion to insert the verse. ESV, NIV and NLT are copyrighted, so their text is fetched from official/licensed APIs using your own key — none is bundled. WEB (public domain) works with no key.",
+    });
+
+    new Setting(containerEl)
+      .setName("Recognize references while typing")
+      .addToggle((t) =>
+        t.setValue(s.bibleEnabled).onChange(async (v) => {
+          s.bibleEnabled = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Default translation")
+      .addDropdown((d) => {
+        (["web", "esv", "nlt", "apibible"] as Provider[]).forEach((p) =>
+          d.addOption(p, PROVIDER_LABELS[p])
+        );
+        d.setValue(s.bibleDefault).onChange(async (v) => {
+          s.bibleDefault = v;
+          await this.plugin.saveSettings();
+        });
+      });
+
+    new Setting(containerEl)
+      .setName("Optional trigger prefix")
+      .setDesc(
+        "Leave empty to recognize book names directly. Set e.g. “+” to only " +
+          "trigger after that character (quieter in long prose)."
+      )
+      .addText((t) =>
+        t.setValue(s.bibleTriggerPrefix).onChange(async (v) => {
+          s.bibleTriggerPrefix = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Insert style")
+      .addDropdown((d) =>
+        d
+          .addOption("blockquote", "Blockquote")
+          .addOption("inline", "Inline")
+          .setValue(s.bibleFormat)
+          .onChange(async (v) => {
+            s.bibleFormat = v as "blockquote" | "inline";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    const toggles: [keyof typeof s, string][] = [
+      ["bibleIncludeRef", "Include the reference"],
+      ["bibleIncludeTranslation", "Include the translation label"],
+      ["bibleIncludeCopyright", "Include the copyright / attribution line"],
+    ];
+    for (const [k, name] of toggles)
+      new Setting(containerEl).setName(name).addToggle((t) =>
+        t.setValue(s[k] as boolean).onChange(async (v) => {
+          (s as any)[k] = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    containerEl.createEl("h4", { text: "ESV (Crossway)" });
+    new Setting(containerEl)
+      .setName("ESV API key")
+      .setDesc("Free from api.esv.org. Subject to Crossway's usage limits.")
+      .addText((t) =>
+        t.setValue(s.esvApiKey).onChange(async (v) => {
+          s.esvApiKey = v.trim();
+          await this.plugin.saveSettings();
+        })
+      );
+
+    containerEl.createEl("h4", { text: "NLT (Tyndale)" });
+    new Setting(containerEl)
+      .setName("NLT API key")
+      .setDesc("From api.nlt.to. The demo key “TEST” works for light testing.")
+      .addText((t) =>
+        t.setValue(s.nltApiKey).onChange(async (v) => {
+          s.nltApiKey = v.trim();
+          await this.plugin.saveSettings();
+        })
+      );
+
+    containerEl.createEl("h4", { text: "NIV / other (API.Bible)" });
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text:
+        "NIV has no free public API. If you have been granted access to an NIV (or other) Bible on scripture.api.bible, paste your key and that Bible's ID here. You are responsible for your licensing.",
+    });
+    new Setting(containerEl).setName("API.Bible key").addText((t) =>
+      t.setValue(s.apiBibleKey).onChange(async (v) => {
+        s.apiBibleKey = v.trim();
+        await this.plugin.saveSettings();
+      })
+    );
+    new Setting(containerEl).setName("API.Bible Bible ID").addText((t) =>
+      t.setValue(s.apiBibleId).onChange(async (v) => {
+        s.apiBibleId = v.trim();
+        await this.plugin.saveSettings();
+      })
+    );
+
+    containerEl.createEl("h4", { text: "WEB / public-domain" });
+    new Setting(containerEl)
+      .setName("Public-domain translation code")
+      .setDesc("Used for the free option via bible-api.com, e.g. web, kjv, bbe, oeb-us.")
+      .addText((t) =>
+        t.setValue(s.webTranslation).onChange(async (v) => {
+          s.webTranslation = v.trim() || "web";
+          await this.plugin.saveSettings();
+        })
+      );
   }
 }

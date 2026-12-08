@@ -30,6 +30,7 @@ import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { snapToTemplate, snapAngle } from "./snap";
 import { captureHandwrittenText } from "./capture";
 import { OverviewModal } from "./overview";
+import { openBibleInsert } from "./bible/modal";
 import type InkPagesPlugin from "./main";
 
 export const VIEW_TYPE_INK = "inkpages-view";
@@ -236,6 +237,8 @@ export class InkPagesView extends TextFileView {
       () => this.addPropertyFlow();
     bar.createEl("button", { cls: "ip-tool", text: "▦ Overview" }).onclick =
       () => this.openOverview();
+    bar.createEl("button", { cls: "ip-tool", text: "📖 Verse" }).onclick = () =>
+      this.insertVerseFlow();
     bar.createDiv({ cls: "ip-sep" });
     this.tagbarEl = bar.createDiv({ cls: "ip-tagbar" });
   }
@@ -1443,6 +1446,18 @@ export class InkPagesView extends TextFileView {
     for (const st of page.strokes) drawStroke(ctx, st);
     ctx.restore();
   }
+  private async insertVerseFlow() {
+    const md = await openBibleInsert(this.app, this.plugin, "");
+    if (!md) return;
+    const f = await this.getCompanionFile(true);
+    if (!f) {
+      new Notice("Save the notebook first, then add verses.");
+      return;
+    }
+    await this.app.vault.append(f, `\n${md}\n`);
+    new Notice("Verse added to this notebook's companion note.");
+  }
+
   private openOverview() {
     new OverviewModal(this.app, {
       title: this.file?.basename || "Contents",
