@@ -36,3 +36,18 @@ export function formatPassage(
   }
   return lines.join("\n");
 }
+
+// Plain text (for on-canvas text boxes, no markdown).
+export function formatPassagePlain(
+  ref: BibleRef,
+  res: PassageResult,
+  opts: BibleFormatOpts
+): string {
+  const head: string[] = [];
+  if (opts.includeRef) head.push(ref.human);
+  if (opts.includeTranslation) head.push(`(${res.short})`);
+  let out = head.length ? head.join(" ") + "\n" : "";
+  out += res.text.replace(/\s+\n/g, "\n").trim();
+  if (opts.includeCopyright && res.attribution) out += `\n— ${res.attribution}`;
+  return out;
+}

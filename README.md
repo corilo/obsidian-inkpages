@@ -15,8 +15,11 @@ tablet), in the spirit of BOOX Notes:
   duplicate, or delete them.
 - **Overview / table of contents** — thumbnail grid, per-page titles, jump
   links, reordering, and your tags.
-- **Bible reference recognition** — type `John 3:16` in any note and insert the
-  verse text from ESV / NLT / WEB (your API key) — see the copyright note below.
+- **Typed text boxes on the page** — drop editable text anywhere on a page
+  alongside your handwriting; moves/resizes/exports with the page.
+- **Bible reference recognition** — type `John 3:16` in any note, or use the
+  📖 Verse button to drop the verse into a text box **on the page** — from ESV /
+  NLT / WEB (your API key) — see the copyright note below.
 - **Handwritten tags & properties** — write a tag or a property with the pen,
   recognize it to text, and it's saved as real Obsidian metadata (searchable).
 - **Palm rejection** (stylus-only mode) so your hand resting on the screen
@@ -105,14 +108,22 @@ the correctly-named `inkpages/` folder — just unzip it into
   online recognition* to use it — note it sends the ink you write in the box to
   Google Input Tools. You can always just type instead.
 
+**Text boxes**
+- Toolbar **T Text** → tap an empty spot to create a box and type. While the
+  Text tool is active, select a box to get its toolbar: **✥** drag to move,
+  **A− / A+** font size, **✕** delete, and the corner dot resizes width.
+- Boxes use the current colour; S/M/L set the text size when the Text tool is
+  active. They render in the overview thumbnails and in the exported PDF.
+- (While the Text tool is active, finger pan/zoom is paused — switch to another
+  tool, or use the zoom buttons, to navigate.)
+
 **Bible verses**
 - Type a reference like `John 3:16` in **any markdown note**. As you type a
   book name it autocompletes; once you add `chapter:verse` a suggestion appears
   to **insert the passage** in your chosen translation.
-- Command **"InkPages: Insert Bible passage…"** opens a lookup box (type a
-  reference, pick a translation, preview, insert/copy). The notebook toolbar's
-  **📖 Verse** button does the same and appends the passage to the notebook's
-  companion `.md` note (handwriting pages can't hold typed text yet).
+- Command **"InkPages: Insert Bible passage…"** inserts into the focused note.
+  The notebook toolbar's **📖 Verse** button drops the passage into a **text
+  box on the current page** (position it with the Text tool).
 - Supports ranges (`Rom 8:28-30`), compact forms (`1cor13:4`), roman numerals
   (`ii tim 2:15`), and all 66 books with abbreviations.
 - Optional **trigger prefix** in settings (e.g. `+`) if you want recognition

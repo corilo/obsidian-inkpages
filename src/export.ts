@@ -4,7 +4,7 @@
 // No web worker is involved here, so export works even if live PDF preview
 // has trouble on a given device.
 
-import { PDFDocument, rgb, LineCapStyle } from "pdf-lib";
+import { PDFDocument, rgb, LineCapStyle, StandardFonts } from "pdf-lib";
 import { Notebook, Page, PAGE_PT } from "./model";
 import { templateGeometry } from "./templates";
 import { penOutline, outlineToPath, polylinePath } from "./ink";
@@ -63,6 +63,53 @@ function drawPageStrokes(page: any, p: Page, scale: number) {
   }
 }
 
+function wrapLine(font: any, text: string, size: number, maxW: number): string[] {
+  const out: string[] = [];
+  for (const para of text.split("\n")) {
+    if (!para.trim()) {
+      out.push("");
+      continue;
+    }
+    const words = para.split(/\s+/);
+    let line = "";
+    for (const w of words) {
+      const trial = line ? line + " " + w : w;
+      if (font.widthOfTextAtSize(trial, size) > maxW && line) {
+        out.push(line);
+        line = w;
+      } else {
+        line = trial;
+      }
+    }
+    if (line) out.push(line);
+  }
+  return out;
+}
+
+function drawPageTexts(page: any, p: Page, scale: number, font: any) {
+  const Hpt = page.getHeight();
+  for (const tb of p.texts || []) {
+    if (!tb.text) continue;
+    const size = Math.max(4, tb.size * scale);
+    const maxW = Math.max(10, tb.w * scale);
+    const lines = wrapLine(font, tb.text, size, maxW);
+    const lineH = size * 1.32;
+    let y = Hpt - tb.y * scale - size;
+    const x = tb.x * scale;
+    for (const ln of lines) {
+      if (ln)
+        page.drawText(ln, {
+          x,
+          y,
+          size,
+          font,
+          color: hexToRgb(tb.color),
+        });
+      y -= lineH;
+    }
+  }
+}
+
 function drawTemplate(page: any, p: Page, scale: number) {
   const Hpt = page.getHeight();
   const g = templateGeometry(p.template || "blank", p.w, p.h);
@@ -89,6 +136,7 @@ export async function exportNotebookToPdf(
   sourceBytes: ArrayBuffer | null
 ): Promise<Uint8Array> {
   const out = await PDFDocument.create();
+  const font = await out.embedFont(StandardFonts.TimesRoman);
 
   let srcDoc: any = null;
   if (sourceBytes) {
@@ -109,6 +157,7 @@ export async function exportNotebookToPdf(
         out.addPage(copied);
         const scale = copied.getWidth() / p.w;
         drawPageStrokes(copied, p, scale);
+        drawPageTexts(copied, p, scale, font);
         continue;
       } catch (e) {
         console.error("InkPages export: failed to copy PDF page", p.pdfPage, e);
@@ -121,6 +170,7 @@ export async function exportNotebookToPdf(
     const scale = page.getWidth() / p.w;
     if (p.kind === "template") drawTemplate(page, p, scale);
     drawPageStrokes(page, p, scale);
+    drawPageTexts(page, p, scale, font);
   }
 
   return out.save();

@@ -25,6 +25,19 @@ export interface Stroke {
   points: number[][];
 }
 
+// A typed text box placed on a page (page-pixel coordinates). Used for notes
+// and for inserted scripture text.
+export interface TextBox {
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  size: number; // font size in page pixels
+  color: string;
+  text: string;
+  serif?: boolean;
+}
+
 export interface Page {
   id: string;
   kind: PageKind;
@@ -38,6 +51,7 @@ export interface Page {
   // for pdf pages: 1-based page number inside the source PDF
   pdfPage?: number;
   strokes: Stroke[];
+  texts?: TextBox[];
 }
 
 // A saved zoom/pan view the user can jump back to. zoom is relative to
@@ -130,6 +144,7 @@ export function parseNotebook(data: string): Notebook {
     if (!nb.favorites) nb.favorites = [];
     for (const p of nb.pages) {
       if (!p.strokes) p.strokes = [];
+      if (!p.texts) p.texts = [];
       if (!p.id) p.id = uid();
     }
     return nb;

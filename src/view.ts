@@ -10,6 +10,7 @@ import {
   Notebook,
   Page,
   Stroke,
+  TextBox,
   Tool,
   TemplateId,
   Favorite,
@@ -35,7 +36,7 @@ import type InkPagesPlugin from "./main";
 
 export const VIEW_TYPE_INK = "inkpages-view";
 
-type EditorTool = Tool | "shape" | "select";
+type EditorTool = Tool | "shape" | "select" | "text";
 
 interface UndoCmd {
   page: Page;
@@ -65,6 +66,7 @@ export class InkPagesView extends TextFileView {
   shape: ShapeKind = "rect";
   color = "#111111";
   size = 4;
+  textSize = 40;
 
   // view transform (page-pixel -> screen-pixel)
   private scale = 1;
@@ -81,6 +83,7 @@ export class InkPagesView extends TextFileView {
   private liveCanvas?: HTMLCanvasElement;
   private wrapper?: HTMLElement;
   private selBarEl?: HTMLElement;
+  private textLayer?: HTMLElement;
   private pageRef?: Page;
 
   // drawing state (pen / mouse / finger-draw)
@@ -196,6 +199,7 @@ export class InkPagesView extends TextFileView {
     this.toolButtons["shape"].onclick = (e) => this.shapeMenu(e as MouseEvent);
     mkTool("eraser", "⌫ Erase");
     mkTool("select", "⬚ Select");
+    mkTool("text", "T Text");
 
     bar.createDiv({ cls: "ip-sep" });
 
@@ -244,7 +248,7 @@ export class InkPagesView extends TextFileView {
   }
 
   private updateToolButtons() {
-    for (const t of ["pen", "highlighter", "eraser", "shape", "select"])
+    for (const t of ["pen", "highlighter", "eraser", "shape", "select", "text"])
       this.toolButtons[t]?.toggleClass("ip-active", this.tool === t);
     for (const key of Object.keys(this.toolButtons))
       if (key.startsWith("c:"))
@@ -254,6 +258,7 @@ export class InkPagesView extends TextFileView {
     this.tool = t;
     this.clearSelection();
     this.updateToolButtons();
+    this.updateTextLayerMode();
   }
   private setColor(c: string) {
     this.color = c;
@@ -263,6 +268,11 @@ export class InkPagesView extends TextFileView {
     this.updateToolButtons();
   }
   private setSize(v: number) {
+    if (this.tool === "text") {
+      // map S/M/L to text sizes
+      this.textSize = v <= 2.5 ? 28 : v <= 4 ? 40 : 56;
+      return;
+    }
     this.size = v;
     this.plugin.settings.penSize = v;
     this.plugin.saveSettings();
@@ -568,6 +578,17 @@ export class InkPagesView extends TextFileView {
       this.clearSelection();
     this.selBarEl = selBar;
 
+    const textLayer = wrapper.createDiv({ cls: "ip-textlayer" });
+    this.textLayer = textLayer;
+    textLayer.onpointerdown = (e) => {
+      if (this.tool !== "text") return;
+      if (e.target !== textLayer) return; // clicked a box, not empty space
+      const [x, y] = this.pageFromClient(e.clientX, e.clientY);
+      this.createTextBoxAt(x, y);
+    };
+    this.renderTextLayer(p);
+    this.updateTextLayerMode();
+
     this.redrawInk(p);
     live.onpointerdown = (e) => this.onPointerDown(e);
     live.onpointermove = (e) => this.onPointerMove(e);
@@ -773,6 +794,7 @@ export class InkPagesView extends TextFileView {
   }
 
   private penDown(e: PointerEvent) {
+    if (this.tool === "text") return;
     const live = this.liveCanvas!;
     const p = this.pageRef!;
     e.preventDefault();
@@ -1444,18 +1466,225 @@ export class InkPagesView extends TextFileView {
       ctx.fillText(`PDF p.${page.pdfPage ?? "?"}`, w * 0.1, h * 0.14);
     }
     for (const st of page.strokes) drawStroke(ctx, st);
+    ctx.textBaseline = "top";
+    for (const tb of page.texts || []) {
+      ctx.fillStyle = tb.color;
+      ctx.font = `${tb.size}px Georgia, serif`;
+      let yy = tb.y;
+      const lh = tb.size * 1.3;
+      for (const para of tb.text.split("\n")) {
+        let line = "";
+        for (const wd of para.split(/\s+/)) {
+          const trial = line ? line + " " + wd : wd;
+          if (ctx.measureText(trial).width > tb.w && line) {
+            ctx.fillText(line, tb.x, yy);
+            yy += lh;
+            line = wd;
+          } else line = trial;
+        }
+        if (line) ctx.fillText(line, tb.x, yy);
+        yy += lh;
+      }
+    }
     ctx.restore();
   }
   private async insertVerseFlow() {
-    const md = await openBibleInsert(this.app, this.plugin, "");
-    if (!md) return;
-    const f = await this.getCompanionFile(true);
-    if (!f) {
-      new Notice("Save the notebook first, then add verses.");
-      return;
-    }
-    await this.app.vault.append(f, `\n${md}\n`);
-    new Notice("Verse added to this notebook's companion note.");
+    const text = await openBibleInsert(this.app, this.plugin, "", true);
+    if (!text) return;
+    const p = this.pageRef;
+    if (!p) return;
+    if (!p.texts) p.texts = [];
+    const pw = p.w || PAGE_PX.a4.w;
+    const boxW = Math.min(Math.round(pw * 0.7), 820);
+    // place near the top-left of the current viewport, in page coords
+    const vx = Math.max(0, -this.pan.x / this.scale) + 40;
+    const vy = Math.max(0, -this.pan.y / this.scale) + 40;
+    const maxX = Math.max(20, pw - boxW - 20);
+    const box: TextBox = {
+      id: uid(),
+      x: Math.round(Math.min(vx, maxX)),
+      y: Math.round(vy),
+      w: boxW,
+      size: this.textSize,
+      color: this.color,
+      text,
+      serif: true,
+    };
+    p.texts.push(box);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        const i = p.texts!.indexOf(box);
+        if (i >= 0) p.texts!.splice(i, 1);
+        this.renderTextLayer(p);
+      },
+      do: () => {
+        p.texts!.push(box);
+        this.renderTextLayer(p);
+      },
+    });
+    this.setTool("text");
+    this.renderTextLayer(p);
+    this.markDirty();
+    new Notice("Verse added as a text box — drag to position, A−/A+ to size.");
+  }
+
+  // ---- text boxes -----------------------------------------------------------
+  private pageFromClient(cx: number, cy: number): [number, number] {
+    const r = this.wrapper!.getBoundingClientRect();
+    return [(cx - r.left) / this.scale, (cy - r.top) / this.scale];
+  }
+  private updateTextLayerMode() {
+    if (this.textLayer) this.textLayer.toggleClass("ip-text-mode", this.tool === "text");
+  }
+  private renderTextLayer(p: Page) {
+    if (!this.textLayer) return;
+    this.textLayer.empty();
+    for (const tb of p.texts || []) this.renderTextBox(p, tb);
+  }
+  private renderTextBox(p: Page, tb: TextBox) {
+    const el = this.textLayer!.createDiv({ cls: "ip-text" });
+    el.style.left = tb.x + "px";
+    el.style.top = tb.y + "px";
+    el.style.width = tb.w + "px";
+
+    const bar = el.createDiv({ cls: "ip-text-bar" });
+    const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
+    const dec = bar.createSpan({ cls: "ip-th", text: "A−" });
+    const inc = bar.createSpan({ cls: "ip-th", text: "A+" });
+    const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕" });
+
+    const body = el.createDiv({ cls: "ip-text-body" });
+    body.setAttribute("contenteditable", "true");
+    body.setAttribute("spellcheck", "false");
+    body.style.fontSize = tb.size + "px";
+    body.style.color = tb.color;
+    body.style.fontFamily =
+      tb.serif === false ? "sans-serif" : "Georgia, 'Times New Roman', serif";
+    body.setText(tb.text);
+
+    body.addEventListener("focusin", () => el.addClass("ip-text-active"));
+    body.addEventListener("focusout", () => el.removeClass("ip-text-active"));
+    body.addEventListener("input", () => {
+      tb.text = body.innerText;
+      this.markDirty();
+    });
+    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+
+    dec.onclick = () => {
+      tb.size = Math.max(10, Math.round(tb.size * 0.85));
+      body.style.fontSize = tb.size + "px";
+      this.markDirty();
+    };
+    inc.onclick = () => {
+      tb.size = Math.min(240, Math.round(tb.size * 1.18));
+      body.style.fontSize = tb.size + "px";
+      this.markDirty();
+    };
+    del.onclick = () => this.deleteTextBox(p, tb);
+
+    this.attachBoxDrag(move, el, tb, "move");
+    const rz = el.createDiv({ cls: "ip-text-resize" });
+    this.attachBoxDrag(rz, el, tb, "resize");
+  }
+  private attachBoxDrag(
+    handle: HTMLElement,
+    el: HTMLElement,
+    tb: TextBox,
+    mode: "move" | "resize"
+  ) {
+    handle.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      const sx = e.clientX;
+      const sy = e.clientY;
+      const ox = tb.x;
+      const oy = tb.y;
+      const ow = tb.w;
+      const move = (ev: PointerEvent) => {
+        const dx = (ev.clientX - sx) / this.scale;
+        const dy = (ev.clientY - sy) / this.scale;
+        if (mode === "move") {
+          tb.x = Math.round(ox + dx);
+          tb.y = Math.round(oy + dy);
+          el.style.left = tb.x + "px";
+          el.style.top = tb.y + "px";
+        } else {
+          tb.w = Math.max(60, Math.round(ow + dx));
+          el.style.width = tb.w + "px";
+        }
+      };
+      const up = (ev: PointerEvent) => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", up);
+        try {
+          handle.releasePointerCapture(ev.pointerId);
+        } catch (_) {}
+        this.markDirty();
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", up);
+    });
+  }
+  private createTextBoxAt(x: number, y: number) {
+    const p = this.pageRef;
+    if (!p) return;
+    if (!p.texts) p.texts = [];
+    const pw = p.w || PAGE_PX.a4.w;
+    const w = Math.min(Math.round(pw * 0.6), 760);
+    const box: TextBox = {
+      id: uid(),
+      x: Math.round(Math.max(0, Math.min(x, pw - 80))),
+      y: Math.round(Math.max(0, y)),
+      w,
+      size: this.textSize,
+      color: this.color,
+      text: "",
+      serif: true,
+    };
+    p.texts.push(box);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        const i = p.texts!.indexOf(box);
+        if (i >= 0) p.texts!.splice(i, 1);
+        this.renderTextLayer(p);
+      },
+      do: () => {
+        p.texts!.push(box);
+        this.renderTextLayer(p);
+      },
+    });
+    this.renderTextLayer(p);
+    this.markDirty();
+    setTimeout(() => {
+      const el = this.textLayer?.querySelector(
+        ".ip-text:last-child .ip-text-body"
+      ) as HTMLElement | null;
+      el?.focus();
+    }, 0);
+  }
+  private deleteTextBox(p: Page, tb: TextBox) {
+    const i = (p.texts || []).indexOf(tb);
+    if (i < 0) return;
+    p.texts!.splice(i, 1);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        p.texts!.splice(i, 0, tb);
+        this.renderTextLayer(p);
+      },
+      do: () => {
+        const j = p.texts!.indexOf(tb);
+        if (j >= 0) p.texts!.splice(j, 1);
+        this.renderTextLayer(p);
+      },
+    });
+    this.renderTextLayer(p);
+    this.markDirty();
   }
 
   private openOverview() {

@@ -6,18 +6,20 @@ import {
   fetchPassage,
   BibleConfig,
 } from "./providers";
-import { formatPassage, BibleFormatOpts } from "./format";
+import { formatPassage, formatPassagePlain, BibleFormatOpts } from "./format";
 import type InkPagesPlugin from "../main";
 
-// Opens a modal to look up a passage; resolves with the formatted markdown
-// (or null if cancelled).
+// Opens a modal to look up a passage; resolves with the formatted text (or null
+// if cancelled). When `plain` is true, returns plain text (for canvas text
+// boxes); otherwise markdown.
 export function openBibleInsert(
   app: App,
   plugin: InkPagesPlugin,
-  initialRef = ""
+  initialRef = "",
+  plain = false
 ): Promise<string | null> {
   return new Promise((resolve) => {
-    new BibleInsertModal(app, plugin, initialRef, resolve).open();
+    new BibleInsertModal(app, plugin, initialRef, plain, resolve).open();
   });
 }
 
@@ -32,6 +34,7 @@ class BibleInsertModal extends Modal {
     app: App,
     private plugin: InkPagesPlugin,
     private initialRef: string,
+    private plain: boolean,
     private resolve: (v: string | null) => void
   ) {
     super(app);
@@ -114,7 +117,9 @@ class BibleInsertModal extends Modal {
     this.preview.setText("Loading…");
     try {
       const res = await fetchPassage(this.provider, ref, this.cfg());
-      const md = formatPassage(ref, res, this.fmt());
+      const md = this.plain
+        ? formatPassagePlain(ref, res, this.fmt())
+        : formatPassage(ref, res, this.fmt());
       this.lastMd = md;
       this.preview.empty();
       this.preview.createEl("div", { cls: "ip-bible-title", text: ref.human + ` (${res.short})` });

@@ -323,3 +323,80 @@
   font-weight: 700;
   margin-bottom: 4px;
 }
+
+/* text boxes on the canvas */
+.ip-textlayer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.ip-textlayer.ip-text-mode {
+  pointer-events: auto;
+  cursor: text;
+}
+.ip-text {
+  position: absolute;
+  pointer-events: none;
+  border: 1px dashed transparent;
+}
+.ip-text-mode .ip-text {
+  pointer-events: auto;
+  border-color: rgba(31, 97, 196, 0.35);
+}
+.ip-text-mode .ip-text.ip-text-active {
+  border-color: #1f61c4;
+  border-style: solid;
+}
+.ip-text-body {
+  outline: none;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.32;
+  min-height: 1em;
+  min-width: 10px;
+}
+.ip-text-bar {
+  display: none;
+  position: absolute;
+  top: -34px;
+  left: 0;
+  gap: 2px;
+  background: #1f61c4;
+  border-radius: 6px;
+  padding: 2px;
+  white-space: nowrap;
+}
+.ip-text-mode .ip-text.ip-text-active .ip-text-bar {
+  display: flex;
+}
+.ip-th {
+  color: #fff;
+  font-size: 15px;
+  line-height: 1;
+  padding: 5px 8px;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 4px;
+}
+.ip-th:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+.ip-th.ip-move {
+  cursor: move;
+}
+.ip-text-resize {
+  display: none;
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 16px;
+  height: 16px;
+  background: #1f61c4;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  cursor: nwse-resize;
+}
+.ip-text-mode .ip-text.ip-text-active .ip-text-resize {
+  display: block;
+}
