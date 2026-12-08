@@ -10,6 +10,59 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Build order (do these next, top to bottom)
 
+### Next up — speed & e‑ink polish (before new features)
+These come first, ahead of step 8: they make what already exists feel right on
+a Boox. *(Ideas from an outside review, checked against the code; items that
+were already done or didn't hold up are noted at the bottom of this list.)*
+
+- [ ] **P1. Measure on a real Boox first** — turn on *Show pen latency stats*,
+  write a page in each pen type, note the numbers (pen‑down → first ink,
+  pen‑up time, save time) for fast and normal refresh. Every later speed item
+  is judged against these. No predicted/extrapolated points (they cause
+  overshoot on e‑ink) and no file‑format change unless the numbers demand it.
+- [ ] **P2. Partial redraws for eraser & selection** — keep a bounding box per
+  stroke; the eraser repaints only the area of the strokes it removed instead
+  of the whole page. While moving / resizing / rotating a lasso selection,
+  draw the selected strokes on the live layer only and repaint the page once
+  on pen‑up (today every move repaints the whole page).
+- [ ] **P3. Faster page turns** — keep the rendered backgrounds (template /
+  PDF page) of the previous, current and next page in a small cache, so
+  turning a page (or the two‑page spread) doesn't re‑render the PDF page
+  every time. Pre‑render the next page when the pen is idle.
+- [ ] **P4. Cached thumbnails** — store a small raster per page, refreshed when
+  the page is idle after an edit, so the overview opens instantly instead of
+  replaying every stroke of every page.
+- [ ] **P5. Cap the fast‑ink layer's resolution** at about 1.5× the screen's
+  CSS pixels on high‑DPI panels (less to clear and copy per frame); check that
+  pen strokes still look crisp.
+- [ ] **P6. Small cleanups** — remove the unused `perfect-freehand`
+  dependency; check that pencil grain looks the same on pen‑up when the page is
+  zoomed (fast layer → committed stroke); cache the brush's running length
+  (already capped, so a micro‑gain only).
+
+- [ ] **D1. Monochrome chrome** — replace the blue selection / text‑box /
+  active colours with black, remove drop shadows, use `:active` feedback
+  instead of `:hover` (no hover on a pen screen, and greys/blues ghost on
+  e‑ink). Ink colours stay as chosen.
+- [ ] **D2. Bigger touch targets** — every button at least 48×48 px;
+  selection handles about twice today's 18 px; more space between rail
+  buttons.
+- [ ] **D3. Left‑ / right‑hand layout** — a setting that moves the tool rail
+  to the other side, plus an option to hide the rail and slide it in from the
+  edge, leaving only the presets strip on screen. (Overlaps step 22.)
+- [ ] **D4. Calmer footer** — a page scrubber (drag to any page) with the
+  page number, and the less‑used buttons (add page, tag, zoom, views, spread,
+  scroll lock) moved into a ⋯ overflow menu.
+- [ ] **D5. Preset editor as a bottom sheet** — larger controls, easier to use
+  with the pen than the current popup.
+- [ ] **D6. Margin swipe to turn pages** — a finger swipe in the page margin
+  turns the page (using the P3 cache, so it is instant).
+
+*Checked and not needed:* the area/box eraser already shipped (v0.17); the
+brush's distance calculation is already capped at 28 px, so it is not the
+slowdown it was reported as; deferred saves, rounding and the shared renderer
+stay as they are.
+
 ### Pages & templates
 - [x] **1. Custom ruling engine** — a page whose lines you define: independent
   **horizontal** and **vertical** spacing (either can be off), margin inset,
@@ -87,7 +140,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
   layout, favorite‑tools bar, e‑ink refresh control.
 
 ### Quality
-- [ ] **23. Device + performance pass** — real Boox testing, large‑stroke
+- [ ] **23. Device + performance pass** (see P1–P6 above) — real Boox testing, large‑stroke
   performance, autosave/robustness, gesture tuning. *(v0.16: low‑latency
   screen‑space ink layer, saves deferred until the pen is idle (no more
   whole‑notebook serialize on every pen‑up), rounded/thinned points, input
