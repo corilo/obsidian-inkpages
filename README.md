@@ -235,8 +235,10 @@ the correctly-named `inkpages/` folder — just unzip it into
   so strokes don't change shape when you finish them.
 - **Speed tip for Boox**: open *E-Ink Center* (pull-down shade → the
   refresh/"E-Ink" tile, or long-press the Obsidian icon → *Optimize*), pick
-  **Obsidian**, and set the refresh mode to **Fast** or **Ultrafast**
-  (or "X mode" on some firmware).
+  **Obsidian**, and pick the fastest refresh mode your firmware offers:
+  **Speed** (on firmware whose modes are Regal / Smooth / Speed), or
+  **Fast** / **Ultrafast** / "X mode" on others. Regal looks cleanest but
+  is the slowest for writing.
 - **What InkPages does for speed** (v0.16):
   - The stroke you're writing is drawn on a separate screen-sized
     **low-latency layer** (`desynchronized` canvas), which the system can put
