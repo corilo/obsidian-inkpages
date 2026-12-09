@@ -73,7 +73,11 @@ export interface HelperReply {
   version?: string;
   drawing?: boolean; // the helper is drawing for us right now
   cal?: [number, number]; // its screen offset of the Obsidian window (px)
+  why?: string;
   error?: string;
+  // answer to /pen (app 0.5.0+)
+  known?: boolean; // its pen reader saw that pen-down
+  erasing?: boolean; // ... with the side button held / the eraser end
 }
 
 type Transport = (path: string, body: string | null) => Promise<HelperReply>;
@@ -210,6 +214,24 @@ export class PenHelper {
       return null;
     } finally {
       this.inflight = false;
+    }
+  }
+
+  // The pen went down at `wallMs`: did the app's BOOX pen reader see it as
+  // erasing (side button held, or the eraser end)? Obsidian's WebView isn't
+  // told about the button on BOOX. Null when the app can't say (old app,
+  // not answering, too slow).
+  async penQuery(wallMs: number): Promise<HelperReply | null> {
+    const t = this.transport;
+    if (!t || !this.connected) return null;
+    try {
+      const r = await Promise.race([
+        t("/pen", JSON.stringify({ v: 1, t: wallMs })),
+        new Promise<null>((res) => window.setTimeout(() => res(null), 700)),
+      ]);
+      return r && r.ok && r.known !== undefined ? r : null;
+    } catch (_) {
+      return null;
     }
   }
 

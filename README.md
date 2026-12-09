@@ -255,9 +255,17 @@ the correctly-named `inkpages/` folder — just unzip it into
     short line drawn just before you pressed is dropped, because that
     usually means you pressed a moment late.
   - Pens with an **eraser end** work the same way: flip the pen and erase.
+  - **On a BOOX** (v0.30.1 with InkPages Pen 0.5.0): Obsidian isn't told
+    about the side button there, but the InkPages Pen app's pen reader is.
+    With the app running, InkPages asks it about each stroke and erases
+    when the button is held: the first moment of the stroke is dropped, and
+    a very quick swipe is turned into erasing right after you lift. This
+    works where the app's quick line works (the page, with the pen or
+    marker selected).
   - Turn this off with *Settings → Pen button erases*. If nothing happens on
-    a Boox, the system may be using the side button for something else;
-    check the stylus settings in the Boox system settings.
+    a Boox, check that the InkPages Pen app is running and draws the quick
+    line; the system may also be using the side button for something else
+    (the stylus settings in the Boox system settings).
 - Ink is drawn exactly the same while you write and after you lift the pen,
   so strokes don't change shape when you finish them.
 - **Speed tip for Boox**: open *E-Ink Center* (pull-down shade → the

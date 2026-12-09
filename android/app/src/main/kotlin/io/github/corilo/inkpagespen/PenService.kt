@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.4.0"
+        const val VERSION = "0.5.0"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -108,6 +108,13 @@ class PenService : Service() {
     private var restarts = 0
     private var restartedAt = 0L
     private var lastRects: List<Rect> = emptyList()
+
+    // when BOOX's reader last saw the pen go down to write / to erase (side
+    // button held, or the eraser end): InkPages asks, so that the side button
+    // erases even though Obsidian's WebView isn't told about the button
+    @Volatile private var lastWriteAt = 0L
+    @Volatile private var lastEraseAt = 0L
+    @Volatile private var erasingNow = false
 
     // last pen-down seen by the raw reader (screen px, wall-clock ms)
     private var rawDownX = 0f
@@ -292,6 +299,7 @@ class PenService : Service() {
     private val callback = object : RawInputCallback() {
         override fun onBeginRawDrawing(b: Boolean, p: TouchPoint?) {
             penIsDown = true
+            lastWriteAt = System.currentTimeMillis()
             if (p != null) {
                 rawDownX = p.x + viewLoc[0]
                 rawDownY = p.y + viewLoc[1]
@@ -307,8 +315,19 @@ class PenService : Service() {
         }
         override fun onRawDrawingTouchPointMoveReceived(p: TouchPoint?) {}
         override fun onRawDrawingTouchPointListReceived(l: TouchPointList?) {}
-        override fun onBeginRawErasing(b: Boolean, p: TouchPoint?) {}
-        override fun onEndRawErasing(b: Boolean, p: TouchPoint?) {}
+        override fun onBeginRawErasing(b: Boolean, p: TouchPoint?) {
+            erasingNow = true
+            lastEraseAt = System.currentTimeMillis()
+            // a pen-down all the same (for learning the screen position)
+            if (p != null) {
+                rawDownX = p.x + viewLoc[0]
+                rawDownY = p.y + viewLoc[1]
+                rawDownAt = lastEraseAt
+            }
+        }
+        override fun onEndRawErasing(b: Boolean, p: TouchPoint?) {
+            erasingNow = false
+        }
         override fun onRawErasingTouchPointMoveReceived(p: TouchPoint?) {}
         override fun onRawErasingTouchPointListReceived(l: TouchPointList?) {}
         override fun onPenActive(p: TouchPoint?) {
@@ -336,6 +355,7 @@ class PenService : Service() {
 
     // ---- messages from InkPages ----------------------------------------------
     private fun handle(method: String, path: String, body: String): String {
+        if (path.startsWith("/pen") && method == "POST") return penAnswer(body)
         if (path.startsWith("/state") && method == "POST") {
             val st = try { JSONObject(body) } catch (e: Exception) { return err("bad JSON") }
             val done = CountDownLatch(1)
@@ -352,6 +372,20 @@ class PenService : Service() {
             .put("why", why)
             .put("cal", JSONArray().put(offX).put(offY).put(k))
             .toString()
+    }
+
+    // InkPages: "the pen went down at t (wall-clock ms): writing or erasing?"
+    // BOOX's reader is usually first; give it a moment if it isn't.
+    private fun penAnswer(body: String): String {
+        val t = try { JSONObject(body).optLong("t", 0) } catch (_: Exception) { 0L }
+        val near = { at: Long -> at != 0L && abs(at - t) <= 400 }
+        val until = SystemClock.uptimeMillis() + 150
+        while (drawingOn && !near(lastWriteAt) && !near(lastEraseAt) && SystemClock.uptimeMillis() < until) {
+            try { Thread.sleep(10) } catch (_: InterruptedException) { break }
+        }
+        val known = near(lastWriteAt) || near(lastEraseAt)
+        val erasing = near(lastEraseAt) && (!near(lastWriteAt) || abs(lastEraseAt - t) <= abs(lastWriteAt - t))
+        return JSONObject().put("ok", true).put("known", known).put("erasing", erasing).put("erasingNow", erasingNow).toString()
     }
 
     private fun err(msg: String) = JSONObject().put("ok", false).put("error", msg).toString()

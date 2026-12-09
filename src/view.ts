@@ -196,7 +196,11 @@ export class InkPagesView extends TextFileView {
   private drawing = false;
   // Temporary eraser while the pen's side button / eraser end is in use;
   // remembers the tool to go back to.
-  private btnErase: { prev: EditorTool } | null = null;
+  // (via: "app" = the InkPages Pen app saw the button; the WebView events
+  // don't show it, so it lasts until the pen lifts)
+  private btnErase: { prev: EditorTool; via?: "app" } | null = null;
+  private lastPenEv: PointerEvent | null = null;
+  private penSeq = 0; // counts pen-downs, to match the app's late answers
   private btnEraseOff?: () => void;
   private eraseProtect: Stroke | null = null; // see switchMidGesture
   // ---- pages on screen (one, or two side by side) ----
@@ -2663,13 +2667,62 @@ export class InkPagesView extends TextFileView {
 
   private onPointerDown(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchDown(e);
-    if (this.penButtonHeld(e, true)) this.startButtonErase();
+    const held = this.penButtonHeld(e, true);
+    if (held) this.startButtonErase();
     else if (this.btnErase) this.endButtonErase();
     this.penDown(e);
+    if (e.pointerType === "pen") {
+      this.lastPenEv = e;
+      this.penSeq++;
+      if (!held) this.askAppAboutButton(e);
+    }
+  }
+  // On BOOX the WebView doesn't report the pen's side button / eraser end,
+  // but the InkPages Pen app's pen reader does: ask it about this pen-down
+  // and switch to the eraser if it was erasing. The answer takes a few ms;
+  // the start of the stroke drawn meanwhile is dropped (switchMidGesture),
+  // or, if the pen has already lifted, the ink is taken back and erased along.
+  private askAppAboutButton(e: PointerEvent) {
+    const h = this.plugin.penHelper;
+    if (!h || !h.drawing || this.plugin.settings.penButtonErases === false) return;
+    if (this.tool !== "pen" && this.tool !== "highlighter") return;
+    const seq = this.penSeq;
+    const id = e.pointerId;
+    const p = this.pageRef;
+    const before = p ? p.strokes.length : 0;
+    const wall = Math.round(performance.timeOrigin + e.timeStamp);
+    void h.penQuery(wall).then((r) => {
+      if (!r?.erasing || seq !== this.penSeq || this.pageRef !== p || !p) return;
+      if (this.activePointerId === id && this.drawing && !this.btnErase) {
+        this.switchMidGesture(this.lastPenEv || e, true);
+        if (this.btnErase) this.btnErase.via = "app";
+      } else if (this.activePointerId === null && p.strokes.length === before + 1) {
+        this.eraseLateStroke(p, p.strokes[p.strokes.length - 1], before);
+      }
+    });
+  }
+  // The answer came after the pen lifted: the "stroke" was an eraser swipe.
+  private eraseLateStroke(p: Page, s: Stroke, before: number) {
+    // take the ink back (and its hold-to-shape step, if any)
+    for (let k = 0; k < 2 && p.strokes.length > before && this.undoStack.length; k++) this.undo();
+    if (p.strokes.length > before) return; // something else happened meanwhile
+    this.redoStack = [];
+    const pts = s.points;
+    const prev = this.tool;
+    this.tool = "eraser";
+    this.drawing = true;
+    this.eraseRemoved = [];
+    if (this.eraserMode() === "stroke") for (const q of pts) this.eraseAt(q[0], q[1]);
+    else this.eraseArea = this.eraserMode() === "box" ? [pts[0], pts[pts.length - 1]] : pts.map((q) => [q[0], q[1]]);
+    this.finishErase(p);
+    this.drawing = false;
+    this.tool = prev;
+    this.updateToolButtons();
   }
   private onPointerMove(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchMove(e);
-    if (e.pointerType === "pen" && this.plugin.settings.penButtonErases !== false) {
+    if (e.pointerType === "pen") this.lastPenEv = e;
+    if (e.pointerType === "pen" && this.plugin.settings.penButtonErases !== false && this.btnErase?.via !== "app") {
       const held = this.penButtonHeld(e);
       const mine = e.pointerId === this.activePointerId; // pen is on the page
       const hovering = this.activePointerId === null;
