@@ -613,6 +613,13 @@ InkPages tells the app where the pages are and which pen you hold, so:
   and if InkPages reports two strokes on the page that the app didn't see,
   it restarts it again (and, if that doesn't help, re-learns the screen
   position). The app's screen shows the **Pen area** it is using.
+- app 0.6.0 (with InkPages 0.31.1): strokes no longer vanish for a second or
+  two while you write. BOOX hands the screen back to Obsidian shortly after
+  each stroke, but Obsidian's own ink takes a moment longer to reach the
+  e-ink panel. The app now keeps a copy of every finished stroke on its
+  (otherwise see-through) layer until you have rested the pen for about 2 s
+  and InkPages says its ink is drawn (4 s at most); the copy also goes as
+  soon as the page scrolls, zooms or turns, or you erase.
 - **Quick line missing on part of the page?** In the notebook, bottom bar
   **⋯ → Show where instant ink works** (or the command *InkPages Pen: show
   where instant ink works*) outlines, for a few seconds, the area InkPages

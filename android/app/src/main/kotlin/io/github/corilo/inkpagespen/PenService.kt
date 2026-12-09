@@ -9,7 +9,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
@@ -42,7 +47,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.5.0"
+        const val VERSION = "0.6.0"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -116,6 +121,26 @@ class PenService : Service() {
     @Volatile private var lastEraseAt = 0L
     @Volatile private var erasingNow = false
 
+    // ---- keeping the quick line on screen (0.6.0) ----------------------------
+    // After each stroke BOOX hands the screen back to Obsidian (pen-up
+    // refresh), but Obsidian's WebView takes a second or two to show its own
+    // ink on e-ink: the stroke vanished meanwhile. So every finished stroke is
+    // also painted on this app's (transparent) overlay, which stays on screen
+    // until the pen has rested and InkPages says its ink is drawn.
+    private var inkBmp: Bitmap? = null
+    private var inkShown = false
+    private var inkWidth = 3f
+    private var inkColor = Color.BLACK
+    @Volatile private var lastPenUpAt = 0L // uptime ms
+    private var lastPenUpWall = 0L
+    private var pluginInkAt = 0L // wall ms: InkPages drew its last finished stroke
+    private val inkPaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
     // last pen-down seen by the raw reader (screen px, wall-clock ms)
     private var rawDownX = 0f
     private var rawDownY = 0f
@@ -162,6 +187,7 @@ class PenService : Service() {
             view?.getLocationOnScreen(viewLoc)
             lastKey = ""
             setDrawing(false)
+            clearKept()
             why = "screen rotated"
         }
         // the overlay is re-laid out by then; restart BOOX's pen there too in
@@ -216,7 +242,9 @@ class PenService : Service() {
         )
         // Android 12+ only lets touches through an overlay of another app if
         // it is mostly transparent (opacity <= 0.8)
-        lp.alpha = 0.2f
+        // (0.6.0: 0.78, the most that still passes touches through, so the
+        // strokes kept on the overlay are dark enough to read)
+        lp.alpha = 0.78f
         lp.gravity = Gravity.START or Gravity.TOP
         wm.addView(v, lp)
         view = v
@@ -265,6 +293,7 @@ class PenService : Service() {
         val v = view
         if (reason != "missed strokes" && v != null && v.width == openW && v.height == openH) return
         try { h.closeRawDrawing() } catch (_: Exception) {}
+        clearKept()
         drawingOn = false
         drawingNow = false
         drawingSinceWall = 0L
@@ -312,11 +341,23 @@ class PenService : Service() {
         }
         override fun onEndRawDrawing(b: Boolean, p: TouchPoint?) {
             penIsDown = false
+            lastPenUpAt = SystemClock.uptimeMillis()
+            lastPenUpWall = System.currentTimeMillis()
         }
         override fun onRawDrawingTouchPointMoveReceived(p: TouchPoint?) {}
-        override fun onRawDrawingTouchPointListReceived(l: TouchPointList?) {}
+        override fun onRawDrawingTouchPointListReceived(l: TouchPointList?) {
+            val pts = l?.points ?: return
+            if (pts.isEmpty()) return
+            val xy = FloatArray(pts.size * 2)
+            pts.forEachIndexed { i, t ->
+                xy[2 * i] = t.x
+                xy[2 * i + 1] = t.y
+            }
+            main.post { keepStroke(xy) }
+        }
         override fun onBeginRawErasing(b: Boolean, p: TouchPoint?) {
             erasingNow = true
+            main.post { clearKept() } // what's kept may be erased now
             lastEraseAt = System.currentTimeMillis()
             // a pen-down all the same (for learning the screen position)
             if (p != null) {
@@ -343,10 +384,63 @@ class PenService : Service() {
         }
     }
 
+    private fun keepStroke(xy: FloatArray) {
+        val v = view ?: return
+        if (!drawingOn || v.width <= 0 || v.height <= 0) return
+        var bmp = inkBmp
+        if (bmp == null || bmp.width != v.width || bmp.height != v.height) {
+            bmp?.recycle()
+            bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+            inkBmp = bmp
+        }
+        inkPaint.color = inkColor
+        inkPaint.strokeWidth = inkWidth
+        val c = Canvas(bmp!!)
+        if (xy.size == 2) {
+            c.drawPoint(xy[0], xy[1], inkPaint)
+        } else {
+            val path = Path()
+            path.moveTo(xy[0], xy[1])
+            var i = 2
+            while (i < xy.size) {
+                path.lineTo(xy[i], xy[i + 1])
+                i += 2
+            }
+            c.drawPath(path, inkPaint)
+        }
+        inkShown = true
+        postKept()
+    }
+
+    private fun postKept() {
+        val v = view ?: return
+        val c = try { v.holder.lockCanvas() } catch (_: Exception) { null } ?: return
+        try {
+            c.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+            if (inkShown) inkBmp?.let { c.drawBitmap(it, 0f, 0f, null) }
+        } finally {
+            try { v.holder.unlockCanvasAndPost(c) } catch (_: Exception) {}
+        }
+    }
+
+    // InkPages' own ink is there (or the page moved): take ours away.
+    private fun clearKept() {
+        if (!inkShown) return
+        inkShown = false
+        inkBmp?.eraseColor(Color.TRANSPARENT)
+        postKept()
+    }
+
     private val watchdog = object : Runnable {
         override fun run() {
+            if (inkShown && !penIsDown) {
+                val idle = SystemClock.uptimeMillis() - lastPenUpAt
+                val drawn = pluginInkAt >= lastPenUpWall - 100
+                if ((idle > 2000 && drawn) || idle > 4000) clearKept()
+            }
             if (drawingOn && SystemClock.uptimeMillis() - lastStateAt > quietMs) {
                 setDrawing(false)
+                clearKept()
                 why = "InkPages went quiet (Obsidian closed or in the background)"
             }
             main.postDelayed(this, 500)
@@ -405,9 +499,11 @@ class PenService : Service() {
             checkMissed(it)
             learnOffset(it, dpr)
         }
+        pluginInkAt = st.optLong("inkAt", pluginInkAt)
         if (!st.optBoolean("active", false)) {
             why = st.optString("why", "not writing")
             setDrawing(false)
+            clearKept()
             return
         }
         val rects = boxes(st.optJSONArray("rects"))
@@ -431,6 +527,10 @@ class PenService : Service() {
         // never change the area mid-stroke (it restarts BOOX's pen and the
         // rest of the stroke would not show); InkPages repeats it in 1 s
         if (key != lastKey && !(penIsDown && drawingOn)) {
+            // the page moved / the pen changed: what's kept would be misplaced
+            if (rects != lastRects) clearKept()
+            inkWidth = width
+            inkColor = color
             h.setStrokeWidth(width)
             h.setStrokeColor(color)
             h.setStrokeStyle(style)

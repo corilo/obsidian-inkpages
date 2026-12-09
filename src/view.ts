@@ -1696,6 +1696,7 @@ export class InkPagesView extends TextFileView {
       style: "pencil" as HelperState["style"],
       refresh: 600,
       quiet: 2500,
+      inkAt: this.inkAt,
     };
     const look = helperLookOf(this.plugin.settings);
     base.refresh = look.refresh;
@@ -3675,6 +3676,18 @@ export class InkPagesView extends TextFileView {
         `${mode}`
     );
   }
+  // when the last finished stroke was painted (wall-clock ms), for the app
+  private inkAt = 0;
+  private noteInkPainted() {
+    // two frames: the canvas has been handed to the screen by then
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        this.inkAt = Date.now();
+        this.plugin.penHelper?.poke();
+      })
+    );
+  }
+
   private commitStroke(p: Page, stroke: Stroke) {
     if (p.layers && p.layers.length > 1) {
       const l = this.activeLayer(p);
@@ -3695,6 +3708,7 @@ export class InkPagesView extends TextFileView {
       do: () => insertStroke(p, stroke),
     });
     this.markDirty(false);
+    if (this.plugin.penHelper) this.noteInkPainted();
   }
 
   // ---- selection: lasso, move, resize, rotate -------------------------------

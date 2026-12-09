@@ -35,6 +35,9 @@ export interface HelperState {
   style: HelperStyle;
   refresh: number; // ms after pen-up before the screen shows the app's own ink
   quiet: number; // ms of silence after which the helper switches itself off
+  // wall-clock ms when InkPages last painted a finished stroke: the app keeps
+  // its own copy of the strokes on screen until then (0.31.1)
+  inkAt?: number;
 }
 export type HelperStyle = "pencil" | "fountain" | "marker" | "brush" | "charcoal";
 
