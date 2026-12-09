@@ -44,4 +44,13 @@ class CalibTest {
         val clean = Calib.fit(good, 2.0)
         assertEquals(2.0, clean.first, 1e-6)
     }
+
+    @Test
+    fun fitAtKeepsTheScaleAndFindsThePosition() {
+        val p = listOf(touch(100.0, 200.0, 2.0, 12.0, 60.0), touch(700.0, 900.0, 2.0, 12.0, 60.0))
+        val (k, ox, oy) = Calib.fitAt(p, 2.0)
+        assertEquals(2.0, k, 1e-9)
+        assertEquals(12.0, ox, 1e-6)
+        assertEquals(60.0, oy, 1e-6)
+    }
 }

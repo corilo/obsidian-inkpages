@@ -1,4 +1,5 @@
 import { PenHelper, helperSupported, HelperLook } from "./penhelper";
+import { writeBinaryChecked, mb } from "./savefile";
 import {
   App,
   Plugin,
@@ -527,7 +528,14 @@ export default class InkPagesPlugin extends Plugin {
         const destPath = await this.uniquePath(base, "pdf");
         // createBinary returns the new file directly — don't look it up by path
         // (on mobile the vault index can lag behind the write).
-        const tf = await this.app.vault.createBinary(destPath, buf);
+        const { size, file: tf } = await writeBinaryChecked(this.app, destPath, buf);
+        if ((size >= 0 && size !== buf.byteLength) || !tf) {
+          new Notice(
+            `InkPages: the PDF wasn't copied into the vault completely (${mb(Math.max(0, size))} of ${mb(buf.byteLength)} MB). Is the storage full?`,
+            15000
+          );
+          return;
+        }
         // reuse the bytes we already hold instead of re-reading the file
         await this.importPdf(tf, buf);
       } catch (e) {
@@ -703,8 +711,8 @@ class InkPagesSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Pages to the next chapter")
-      .setDesc("On PDF notebooks with a table of contents, show under the page number how many pages are left until the next chapter.")
+      .setName("Page in the chapter")
+      .setDesc("On PDF notebooks with a table of contents, show by the page slider which page of its chapter you are on (1/6 on the chapter's first page, 6/6 on its last).")
       .addToggle((t) =>
         t.setValue(this.plugin.settings.chapterLeft).onChange(async (v) => {
           this.plugin.settings.chapterLeft = v;

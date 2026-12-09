@@ -76,6 +76,9 @@ export interface HelperReply {
   version?: string;
   drawing?: boolean; // the helper is drawing for us right now
   cal?: [number, number]; // its screen offset of the Obsidian window (px)
+  // (app 0.6.2+) where it really draws, in Obsidian's CSS px: the page
+  // areas it was given, as it turned them into screen areas and back
+  area?: number[][];
   why?: string;
   error?: string;
   // answer to /pen (app 0.5.0+)
@@ -148,6 +151,11 @@ export class PenHelper {
   // The helper answered recently and says it is drawing for us.
   get drawing(): boolean {
     return !!this.reply?.drawing && performance.now() - this.lastOkAt < 3000;
+  }
+  // Where the app really draws now (null: an older app, or not drawing).
+  get area(): number[][] | null {
+    const a = this.reply?.area;
+    return this.drawing && Array.isArray(a) ? a : null;
   }
   get connected(): boolean {
     return performance.now() - this.lastOkAt < 3000;

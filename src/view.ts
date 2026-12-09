@@ -11,6 +11,7 @@ import {
   setIcon,
   normalizePath,
 } from "obsidian";
+import { writeBinaryChecked, mb } from "./savefile";
 import {
   Notebook,
   Page,
@@ -1404,7 +1405,7 @@ export class InkPagesView extends TextFileView {
       this.scrubEl.disabled = n < 2;
     }
   }
-  // Under the page number: pages left until the next chapter of the PDF.
+  // Left of the page slider: where this page is in its chapter of the PDF.
   private updateChapterLabel() {
     const src = this.nb.source?.path;
     const show = !!src && this.plugin.settings.chapterLeft !== false && !!this.pageLabelEl;
@@ -1450,7 +1451,7 @@ export class InkPagesView extends TextFileView {
     }
     const label = chapterLabel(info);
     this.chapterEl.setText(chapterShort(info));
-    const tip = `${label} (this chapter: ${info.len} ${info.len === 1 ? "page" : "pages"}). ${info.title}${
+    const tip = `Page ${info.pos} of ${info.len} in this chapter; ${label}. ${info.title}${
       info.next ? ` — next: ${info.next}` : ""
     }`;
     this.chapterEl.setAttribute("aria-label", tip);
@@ -1831,6 +1832,23 @@ export class InkPagesView extends TextFileView {
 
   // ---- InkPages Pen (BOOX helper app) ---------------------------------------
   // Should the helper's instant preview replace our own live ink?
+  private helperArea: number[][] | null = null;
+  private helperChecked = 0;
+  private helperMap: [number, number, number] = [0, 0, 1];
+  // Are the stroke's new points inside the area the app really draws in?
+  private helperCovers(): boolean {
+    const a = this.helperArea;
+    if (!a) return true; // older app: trust it
+    const [L, T, k] = this.helperMap;
+    const pts = this.cur;
+    for (let i = this.helperChecked; i < pts.length; i++) {
+      const x = L + pts[i][0] * k,
+        y = T + pts[i][1] * k;
+      if (!a.some((b) => x >= b[0] + 2 && x <= b[2] - 2 && y >= b[1] + 2 && y <= b[3] - 2)) return false;
+    }
+    this.helperChecked = pts.length;
+    return true;
+  }
   private helperDraws(): boolean {
     const h = this.plugin.penHelper;
     return (
@@ -1945,7 +1963,12 @@ export class InkPagesView extends TextFileView {
       };
       st.rects.forEach((b) => put(b, "ip-helper-rect"));
       st.ex.forEach((b) => put(b, "ip-helper-ex"));
+      const real = h?.area;
+      (real || []).forEach((b) => put(b, "ip-helper-real"));
       const r = h?.reply as any;
+      // does what the app uses match what it was given?
+      const covers = (b: number[]) => (real || []).some((q) => q[0] <= b[0] + 6 && q[1] <= b[1] + 6 && q[2] >= b[2] - 6 && q[3] >= b[3] - 6);
+      const mismatch = !!real && st.active && st.rects.some((b) => !covers(b));
       const lines = [
         st.active
           ? `Instant ink should work inside the dashed box${st.rects.length > 1 ? "es" : ""}` +
@@ -1958,7 +1981,11 @@ export class InkPagesView extends TextFileView {
             (r?.why ? ` — ${r.why}` : "") +
             "."
           : `InkPages Pen doesn't answer${h.lastError ? ` (${h.lastError})` : ""}. Is the app running?`,
-        "If the quick line is missing inside the box, open the InkPages Pen app: “Pen area” shows what it uses.",
+        real
+          ? mismatch
+            ? "The app draws only inside the solid outline (it doesn't cover the dashed box): outside it, InkPages draws the ink itself (a bit slower). Open the InkPages Pen app and tap “Re-learn screen position and scale”."
+            : "The solid outline is where the app really draws: it covers the dashed box."
+          : "If the quick line is missing inside the box, open the InkPages Pen app: “Pen area” shows what it uses.",
       ];
       const label = box.createDiv({ cls: "ip-helper-label" });
       for (const l of lines) label.createDiv({ text: l });
@@ -3173,7 +3200,7 @@ export class InkPagesView extends TextFileView {
   // or, if the pen has already lifted, the ink is taken back and erased along.
   private askAppAboutButton(e: PointerEvent) {
     const h = this.plugin.penHelper;
-    if (!h || !h.drawing || this.plugin.settings.penButtonErases === false) return;
+    if (!h || !h.drawing) return;
     if (this.tool !== "pen" && this.tool !== "highlighter") return;
     const seq = this.penSeq;
     const id = e.pointerId;
@@ -3181,7 +3208,15 @@ export class InkPagesView extends TextFileView {
     const before = p ? p.strokes.length : 0;
     const wall = Math.round(performance.timeOrigin + e.timeStamp);
     void h.penQuery(wall).then((r) => {
-      if (!r?.erasing || seq !== this.penSeq || this.pageRef !== p || !p) return;
+      if (!r || seq !== this.penSeq || this.pageRef !== p || !p) return;
+      // the app's pen reader didn't see this pen-down, so it isn't drawing
+      // it (the pen is outside the area it really has): draw it ourselves
+      if (r.known === false && this.helperInk && this.activePointerId === id && this.drawing) {
+        this.helperInk = false;
+        this.liveIdx = 0;
+        this.drawFreeLive();
+      }
+      if (!r.erasing || this.plugin.settings.penButtonErases === false) return;
       if (this.activePointerId === id && this.drawing && !this.btnErase) {
         this.switchMidGesture(this.lastPenEv || e, true);
         if (this.btnErase) this.btnErase.via = "app";
@@ -3549,6 +3584,13 @@ export class InkPagesView extends TextFileView {
     this.clearLive(false);
     this.liveIdx = 0;
     this.helperInk = this.helperDraws() && !this.rulerEdge;
+    // where the app really draws (app 0.6.2+): outside it we draw ourselves
+    this.helperArea = this.helperInk ? this.plugin.penHelper?.area ?? null : null;
+    this.helperChecked = 0;
+    if (this.helperArea && this.liveCanvas) {
+      const r = this.liveCanvas.getBoundingClientRect();
+      this.helperMap = [r.left, r.top, r.width / (this.liveCanvas.width || 1)];
+    }
     this.fastOn = !this.helperInk && this.fastWanted() && this.fastBegin();
     if (this.fastOn) this.fastClearPending = false; // keep earlier strokes until this one ends
     this.stats = InkPagesView.freshStats(performance.now());
@@ -3560,8 +3602,13 @@ export class InkPagesView extends TextFileView {
     const pts = this.cur;
     if (!this.liveCanvas || !pts.length) return;
     // the InkPages Pen app is already drawing this stroke on the e-ink
-    // screen; the finished stroke is drawn on pen-up as always
-    if (this.helperInk) return;
+    // screen; the finished stroke is drawn on pen-up as always. If the
+    // stroke goes where the app doesn't draw, draw all of it here.
+    if (this.helperInk) {
+      if (this.helperCovers()) return;
+      this.helperInk = false;
+      this.liveIdx = 0;
+    }
     const t0 = performance.now();
     if (this.fastOn && this.fastCtx) {
       const done = completePieces(pts.length);
@@ -7972,13 +8019,11 @@ export class InkPagesView extends TextFileView {
         pdfBytes.byteOffset,
         pdfBytes.byteOffset + pdfBytes.byteLength
       ) as ArrayBuffer;
-      await this.app.vault.createBinary(outPath, ab);
+      const { size } = await writeBinaryChecked(this.app, outPath, ab);
       // a write cut short (storage full, sync) leaves a PDF nothing can open
-      const st = await Promise.resolve(this.app.vault.adapter.stat?.(outPath)).catch(() => null);
-      if (st && st.size !== ab.byteLength) {
-        const mb = (n: number) => (n / 1048576).toFixed(1);
+      if (size >= 0 && size !== ab.byteLength) {
         new Notice(
-          `The PDF wasn't saved completely (${mb(st.size)} of ${mb(ab.byteLength)} MB): ${outPath} won't open. ` +
+          `The PDF wasn't saved completely (${mb(size)} of ${mb(ab.byteLength)} MB): ${outPath} won't open. ` +
             "Is the storage full?",
           15000
         );

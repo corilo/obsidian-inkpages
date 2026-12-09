@@ -42,12 +42,13 @@ tablet), in the spirit of BOOX Notes:
   handwriting: a chip on the page, and a line in the index note that
   quotes the words, with your note; the same words again add to it).
   Works on PDFs that contain text; scanned pages have none to pick.
-- **Pages to the next chapter** (v0.31; v0.32: shorter, left of the page
-  slider) — on a PDF with a table of contents, the bottom bar shows
-  **3/11**: 3 pages until the next chapter, out of the 11 pages of this
-  chapter (in the last chapter: pages to the end). Hold or hover on it for
-  the chapter's name; tap it to open the outline. Pages you added inside a
-  chapter count too. (Settings: *Pages to the next chapter*.)
+- **Page in the chapter** (v0.31; v0.32: shorter, left of the page
+  slider; v0.35.1: counts from the chapter's start) — on a PDF with a table
+  of contents, the bottom bar shows **3/11**: page 3 of the 11 pages of
+  this chapter (**1/11** on its first page, **11/11** on its last). Hold or
+  hover on it for the chapter's name and the pages left; tap it to open the
+  outline. Pages you added inside a chapter count too. (Settings: *Page in
+  the chapter*.)
 - **Layers, per page** (v0.22) — the **Layers** button on the left rail
   opens a small panel: add layers, pick the one you write on, **hide** or
   **lock** a layer, rename, move up/down, merge into the layer below, or
@@ -619,6 +620,11 @@ the correctly-named `inkpages/` folder — just unzip it into
   same, but every stroke is a standard PDF *ink annotation*, so NeoReader,
   Acrobat, Xodo… can show, move and erase it. Typed text, pictures and
   templates are still drawn into the page.
+- Big exports (a whole book) on BOOX / Android (v0.35.1): if the system
+  stops after the first MB, InkPages notices and writes the PDF again in
+  small pieces (“Saving the PDF in pieces… %”), then checks the size. Only
+  if it still doesn't fit does it say *wasn't saved completely*: then the
+  storage really is full. Importing a big PDF is saved the same way.
 - v0.31.2: exporting a book (a PDF with embedded fonts) made a file many
   times the size of the book (one copy of the fonts for every page), which
   a tablet could fail to save, leaving a PDF nothing could open. The export
@@ -741,12 +747,23 @@ InkPages tells the app where the pages are and which pen you hold, so:
   second while you write (without moving the area), the app never switches
   off while the pen is down, and its copy of your strokes is only redrawn
   between strokes.
+- app 0.6.2 (with InkPages 0.35.1): fixes the quick line showing on only
+  part of the page (for example the left half) and the rest of the stroke
+  appearing only after lifting the pen. The app now checks what it learned
+  about the screen (a scale far from the screen's own, or a position that
+  puts Obsidian off the screen, is thrown away and learned again) and tells
+  InkPages where the quick line really works. Outside that area, and for
+  any stroke whose start the app says it didn't see, InkPages draws its
+  own live ink while you write, so the line always follows the pen.
 - **Quick line missing on part of the page?** In the notebook, bottom bar
   **⋯ → Show where instant ink works** (or the command *InkPages Pen: show
   where instant ink works*) outlines, for a few seconds, the area InkPages
   hands to the app (dashed) and the parts kept clear (grey), with the app's
-  status. If the quick line is missing *inside* the dashed box, the app's
-  screen (“Pen area”, “Screen position”) says what it is using.
+  status. With app 0.6.2 or later a solid outline shows where the app
+  really draws; if it is smaller than the dashed box, open the app and tap
+  **Re-learn screen position and scale**, then write a few strokes far
+  apart on the page. The app's screen (“Pen area”, “Screen position”) says
+  what it is using.
 
 Settings → InkPages → *BOOX: InkPages Pen app*:
 - **Instant ink** (On by default; **Test** checks the connection).

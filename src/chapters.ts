@@ -9,6 +9,7 @@ export interface ChapterInfo {
   left: number; // page turns until the next chapter (or to the last page)
   toEnd: boolean; // no next chapter: `left` counts to the last page
   len: number; // pages in this chapter
+  pos: number; // this page's place in the chapter: 1 on its first page, `len` on its last
 }
 
 export function chapterInfo(
@@ -43,19 +44,27 @@ export function chapterInfo(
   if (cur < 0) return null; // before the first chapter (cover, contents…)
   const nxt = starts[cur + 1];
   if (nxt)
-    return { title: starts[cur].title, next: nxt.title, left: nxt.i - current, toEnd: false, len: nxt.i - starts[cur].i };
+    return {
+      title: starts[cur].title,
+      next: nxt.title,
+      left: nxt.i - current,
+      toEnd: false,
+      len: nxt.i - starts[cur].i,
+      pos: current - starts[cur].i + 1,
+    };
   return {
     title: starts[cur].title,
     left: pdfPages.length - 1 - current,
     toEnd: true,
     len: pdfPages.length - starts[cur].i,
+    pos: current - starts[cur].i + 1,
   };
 }
 
-// "3/11": pages left until the next chapter / pages in this chapter (v0.32:
-// sits left of the page slider, short).
+// "3/11": page 3 of the 11 pages of this chapter (v0.35.1; it counted the
+// pages left before). Sits left of the page slider, short.
 export function chapterShort(c: ChapterInfo): string {
-  return `${c.left}/${c.len}`;
+  return `${c.pos}/${c.len}`;
 }
 
 // "3 pages to next chapter" (spoken label and tooltip).

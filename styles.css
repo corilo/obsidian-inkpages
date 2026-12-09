@@ -2458,3 +2458,11 @@
   background: #ffffff;
   color: #111111;
 }
+/* v0.35.1: where the InkPages Pen app really draws (as it reports it) */
+.ip-helper-real {
+  position: fixed;
+  border: 3px solid #000;
+  outline: 2px solid #fff;
+  box-sizing: border-box;
+  pointer-events: none;
+}

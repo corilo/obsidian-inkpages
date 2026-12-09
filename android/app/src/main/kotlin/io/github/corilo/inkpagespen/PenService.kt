@@ -36,6 +36,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 // Draws the pen stroke straight onto the e-ink screen with BOOX's raw
@@ -47,7 +48,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.6.1"
+        const val VERSION = "0.6.2"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -113,6 +114,12 @@ class PenService : Service() {
     private var restarts = 0
     private var restartedAt = 0L
     private var lastRects: List<Rect> = emptyList()
+    // where BOOX's quick line really works, in Obsidian's CSS px (sent back
+    // to InkPages, which draws its own live line outside it)
+    @Volatile private var areaCss: JSONArray? = null
+    // Obsidian's viewport (CSS px), for checking what was learned
+    private var lastVw = 0.0
+    private var lastVh = 0.0
 
     // when BOOX's reader last saw the pen go down to write / to erase (side
     // button held, or the eraser end): InkPages asks, so that the side button
@@ -480,6 +487,7 @@ class PenService : Service() {
             .put("drawing", drawingOn)
             .put("why", why)
             .put("cal", JSONArray().put(offX).put(offY).put(k))
+            .put("area", if (drawingOn) areaCss ?: JSONArray() else JSONArray())
             .toString()
     }
 
@@ -518,6 +526,7 @@ class PenService : Service() {
         }
         pluginInkAt = st.optLong("inkAt", pluginInkAt)
         if (!st.optBoolean("active", false)) {
+            areaCss = null
             why = st.optString("why", "not writing")
             setDrawing(false)
             clearKept()
@@ -557,6 +566,7 @@ class PenService : Service() {
             if (drawingOn) h.setRawDrawingEnabled(true)
             describe()
         }
+        areaCss = cssArea()
         setDrawing(true)
         why = "drawing on the InkPages page"
         lookText = "${st.optString("style")}, ${"%.1f".format(width)} px, ${st.optString("color")}; " +
@@ -614,6 +624,27 @@ class PenService : Service() {
         return out
     }
 
+    // this overlay's px -> CSS px: the page areas as BOOX really has them,
+    // cut to the overlay (and to the size BOOX's pen was opened at)
+    private fun cssArea(): JSONArray {
+        val out = JSONArray()
+        val v = view ?: return out
+        var w = v.width
+        var hgt = v.height
+        if (openW > 0 && openH > 0) { w = min(w, openW); hgt = min(hgt, openH) }
+        for (r in lastRects) {
+            val l = max(r.left, 0)
+            val t = max(r.top, 0)
+            val rr = min(r.right, w)
+            val b = min(r.bottom, hgt)
+            if (rr - l < 4 || b - t < 4) continue
+            fun cx(x: Int) = Math.round((x + viewLoc[0] - offX) / k * 10) / 10.0
+            fun cy(y: Int) = Math.round((y + viewLoc[1] - offY) / k * 10) / 10.0
+            out.put(JSONArray().put(cx(l)).put(cy(t)).put(cx(rr)).put(cy(b)))
+        }
+        return out
+    }
+
     private fun screenSize(): Pair<Int, Int> {
         if (Build.VERSION.SDK_INT >= 30) {
             val b = wm.currentWindowMetrics.bounds
@@ -632,11 +663,20 @@ class PenService : Service() {
     private fun ensureOffset(st: JSONObject, dpr: Double) {
         val (sw, sh) = screenSize()
         val orient = if (sw > sh) "l" else "p"
+        lastVw = st.optDouble("vw", lastVw)
+        lastVh = st.optDouble("vh", lastVh)
+        lastDpr = dpr
         if (orient == offOrient) return
         offOrient = orient
         lastKey = ""
         pairs.clear()
-        val saved = prefs.calibration(orient)
+        var saved = prefs.calibration(orient)
+        if (saved != null && !plausible(saved.k, saved.x.toDouble(), saved.y.toDouble())) {
+            // learned from touches paired wrongly (the quick line then works
+            // on only part of the page): start again from the guess
+            prefs.clearCalibration(orient)
+            saved = null
+        }
         if (saved != null) {
             offX = saved.x
             offY = saved.y
@@ -648,22 +688,45 @@ class PenService : Service() {
         }
         val vw = st.optDouble("vw", 0.0)
         val vh = st.optDouble("vh", 0.0)
-        k = dpr
-        kNote = "Obsidian's devicePixelRatio"
-        if (vw > 0 && vh > 0) {
-            val kw = sw / vw
-            val fullHeight = vh * kw <= sh + 2 && sh - vh * kw <= sh * 0.15
-            if (abs(kw - dpr) / dpr > 0.08 && fullHeight) {
-                k = kw
-                kNote = "screen width (Obsidian said ${"%.2f".format(dpr)})"
-            }
-        }
+        k = guessK(dpr)
+        kNote = if (k == dpr) "Obsidian's devicePixelRatio" else "screen width (Obsidian said ${"%.2f".format(dpr)})"
         val sbId = resources.getIdentifier("status_bar_height", "dimen", "android")
         val sb = if (sbId > 0) resources.getDimensionPixelSize(sbId) else 0
         offY = if (vh > 0 && sh - vh * k >= sb - 2) sb else 0
         offX = if (vw > 0 && sw - vw * k > 2) ((sw - vw * k) / 2).roundToInt().coerceAtLeast(0) else 0
         offLearned = false
         describe()
+    }
+
+    private var lastDpr = 1.0
+
+    // the scale from Obsidian's devicePixelRatio, or from the screen width
+    // when that clearly doesn't fit (Obsidian fills the screen but dpr says
+    // otherwise)
+    private fun guessK(dpr: Double): Double {
+        val (sw, sh) = screenSize()
+        val vw = lastVw
+        val vh = lastVh
+        if (vw > 0 && vh > 0) {
+            val kw = sw / vw
+            val fullHeight = vh * kw <= sh + 2 && sh - vh * kw <= sh * 0.15
+            if (abs(kw - dpr) / dpr > 0.08 && fullHeight) return kw
+        }
+        return dpr
+    }
+
+    // Can Obsidian really be there? Its scale is close to what the screen
+    // says, and its whole window lies on the screen.
+    private fun plausible(nk: Double, ox: Double, oy: Double): Boolean {
+        val (sw, sh) = screenSize()
+        val refs = listOf(lastDpr, guessK(lastDpr), if (lastVw > 0) sw / lastVw else lastDpr)
+        if (refs.none { abs(nk - it) / it <= 0.12 }) return false
+        val sx = sw * 0.05
+        val sy = sh * 0.05
+        if (ox < -sx || oy < -sy || ox > sw * 0.5 || oy > sh * 0.5) return false
+        if (lastVw > 0 && ox + lastVw * nk > sw + sx) return false
+        if (lastVh > 0 && oy + lastVh * nk > sh + sy) return false
+        return true
     }
 
     private fun describe() {
@@ -674,6 +737,7 @@ class PenService : Service() {
         areaText = "screen ${sw}×$sh, pen area ${v?.width ?: 0}×${v?.height ?: 0} " +
             "(opened at ${openW}×$openH); page areas: " +
             (if (lastRects.isEmpty()) "none" else lastRects.joinToString(" ") { "[${it.left},${it.top}–${it.right},${it.bottom}]" }) +
+            "; Obsidian ${lastVw.roundToInt()}×${lastVh.roundToInt()} at ${"%.2f".format(lastDpr)}" +
             "; missed strokes $misses, restarts $restarts"
     }
 
@@ -695,11 +759,18 @@ class PenService : Service() {
             fit = Calib.fit(use, k)
             pairs.retainAll(keep.toSet())
         }
+        if (!plausible(fit.first, fit.second, fit.third)) {
+            // the scale can't be right (touches too few or paired wrongly):
+            // keep the expected scale and learn only the position
+            fit = Calib.fitAt(use, guessK(dpr))
+            if (!plausible(fit.first, fit.second, fit.third)) {
+                pairs.clear()
+                return
+            }
+        }
         val (nk, ox, oy) = fit
         val nx = ox.roundToInt()
         val ny = oy.roundToInt()
-        val (sw, sh) = screenSize()
-        if (abs(nx) > sw || abs(ny) > sh) return
         val same = abs(nx - offX) <= 2 && abs(ny - offY) <= 2 && abs(nk - k) / k < 0.01
         offLearned = true
         if (same) { describe(); return }
@@ -739,6 +810,14 @@ object Calib {
             if (f in 0.4..8.0) k = f
         }
         return Triple(k, mrx - k * mcx, mry - k * mcy)
+    }
+
+    // the position only, for a scale that's known
+    fun fitAt(p: List<DoubleArray>, k: Double): Triple<Double, Double, Double> {
+        val n = p.size.toDouble()
+        val ox = p.sumOf { it[2] - k * it[0] } / n
+        val oy = p.sumOf { it[3] - k * it[1] } / n
+        return Triple(k, ox, oy)
     }
 
     fun residual(a: DoubleArray, f: Triple<Double, Double, Double>): Double =
