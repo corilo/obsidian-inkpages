@@ -1,7 +1,7 @@
 {
   "id": "inkpages",
   "name": "InkPages (Boox-style Notes)",
-  "version": "0.31.4",
+  "version": "0.32.0",
   "minAppVersion": "1.4.0",
   "description": "Boox-style handwriting notebooks: write on imported PDFs, add template pages with a custom ruling designer, typed text boxes, lasso editing, shapes, handwritten tags, Bible-verse insertion, and flattened PDF export.",
   "author": "Built with Claude Code",

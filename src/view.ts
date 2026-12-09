@@ -93,7 +93,7 @@ import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
 import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
 import { DictModal } from "./dict-modal";
-import { chapterInfo, chapterLabel } from "./chapters";
+import { chapterInfo, chapterLabel, chapterShort } from "./chapters";
 import { snapToTemplate, snapAngle } from "./snap";
 import { captureHandwrittenText } from "./capture";
 import { PagesPanel, OutlineEntry, TextPrompt } from "./pages-panel";
@@ -1216,7 +1216,15 @@ export class InkPagesView extends TextFileView {
         .setChecked(!!st.scrollLock)
         .onClick(() => this.toggleScrollLock())
     );
-    if (this.isLandscape())
+    if (this.nb.pages.length > 1)
+      m.addItem((i) =>
+        i
+          .setTitle("Continuous scrolling (one long column)")
+          .setIcon("scroll-text")
+          .setChecked(!!st.continuous)
+          .onClick(() => this.toggleContinuous())
+      );
+    if (this.isLandscape() && !st.continuous)
       m.addItem((i) =>
         i
           .setTitle("Two pages side by side")
@@ -1247,7 +1255,8 @@ export class InkPagesView extends TextFileView {
     if (cp && this.file) this.plugin.rememberPage?.(this.file.path, cp.id, this.current);
     if (!this.pageLabelEl) return;
     const n = this.nb.pages.length;
-    if (this.slots.length > 1) {
+    // (continuous scrolling: the page you are on, not the pages built)
+    if (this.slots.length > 1 && !this.continuousActive()) {
       const a = this.slots[0].index + 1;
       const b = this.slots[this.slots.length - 1].index + 1;
       // the active page is the one in bold
@@ -1297,7 +1306,10 @@ export class InkPagesView extends TextFileView {
       return;
     }
     if (!this.chapterEl || !this.chapterEl.isConnected) {
-      this.chapterEl = (this.pageLabelEl!.parentElement ?? this.pageLabelEl!).createDiv({ cls: "ip-chapterleft" });
+      // left of the page slider
+      const scrub = this.pageLabelEl!.parentElement ?? this.pageLabelEl!;
+      this.chapterEl = scrub.createDiv({ cls: "ip-chapterleft" });
+      scrub.prepend(this.chapterEl);
       // tap: the table of contents
       this.chapterEl.onclick = () => {
         if (!this.panel) return;
@@ -1307,9 +1319,11 @@ export class InkPagesView extends TextFileView {
       };
     }
     const label = chapterLabel(info);
-    this.chapterEl.setText(label);
-    const tip = `${info.title}${info.next ? ` — next: ${info.next}` : ""}`;
-    this.chapterEl.setAttribute("aria-label", `${label}. ${tip}`);
+    this.chapterEl.setText(chapterShort(info));
+    const tip = `${label} (this chapter: ${info.len} ${info.len === 1 ? "page" : "pages"}). ${info.title}${
+      info.next ? ` — next: ${info.next}` : ""
+    }`;
+    this.chapterEl.setAttribute("aria-label", tip);
     this.chapterEl.setAttribute("title", tip);
   }
   private contentWidth() {
@@ -1318,8 +1332,23 @@ export class InkPagesView extends TextFileView {
   private go(index: number) {
     if (index < 0 || index >= this.nb.pages.length) return;
     this.clearSelection();
-    // already on screen (the other page of the spread): just make it active
     const shown = this.slots.find((x) => x.index === index);
+    if (this.continuousActive()) {
+      // in the column already: scroll to its top; else build the column there
+      if (shown && this.spreadEl?.isConnected) {
+        if (this.hasSel()) this.clearSelection();
+        this.activateSlot(shown);
+        this.pan.y = 12 - shown.wrapper.offsetTop * this.scale;
+        this.applyTransform();
+        this.syncPanel();
+        return;
+      }
+      this.current = index;
+      this.columnAnchor = 12;
+      void this.renderPage();
+      return;
+    }
+    // already on screen (the other page of the spread): just make it active
     if (shown && this.slots.length > 1 && this.spreadEl?.isConnected) {
       this.activateSlot(shown);
       this.syncPanel();
@@ -1347,6 +1376,7 @@ export class InkPagesView extends TextFileView {
     el.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.scale})`;
     // lets CSS keep the page edge a constant width on screen at any zoom
     el.style.setProperty("--ip-k", String(this.scale || 1));
+    if (this.continuousActive()) this.scheduleColumnCheck();
     // a finger pan/zoom while the pen is down moves the page: re-measure
     if (this.strokeRect && this.liveCanvas)
       this.strokeRect = this.liveCanvas.getBoundingClientRect();
@@ -1896,8 +1926,9 @@ export class InkPagesView extends TextFileView {
     this.stageEl.empty();
     this.resetDrawState();
     if (!this.nb.pages[this.current]) return;
-    const idxs = this.spreadActive() ? this.spreadIndices() : [this.current];
-    const spread = this.stageEl.createDiv({ cls: "ip-spread" });
+    const cont = this.continuousActive();
+    const idxs = cont ? this.columnIndices() : this.spreadActive() ? this.spreadIndices() : [this.current];
+    const spread = this.stageEl.createDiv({ cls: "ip-spread" + (cont ? " ip-column" : "") });
     this.spreadEl = spread;
     this.slots = [];
     for (const i of idxs) {
@@ -1905,10 +1936,11 @@ export class InkPagesView extends TextFileView {
       if (!slot || gen !== this.renderGen) return; // superseded
       this.slots.push(slot);
     }
-    spread.toggleClass("ip-two", this.slots.length > 1);
+    spread.toggleClass("ip-two", this.slots.length > 1 && !cont);
     this.activateSlot(this.slots.find((x) => x.index === this.current) || this.slots[0]);
     this.initTransform(false, !this.refitNext);
     this.refitNext = false;
+    if (cont) this.anchorColumn();
     this.syncPanel();
     this.updateLayerBadge();
     if (this.layersEl) this.renderLayers();
@@ -1923,6 +1955,7 @@ export class InkPagesView extends TextFileView {
   // shown pages + the next and previous ones (3 single, 6 in a spread):
   // each A4 page is ~9 MB of pixels, and e-ink WebViews are short on memory
   private pdfBgMax() {
+    if (this.continuousActive()) return this.slots.length + 2;
     return Math.max(3, this.slots.length * 3);
   }
   private prerenderTimer: number | null = null;
@@ -1969,7 +2002,7 @@ export class InkPagesView extends TextFileView {
     if (!shown.length) return [];
     const lo = Math.min(...shown),
       hi = Math.max(...shown);
-    const step = shown.length;
+    const step = this.continuousActive() ? 1 : shown.length;
     const out: number[] = [];
     for (let i = hi + 1; i <= hi + step && i < n; i++) out.push(i);
     for (let i = lo - step; i < lo; i++) if (i >= 0) out.push(i);
@@ -2210,7 +2243,102 @@ export class InkPagesView extends TextFileView {
     return w > h * 1.05;
   }
   private spreadActive() {
-    return !!this.plugin.settings.spreadView && this.isLandscape() && this.nb.pages.length > 1;
+    return (
+      !!this.plugin.settings.spreadView && !this.continuousActive() && this.isLandscape() && this.nb.pages.length > 1
+    );
+  }
+
+  // ---- continuous scrolling: the pages in one long column ---------------------
+  // Only the page you are on and its neighbours are built (each page is a set
+  // of full-size canvases; e-ink WebViews are short on memory). Scrolling
+  // makes the page in the middle of the screen the active one; reaching the
+  // first / last built page moves the column along, keeping what's on screen
+  // exactly where it was.
+  continuousActive() {
+    return !!this.plugin.settings.continuous && this.nb.pages.length > 1;
+  }
+  private columnAnchor: number | null = null; // screen y for the active page's top
+  private columnCheckT: number | null = null;
+  // pages around the current one: 1 each side, 2 when the pages are small on
+  // screen (zoomed out)
+  private columnIndices(): number[] {
+    const n = this.nb.pages.length;
+    const p = this.nb.pages[this.current];
+    const { h } = this.stageSize();
+    const onScreen = (p?.h || PAGE_PX.a4.h) * (this.viewReady ? this.scale : 1);
+    const r = onScreen < h * 0.6 ? 2 : 1;
+    const out: number[] = [];
+    for (let i = Math.max(0, this.current - r); i <= Math.min(n - 1, this.current + r); i++) out.push(i);
+    return out;
+  }
+  // after (re)building the column: the active page where it should be on screen
+  private anchorColumn() {
+    const s = this.slots.find((x) => x.index === this.current);
+    if (!s) return;
+    const y = this.columnAnchor ?? (this.scrollToEnd ? null : 12);
+    this.columnAnchor = null;
+    this.scrollToEnd = false;
+    if (y === null) return;
+    this.pan.y = y - s.wrapper.offsetTop * this.scale;
+    this.applyTransform();
+  }
+  private scheduleColumnCheck(delay = 120) {
+    if (this.columnCheckT !== null) window.clearTimeout(this.columnCheckT);
+    this.columnCheckT = window.setTimeout(() => {
+      this.columnCheckT = null;
+      this.columnCheck();
+    }, delay);
+  }
+  private columnCheck() {
+    if (!this.continuousActive() || !this.spreadEl?.isConnected || !this.slots.length) return;
+    // never while writing, or a finger is still on the screen
+    if (this.activePointerId !== null || this.drawing || this.touch.size > 0) return this.scheduleColumnCheck(300);
+    const { h } = this.stageSize();
+    const mid = h / 2;
+    let best: Slot | null = null;
+    let bd = Infinity;
+    for (const s of this.slots) {
+      const top = this.pan.y + s.wrapper.offsetTop * this.scale;
+      const bot = top + s.wrapper.offsetHeight * this.scale;
+      const d = mid < top ? top - mid : mid > bot ? mid - bot : 0;
+      if (d < bd) {
+        bd = d;
+        best = s;
+      }
+    }
+    if (!best) return;
+    // a selection stays on its page until it is done
+    if (this.hasSel() || this.wordSel) return;
+    if (best.page !== this.pageRef) {
+      this.activateSlot(best);
+      this.syncPanel();
+    }
+    const i = this.slots.indexOf(best);
+    const n = this.nb.pages.length;
+    const want = this.columnIndices();
+    const atEdge =
+      (i === 0 && best.index > 0) ||
+      (i === this.slots.length - 1 && best.index < n - 1) ||
+      want.length !== this.slots.length;
+    if (!atEdge) return;
+    // typing in a text box: moving the column would rebuild it under you
+    const ae = document.activeElement as HTMLElement | null;
+    if (ae && this.stageEl.contains(ae) && (ae.isContentEditable || ae.tagName === "INPUT" || ae.tagName === "TEXTAREA"))
+      return this.scheduleColumnCheck(1000);
+    this.columnAnchor = this.pan.y + best.wrapper.offsetTop * this.scale;
+    void this.renderPage();
+  }
+  toggleContinuous() {
+    const st = this.plugin.settings;
+    st.continuous = !st.continuous;
+    void this.plugin.saveSettings();
+    this.updateViewButtons();
+    // the page you are on stays where it is on screen
+    const s = this.slots.find((x) => x.index === this.current);
+    this.columnAnchor = s ? this.pan.y + s.wrapper.offsetTop * this.scale : 12;
+    if (!st.continuous) this.columnAnchor = null;
+    void this.renderPage();
+    new Notice(st.continuous ? "Continuous scrolling: pages in one long column." : "Continuous scrolling off: one page at a time.");
   }
   // Book-style pairs: pages 1–2, 3–4, …
   private spreadIndices(): number[] {
@@ -2227,7 +2355,8 @@ export class InkPagesView extends TextFileView {
   }
   // Previous / next: by page, or by spread.
   private step(dir: number) {
-    if (this.slots.length > 1 || this.spreadActive()) {
+    if (this.continuousActive()) this.go(this.current + dir);
+    else if (this.slots.length > 1 || this.spreadActive()) {
       const start = this.current - (this.current % 2);
       this.go(start + 2 * dir);
     } else this.go(this.current + dir);
@@ -2247,7 +2376,11 @@ export class InkPagesView extends TextFileView {
     if (Math.abs(w - this.lastStageW) < 2) return;
     this.lastStageW = w;
     this.updateViewButtons();
-    const want = this.spreadActive() ? this.spreadIndices().length : 1;
+    const want = this.continuousActive()
+      ? this.columnIndices().length
+      : this.spreadActive()
+      ? this.spreadIndices().length
+      : 1;
     if (this.slots.length && want !== this.slots.length) {
       this.refitNext = true;
       void this.renderPage();
@@ -2273,11 +2406,22 @@ export class InkPagesView extends TextFileView {
     const lock = !!this.plugin.settings.scrollLock;
     const moved = this.scrollFromY === null ? 0 : this.pan.y - this.scrollFromY;
     this.scrollFromY = null;
-    if (!lock && this.plugin.settings.scrollPages === false) return;
     const { h } = this.stageSize();
     const H = this.contentHeight();
     const top = this.pan.y;
     const bottom = top + H;
+    if (this.continuousActive()) {
+      // one long roll: no page turns; scroll lock stops at its two ends
+      if (!lock || !this.slots.length) return;
+      const firstShown = this.slots[0].index === 0;
+      const lastShown = this.slots[this.slots.length - 1].index === this.nb.pages.length - 1;
+      if (firstShown && top > 12) this.pan.y = 12;
+      else if (lastShown && bottom < h - 12) this.pan.y = Math.min(12, h - 12 - H);
+      else return;
+      this.applyTransform();
+      return;
+    }
+    if (!lock && this.plugin.settings.scrollPages === false) return;
     const multi = this.slots.length > 1;
     const last = multi
       ? this.current - (this.current % 2) + 2 >= this.nb.pages.length

@@ -64,6 +64,8 @@ interface InkPagesSettings {
   deskColor: "auto" | "light" | "medium" | "dark";
   // one-finger scrolling moves pages up/down only (horizontal locked)
   scrollLock: boolean;
+  // all pages in one long column: scroll from one page into the next
+  continuous: boolean;
   // draw live ink on a screen-sized low-latency layer
   fastInk: boolean;
   // show pen latency numbers in the bottom bar
@@ -123,6 +125,7 @@ const DEFAULTS: InkPagesSettings = {
   spreadView: false,
   deskColor: "auto",
   scrollLock: false,
+  continuous: false,
   fastInk: true,
   showInputStats: false,
   penPredict: "off",
@@ -281,6 +284,17 @@ export default class InkPagesPlugin extends Plugin {
         const v = this.app.workspace.getActiveViewOfType(InkPagesView);
         if (!v) return false;
         if (!checking) void v.openIndexNote();
+        return true;
+      },
+    });
+
+    this.addCommand({
+      id: "inkpages-continuous",
+      name: "Continuous scrolling (pages in one long column) on/off",
+      checkCallback: (checking) => {
+        const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+        if (!v) return false;
+        if (!checking) v.toggleContinuous();
         return true;
       },
     });

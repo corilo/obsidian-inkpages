@@ -42,10 +42,12 @@ tablet), in the spirit of BOOX Notes:
   handwriting: a chip on the page, and a line in the index note that
   quotes the words, with your note; the same words again add to it).
   Works on PDFs that contain text; scanned pages have none to pick.
-- **Pages to the next chapter** (v0.31) — on a PDF with a table of
-  contents, under the page number: “3 pages to next chapter” (or to the
-  end, in the last chapter). Tap it to open the outline. Pages you added
-  inside a chapter count too. (Settings: *Pages to the next chapter*.)
+- **Pages to the next chapter** (v0.31; v0.32: shorter, left of the page
+  slider) — on a PDF with a table of contents, the bottom bar shows
+  **3/11**: 3 pages until the next chapter, out of the 11 pages of this
+  chapter (in the last chapter: pages to the end). Hold or hover on it for
+  the chapter's name; tap it to open the outline. Pages you added inside a
+  chapter count too. (Settings: *Pages to the next chapter*.)
 - **Layers, per page** (v0.22) — the **Layers** button on the left rail
   opens a small panel: add layers, pick the one you write on, **hide** or
   **lock** a layer, rename, move up/down, merge into the layer below, or
@@ -386,6 +388,19 @@ the correctly-named `inkpages/` folder — just unzip it into
     zoom and position. Scroll well past the top and the previous page shows
     its bottom. Otherwise the page snaps so its edge sits at the screen edge.
   - Pinch-zoom still works. Tap ↕ again to pan freely.
+- **Continuous scrolling** (v0.32; bottom bar **⋯** → *Continuous
+  scrolling*, or the command *Continuous scrolling on/off*): all the pages
+  of a notebook or PDF in one long column. Scroll from the bottom of one
+  page straight into the next one: no page turn, no jump.
+  - The page in the middle of the screen is the one you're on (page
+    counter, chapter counter, ⋯ menu). Write on any page on screen.
+  - ‹ › and the pages panel scroll to the top of that page.
+  - Only the page you're on and the ones next to it are drawn at a time
+    (the tablet's memory), so a long book scrolls as lightly as a short one.
+  - Works with zoom and with scroll lock (which then stops at the top of
+    the first page and the bottom of the last). Two pages side by side is
+    off while it's on. Instant ink (InkPages Pen) works on every page on
+    screen.
 - On a computer, the mouse wheel / trackpad scrolls (Ctrl + wheel zooms);
   with scroll lock on, only vertically.
 
