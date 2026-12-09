@@ -115,6 +115,7 @@ class MainActivity : Activity() {
             append("Last message from InkPages: ").append(ago).append('\n')
             append("Drawing now: ").append(if (PenService.drawingNow) "yes" else "no").append(" — ").append(PenService.why).append('\n')
             append("Screen position: ").append(PenService.offsetText).append('\n')
+            append("Pen area: ").append(PenService.areaText).append('\n')
             append("Quick line: ").append(PenService.lookText).append(" (change in Obsidian → Settings → InkPages)")
         }
     }

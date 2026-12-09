@@ -2020,3 +2020,36 @@
 :root body .ip-sheet .ip-pp-preview {
   max-height: 90px;
 }
+
+/* v0.29.1: "Show where instant ink works" */
+.ip-helper-area {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+}
+.ip-helper-rect {
+  position: fixed;
+  border: 4px dashed #000;
+  box-sizing: border-box;
+}
+.ip-helper-ex {
+  position: fixed;
+  background: repeating-linear-gradient(45deg, rgba(0, 0, 0, 0.35) 0 6px, transparent 6px 14px);
+  border: 2px solid #000;
+  box-sizing: border-box;
+}
+.ip-helper-label {
+  position: fixed;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  max-width: min(92vw, 640px);
+  background: #fff;
+  color: #000;
+  border: 2px solid #000;
+  padding: 10px 14px;
+  font-size: 16px;
+  line-height: 1.4;
+  pointer-events: auto;
+}

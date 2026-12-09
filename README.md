@@ -576,6 +576,18 @@ InkPages tells the app where the pages are and which pen you hold, so:
   worked on part of the page). Write a couple of strokes far apart (left and
   right side of the page) and it covers the whole page; the app's screen shows
   the learned scale. **Re-learn screen position and scale** starts over.
+- app 0.4.0: BOOX's pen engine keeps the screen area it was started with,
+  so after turning the tablet the quick line worked on only part of the
+  page. The app now restarts it whenever the screen turns or changes size,
+  and if InkPages reports two strokes on the page that the app didn't see,
+  it restarts it again (and, if that doesn't help, re-learns the screen
+  position). The app's screen shows the **Pen area** it is using.
+- **Quick line missing on part of the page?** In the notebook, bottom bar
+  **⋯ → Show where instant ink works** (or the command *InkPages Pen: show
+  where instant ink works*) outlines, for a few seconds, the area InkPages
+  hands to the app (dashed) and the parts kept clear (grey), with the app's
+  status. If the quick line is missing *inside* the dashed box, the app's
+  screen (“Pen area”, “Screen position”) says what it is using.
 
 Settings → InkPages → *BOOX: InkPages Pen app*:
 - **Instant ink** (On by default; **Test** checks the connection).

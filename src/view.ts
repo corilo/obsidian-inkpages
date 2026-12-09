@@ -1197,6 +1197,10 @@ export class InkPagesView extends TextFileView {
           .onClick(() => this.toggleSpread())
       );
     m.addItem((i) => i.setTitle("Saved views…").setIcon("star").onClick(() => this.viewsMenu(evt)));
+    if (this.plugin.penHelper)
+      m.addItem((i) =>
+        i.setTitle("Show where instant ink works").setIcon("scan").onClick(() => this.showHelperArea())
+      );
     const clip = this.plugin.inkClipboard;
     if (clip) {
       m.addSeparator();
@@ -1648,7 +1652,10 @@ export class InkPagesView extends TextFileView {
     );
     const cover = (el: Element) => {
       const he = el as HTMLElement;
-      if (he.offsetParent === null && getComputedStyle(he).position !== "fixed") return;
+      const cs = getComputedStyle(he);
+      if (he.offsetParent === null && cs.position !== "fixed") return;
+      // hidden ones don't block the pen
+      if (cs.visibility === "hidden" || cs.display === "none" || parseFloat(cs.opacity) === 0) return;
       const c = clip(boxOf(he.getBoundingClientRect()), area);
       if (c) base.ex.push(roundBox([c[0] - 6, c[1] - 6, c[2] + 6, c[3] + 6]));
     };
@@ -1665,6 +1672,47 @@ export class InkPagesView extends TextFileView {
       ? "pencil"
       : "fountain";
     return { active: true, ...base };
+  }
+  // Outline, for a few seconds, the areas the InkPages Pen app is told to
+  // draw in (dashed) and to keep clear of (grey), with its status: shows
+  // straight away when part of the page doesn't get the quick line.
+  showHelperArea() {
+    document.querySelectorAll(".ip-helper-area").forEach((e) => e.remove());
+    // after the menu / command palette has closed
+    window.setTimeout(() => {
+      const st = this.helperState();
+      const h = this.plugin.penHelper;
+      const box = document.body.createDiv({ cls: "ip-helper-area" });
+      const put = (b: number[], cls: string) => {
+        const d = box.createDiv({ cls });
+        d.style.left = `${b[0]}px`;
+        d.style.top = `${b[1]}px`;
+        d.style.width = `${b[2] - b[0]}px`;
+        d.style.height = `${b[3] - b[1]}px`;
+      };
+      st.rects.forEach((b) => put(b, "ip-helper-rect"));
+      st.ex.forEach((b) => put(b, "ip-helper-ex"));
+      const r = h?.reply as any;
+      const lines = [
+        st.active
+          ? `Instant ink should work inside the dashed box${st.rects.length > 1 ? "es" : ""}` +
+            (st.ex.length ? " (not on the grey parts)." : ".")
+          : `Instant ink is off here: ${st.why}.`,
+        !h
+          ? "The InkPages Pen link is off in settings."
+          : h.connected
+          ? `InkPages Pen ${r?.version ?? ""} answers; ${h.drawing ? "drawing" : "not drawing"}` +
+            (r?.why ? ` — ${r.why}` : "") +
+            "."
+          : `InkPages Pen doesn't answer${h.lastError ? ` (${h.lastError})` : ""}. Is the app running?`,
+        "If the quick line is missing inside the box, open the InkPages Pen app: “Pen area” shows what it uses.",
+      ];
+      const label = box.createDiv({ cls: "ip-helper-label" });
+      for (const l of lines) label.createDiv({ text: l });
+      const close = () => box.remove();
+      label.onclick = close;
+      window.setTimeout(close, 9000);
+    }, 350);
   }
   private presetPopOpen() {
     const el = this.contentEl.querySelector(".ip-preset-pop") as HTMLElement | null;

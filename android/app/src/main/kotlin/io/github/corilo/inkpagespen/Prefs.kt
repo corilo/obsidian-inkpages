@@ -24,6 +24,9 @@ class Prefs(context: Context) {
     fun setCalibration(orient: String, x: Int, y: Int, k: Double) =
         p.edit().putInt("ox_$orient", x).putInt("oy_$orient", y).putFloat("k_$orient", k.toFloat()).apply()
 
+    fun clearCalibration(orient: String) = p.edit()
+        .remove("ox_$orient").remove("oy_$orient").remove("k_$orient").apply()
+
     fun clearOffsets() = p.edit()
         .remove("ox_p").remove("oy_p").remove("k_p")
         .remove("ox_l").remove("oy_l").remove("k_l").apply()

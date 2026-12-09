@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.3.0"
+        const val VERSION = "0.4.0"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -53,6 +53,7 @@ class PenService : Service() {
         @Volatile var lastContactWall = 0L
         @Volatile var offsetText = "not learned yet"
         @Volatile var lookText = "—"
+        @Volatile var areaText = "—"
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, PenService::class.java))
@@ -91,6 +92,22 @@ class PenService : Service() {
     private val pairs = ArrayList<DoubleArray>()
     // a stroke is being drawn right now: don't touch the drawing area
     @Volatile private var penIsDown = false
+
+    // the overlay's size when BOOX's pen drawing was started: BOOX keeps the
+    // area it was opened with, so a rotation (or any resize) needs a restart,
+    // or the quick line keeps working on only part of the screen
+    private var openW = 0
+    private var openH = 0
+    private var drawingSinceWall = 0L
+    // pen strokes InkPages saw on its page that the BOOX reader didn't
+    private var misses = 0
+    // a pen-down was matched on both sides at least once (so the clocks
+    // agree and a mismatch really is a missed stroke)
+    private var everMatched = false
+    private var firstMissAt = 0L
+    private var restarts = 0
+    private var restartedAt = 0L
+    private var lastRects: List<Rect> = emptyList()
 
     // last pen-down seen by the raw reader (screen px, wall-clock ms)
     private var rawDownX = 0f
@@ -140,6 +157,9 @@ class PenService : Service() {
             setDrawing(false)
             why = "screen rotated"
         }
+        // the overlay is re-laid out by then; restart BOOX's pen there too in
+        // case the layout listener doesn't see a size change
+        main.postDelayed({ restartRaw("screen rotated") }, 400)
     }
 
     // ---- notification -------------------------------------------------------
@@ -199,23 +219,54 @@ class PenService : Service() {
             v.getLocationOnScreen(viewLoc)
             if (!opened) {
                 opened = true
-                try {
-                    helper.setMultiRegionMode()
-                    helper.setStrokeColor(Color.BLACK)
-                    helper.setStrokeStyle(TouchHelper.STROKE_STYLE_PENCIL)
-                    helper.setStrokeWidth(3f)
-                    helper.setLimitRect(listOf(Rect(0, 0, 1, 1)), listOf())
-                    helper.openRawDrawing()
-                    helper.setPenUpRefreshTimeMs(refreshMs)
-                    helper.enableSideBtnErase(true)
-                    helper.setRawDrawingEnabled(false)
-                    helper.setRawInputReaderEnable(false)
-                } catch (e: Exception) {
-                    Log.e(TAG, "could not start BOOX raw drawing", e)
-                    why = "BOOX pen API failed: ${e.message}"
-                }
+                openRaw(helper)
+            } else if (v.width != openW || v.height != openH) {
+                main.postDelayed({ restartRaw("screen size changed") }, 150)
             }
         }
+    }
+
+    private fun openRaw(helper: TouchHelper) {
+        try {
+            openW = view?.width ?: 0
+            openH = view?.height ?: 0
+            helper.setMultiRegionMode()
+            helper.setStrokeColor(Color.BLACK)
+            helper.setStrokeStyle(TouchHelper.STROKE_STYLE_PENCIL)
+            helper.setStrokeWidth(3f)
+            helper.setLimitRect(listOf(Rect(0, 0, 1, 1)), listOf())
+            helper.openRawDrawing()
+            helper.setPenUpRefreshTimeMs(refreshMs)
+            helper.enableSideBtnErase(true)
+            helper.setRawDrawingEnabled(false)
+            helper.setRawInputReaderEnable(false)
+        } catch (e: Exception) {
+            Log.e(TAG, "could not start BOOX raw drawing", e)
+            why = "BOOX pen API failed: ${e.message}"
+        }
+    }
+
+    // Close and reopen BOOX's pen drawing at the overlay's current size; the
+    // next message from InkPages (within a second) sets the area again.
+    private fun restartRaw(reason: String) {
+        val h = th ?: return
+        if (!opened) return
+        if (penIsDown) {
+            main.postDelayed({ restartRaw(reason) }, 300)
+            return
+        }
+        val v = view
+        if (reason != "missed strokes" && v != null && v.width == openW && v.height == openH) return
+        try { h.closeRawDrawing() } catch (_: Exception) {}
+        drawingOn = false
+        drawingNow = false
+        drawingSinceWall = 0L
+        lastKey = ""
+        openRaw(h)
+        restarts++
+        restartedAt = System.currentTimeMillis()
+        why = "pen restarted ($reason)"
+        describe()
     }
 
     private var drawingOn = false
@@ -232,6 +283,7 @@ class PenService : Service() {
             }
             drawingOn = on
             drawingNow = on
+            drawingSinceWall = if (on) System.currentTimeMillis() else 0L
         } catch (e: Exception) {
             Log.w(TAG, "toggle failed", e)
         }
@@ -315,7 +367,10 @@ class PenService : Service() {
             refreshMs = refresh
         }
         ensureOffset(st, dpr)
-        st.optJSONObject("down")?.let { learnOffset(it, dpr) }
+        st.optJSONObject("down")?.let {
+            checkMissed(it)
+            learnOffset(it, dpr)
+        }
         if (!st.optBoolean("active", false)) {
             why = st.optString("why", "not writing")
             setDrawing(false)
@@ -347,12 +402,49 @@ class PenService : Service() {
             h.setStrokeStyle(style)
             h.setLimitRect(rects, ex)
             lastKey = key
+            lastRects = rects
             if (drawingOn) h.setRawDrawingEnabled(true)
+            describe()
         }
         setDrawing(true)
         why = "drawing on the InkPages page"
         lookText = "${st.optString("style")}, ${"%.1f".format(width)} px, ${st.optString("color")}; " +
             "stays ${refreshMs} ms; off after ${quietMs} ms"
+    }
+
+    // InkPages saw a pen-down on its page. If BOOX's reader was on for a
+    // while and didn't see it, the quick line isn't working there: restart
+    // BOOX's pen; if strokes are still missed after that, what was learned
+    // about the screen is wrong, so start again from the guess.
+    private fun checkMissed(d: JSONObject) {
+        val t = d.optLong("t", 0)
+        if (t == 0L || !drawingOn || drawingSinceWall == 0L || t - drawingSinceWall < 1500) return
+        val seen = rawDownAt != 0L && abs(t - rawDownAt) <= 500
+        if (seen) {
+            misses = 0
+            everMatched = true
+            return
+        }
+        if (!everMatched) return
+        val now = System.currentTimeMillis()
+        if (misses == 0 || now - firstMissAt > 30000) {
+            misses = 0
+            firstMissAt = now
+        }
+        misses++
+        describe()
+        if (misses < 2) return
+        misses = 0
+        if (now - restartedAt < 60000 && offLearned) {
+            // restarting didn't help: forget the learned position and scale
+            prefs.clearCalibration(offOrient)
+            offOrient = ""
+            pairs.clear()
+            why = "re-learning the screen position (strokes were missed)"
+            restartedAt = 0L
+        } else {
+            restartRaw("missed strokes")
+        }
     }
 
     // CSS px (Obsidian's viewport) -> this overlay's px
@@ -426,6 +518,12 @@ class PenService : Service() {
     private fun describe() {
         offsetText = "$offX, $offY px, scale ${"%.3f".format(k)} " +
             (if (offLearned) "(learned from ${max(1, pairs.size)} touches)" else "(guessed: $kNote)")
+        val (sw, sh) = screenSize()
+        val v = view
+        areaText = "screen ${sw}×$sh, pen area ${v?.width ?: 0}×${v?.height ?: 0} " +
+            "(opened at ${openW}×$openH); page areas: " +
+            (if (lastRects.isEmpty()) "none" else lastRects.joinToString(" ") { "[${it.left},${it.top}–${it.right},${it.bottom}]" }) +
+            "; missed strokes $misses, restarts $restarts"
     }
 
     // InkPages tells us where (in its viewport) and when a pen touched down;

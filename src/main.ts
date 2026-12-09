@@ -309,6 +309,7 @@ export default class InkPagesPlugin extends Plugin {
       });
     selCmd("inkpages-copy-selection", "Copy the lasso selection", (v) => v.hasSelection(), (v) => v.copySelection());
     selCmd("inkpages-cut-selection", "Cut the lasso selection", (v) => v.hasSelection(), (v) => v.cutSelection());
+    selCmd("inkpages-pen-show-area", "InkPages Pen: show where instant ink works", () => !!this.penHelper, (v) => v.showHelperArea());
     selCmd("inkpages-paste-selection", "Paste handwriting / text here", () => !!this.inkClipboard, (v) => v.pasteClip());
 
     this.addSettingTab(new InkPagesSettingTab(this.app, this));
