@@ -204,7 +204,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.30)
+## Already shipped (v0.1 → v0.31)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;

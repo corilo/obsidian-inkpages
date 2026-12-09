@@ -91,6 +91,9 @@ import {
 import { exportNotebookToPdf } from "./export";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
+import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
+import { DictModal } from "./dict-modal";
+import { chapterInfo, chapterLabel } from "./chapters";
 import { snapToTemplate, snapAngle } from "./snap";
 import { captureHandwrittenText } from "./capture";
 import { PagesPanel, OutlineEntry, TextPrompt } from "./pages-panel";
@@ -200,6 +203,12 @@ export class InkPagesView extends TextFileView {
   // don't show it, so it lasts until the pen lifts)
   private btnErase: { prev: EditorTool; via?: "app" } | null = null;
   private lastPenEv: PointerEvent | null = null;
+  // ---- words of a PDF page (v0.31): press and hold to pick, look up ----
+  private pdfWordsCache = new Map<number, PdfWord[]>(); // by PDF page number
+  private wordSel: { page: Page; words: PdfWord[]; anchor: number; a: number; b: number } | null = null;
+  private wordDrag = false; // the pen / finger is extending the word selection
+  private wordHold: { timer: number; x: number; y: number; cx: number; cy: number; touch: boolean } | null = null;
+  private wordBarEl?: HTMLElement;
   private penSeq = 0; // counts pen-downs, to match the app's late answers
   private btnEraseOff?: () => void;
   private eraseProtect: Stroke | null = null; // see switchMidGesture
@@ -234,6 +243,8 @@ export class InkPagesView extends TextFileView {
   private pageRev = new WeakMap<Page, number>(); // bumped on every edit of a page
   private thumbCache = new Map<string, { sig: string; w: number; url: string }>();
   private outlineCache: { path: string; items: OutlineEntry[] } | null = null;
+  private outlineLoading = false;
+  private chapterEl?: HTMLElement;
   private refitNext = true;
   private wheelT: number | null = null;
   // where the page was when this scroll began (finger or wheel), to tell a
@@ -1247,11 +1258,59 @@ export class InkPagesView extends TextFileView {
       this.pageLabelEl.createSpan({ text: ` / ${n}` });
       (this.current + 1 === a ? sa : sb).addClass("ip-curpage");
     } else this.pageLabelEl.setText(`${this.current + 1} / ${n}`);
+    this.updateChapterLabel();
     if (this.scrubEl) {
       this.scrubEl.max = String(Math.max(1, n));
       this.scrubEl.value = String(this.current + 1);
       this.scrubEl.disabled = n < 2;
     }
+  }
+  // Under the page number: pages left until the next chapter of the PDF.
+  private updateChapterLabel() {
+    const src = this.nb.source?.path;
+    const show = !!src && this.plugin.settings.chapterLeft !== false && !!this.pageLabelEl;
+    if (!show) {
+      this.chapterEl?.remove();
+      this.chapterEl = undefined;
+      return;
+    }
+    if (this.outlineCache?.path !== src) {
+      if (!this.outlineLoading) {
+        this.outlineLoading = true;
+        void this.pdfOutline()
+          .catch(() => [])
+          .then(() => {
+            this.outlineLoading = false;
+            if (this.outlineCache?.path === src) this.updateChapterLabel();
+          });
+      }
+      return;
+    }
+    const info = chapterInfo(
+      this.outlineCache.items,
+      this.nb.pages.map((p) => (p.kind === "pdf" ? p.pdfPage : undefined)),
+      this.current
+    );
+    if (!info) {
+      this.chapterEl?.remove();
+      this.chapterEl = undefined;
+      return;
+    }
+    if (!this.chapterEl || !this.chapterEl.isConnected) {
+      this.chapterEl = (this.pageLabelEl!.parentElement ?? this.pageLabelEl!).createDiv({ cls: "ip-chapterleft" });
+      // tap: the table of contents
+      this.chapterEl.onclick = () => {
+        if (!this.panel) return;
+        this.panel.open("outline");
+        this.panelOrder = this.nb.pages.map((p) => p.id).join(",");
+        this.pagesBtn?.toggleClass("ip-active", this.panel.isOpen());
+      };
+    }
+    const label = chapterLabel(info);
+    this.chapterEl.setText(label);
+    const tip = `${info.title}${info.next ? ` — next: ${info.next}` : ""}`;
+    this.chapterEl.setAttribute("aria-label", `${label}. ${tip}`);
+    this.chapterEl.setAttribute("title", tip);
   }
   private contentWidth() {
     return this.spreadEl?.offsetWidth || this.bg?.width || 1;
@@ -1292,6 +1351,7 @@ export class InkPagesView extends TextFileView {
     if (this.strokeRect && this.liveCanvas)
       this.strokeRect = this.liveCanvas.getBoundingClientRect();
     if (this.hasSel()) this.placeSelBar();
+    if (this.wordBarEl) this.placeWordBar();
     // the fast layer is in screen space: anything on it is now misplaced
     this.fastClearNow();
     if (this.fastOn && this.drawing && this.fastBegin()) {
@@ -2126,6 +2186,7 @@ export class InkPagesView extends TextFileView {
   }
   private activateSlot(slot: Slot) {
     if (this.pageRef && this.pageRef !== slot.page && this.hasSel()) this.clearSelection();
+    if (this.wordSel && this.wordSel.page !== slot.page) this.clearWordSel();
     this.pageRef = slot.page;
     this.wrapper = slot.wrapper;
     this.bg = slot.bg;
@@ -2915,6 +2976,11 @@ export class InkPagesView extends TextFileView {
     if (this.touch.size >= 2) {
       if (this.swipe) this.swipe.ok = false;
       this.scrollFromY = null; // a pinch, not a scroll
+      this.disarmWordHold();
+      if (this.wordDrag) {
+        this.wordDrag = false;
+        this.clearWordSel(true);
+      }
       if (this.touchDrawId != null) {
         // abort an in-progress finger stroke in favour of the pinch
         this.cur = [];
@@ -2933,11 +2999,24 @@ export class InkPagesView extends TextFileView {
       this.panPrev = sp;
       this.gesturePrev = null;
       this.scrollFromY = this.pan.y;
+      if (this.wordSel) this.clearWordSel(true);
+      const pg = this.slotAtClient(e.clientX, e.clientY);
+      if (pg && pg.page.kind === "pdf") {
+        const [px, py] = this.toSlotPage(pg, e.clientX, e.clientY);
+        this.armWordHold(px, py, e.clientX, e.clientY, true);
+      }
       this.swipe = { x: e.clientX, y: e.clientY, t: performance.now(), px: this.pan.x, py: this.pan.y, ok: true };
     }
   }
   private touchMove(e: PointerEvent) {
     if (!this.touch.has(e.pointerId)) return;
+    if (this.wordDrag && this.touch.size === 1) {
+      // the finger picked a word: dragging now extends it (no panning)
+      const [px, py] = this.toPage(e);
+      this.extendWordSel(px, py);
+      return;
+    }
+    if (this.wordHold?.touch && Math.hypot(e.clientX - this.wordHold.cx, e.clientY - this.wordHold.cy) > 10) this.disarmWordHold();
     const sp = this.toStage(e);
     this.touch.set(e.pointerId, sp);
     if (this.touchDrawId === e.pointerId) {
@@ -2962,6 +3041,16 @@ export class InkPagesView extends TextFileView {
   }
   private touchUp(e: PointerEvent) {
     this.touch.delete(e.pointerId);
+    if (this.wordHold?.touch) this.disarmWordHold();
+    if (this.wordDrag && this.touch.size === 0) {
+      this.wordDrag = false;
+      this.panPrev = null;
+      this.gesturePrev = null;
+      this.swipe = null;
+      this.scrollFromY = null;
+      this.showWordBar();
+      return;
+    }
     if (this.touchDrawId === e.pointerId) {
       this.penUp(e);
       this.touchDrawId = null;
@@ -3003,6 +3092,7 @@ export class InkPagesView extends TextFileView {
 
   applyLayoutSettings() {
     this.rootEl?.toggleClass("ip-rail-right", this.plugin.settings.railSide === "right");
+    this.updateChapterLabel();
   }
 
   // ---- pen / mouse / finger-draw tool logic ---------------------------------
@@ -3736,8 +3826,15 @@ export class InkPagesView extends TextFileView {
     this.clearSelection();
     this.lasso = [[x, y]];
     this.drawLasso();
+    // on a PDF page, holding the pen still picks the word under it
+    if (this.pageRef?.kind === "pdf") this.armWordHold(x, y, 0, 0, false);
   }
   private handleSelectMove(x: number, y: number) {
+    if (this.wordDrag) {
+      this.extendWordSel(x, y);
+      return;
+    }
+    if (this.wordHold && !this.wordHold.touch && Math.hypot(x - this.wordHold.x, y - this.wordHold.y) > 10) this.disarmWordHold();
     if (this.transform || this.moving) this.liftSelection();
     if (this.transform) {
       this.applyTransformMove(x, y);
@@ -3766,6 +3863,12 @@ export class InkPagesView extends TextFileView {
   }
   private handleSelectUp(x: number, y: number) {
     const p = this.pageRef!;
+    this.disarmWordHold();
+    if (this.wordDrag) {
+      this.wordDrag = false;
+      this.showWordBar();
+      return;
+    }
     if (this.transform) {
       this.commitTransform(p);
       this.transform = null;
@@ -4032,6 +4135,7 @@ export class InkPagesView extends TextFileView {
     const ctx = this.liveCtx();
     ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
     if (this.lifted) for (const s of this.selection) drawStroke(ctx, s);
+    this.paintWordSel(ctx);
     const h = this.handles();
     if (!h) {
       if (this.selBarEl) this.selBarEl.style.display = "none";
@@ -4130,7 +4234,11 @@ export class InkPagesView extends TextFileView {
           if (this.pointInPoly(poly, x0 + (x1 - x0) * a, y0 + (y1 - y0) * b)) inside++;
       return inside >= 4;
     });
-    if (!this.hasSel()) new Notice("Nothing selected — loop around some strokes or text.");
+    if (!this.hasSel()) {
+      // on a PDF page, a loop around printed words picks those
+      if (p.kind === "pdf") void this.wordsInLoop(p, poly);
+      else new Notice("Nothing selected — loop around some strokes or text.");
+    }
   }
   private pointInPoly(poly: number[][], x: number, y: number) {
     let inside = false;
@@ -4420,6 +4528,7 @@ export class InkPagesView extends TextFileView {
   }
 
   private clearSelection() {
+    this.clearWordSel();
     this.dropSelection();
     this.selection = [];
     this.selTexts = [];
@@ -6063,6 +6172,230 @@ export class InkPagesView extends TextFileView {
       ls.splice(k, 1);
       if (this.activeLayerOf.get(p) === gone.id) this.activeLayerOf.delete(p);
     });
+  }
+
+  // ---- words on PDF pages: pick, look up, copy, highlight -----------------------
+  private slotAtClient(cx: number, cy: number): Slot | null {
+    for (const sl of this.slots) {
+      const r = sl.live.getBoundingClientRect();
+      if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) return sl;
+    }
+    return null;
+  }
+  private toSlotPage(sl: Slot, cx: number, cy: number): [number, number] {
+    const r = sl.live.getBoundingClientRect();
+    return [(cx - r.left) * (sl.live.width / r.width), (cy - r.top) * (sl.live.height / r.height)];
+  }
+  private async pageWords(p: Page): Promise<PdfWord[]> {
+    const n = p.pdfPage;
+    if (!n) return [];
+    const hit = this.pdfWordsCache.get(n);
+    if (hit) return hit;
+    const doc = await this.ensureSourceDoc();
+    if (!doc) return [];
+    try {
+      const { pdfPageWords } = await import("./pdftext");
+      const w = await withTimeout(pdfPageWords(doc, n, p.w || PAGE_PX.a4.w), 15000, "reading the page's text timed out");
+      if (this.pdfWordsCache.size > 40) this.pdfWordsCache.delete(this.pdfWordsCache.keys().next().value as number);
+      this.pdfWordsCache.set(n, w);
+      return w;
+    } catch (e) {
+      console.warn("InkPages: could not read the PDF page's text", e);
+      return [];
+    }
+  }
+  // Start the press-and-hold clock (pen in the select tool, or a finger).
+  private armWordHold(x: number, y: number, cx: number, cy: number, touch: boolean) {
+    this.disarmWordHold();
+    const p = this.pageRef;
+    if (!p) return;
+    // read the text now, so it's ready when the hold completes
+    void this.pageWords(touch ? this.slotAtClient(cx, cy)?.page ?? p : p);
+    const timer = window.setTimeout(() => void this.wordHoldFired(), 500);
+    this.wordHold = { timer, x, y, cx, cy, touch };
+  }
+  private disarmWordHold() {
+    if (this.wordHold) window.clearTimeout(this.wordHold.timer);
+    this.wordHold = null;
+  }
+  private async wordHoldFired() {
+    const h = this.wordHold;
+    this.wordHold = null;
+    if (!h) return;
+    let p = this.pageRef;
+    if (h.touch) {
+      // only while one finger is still down where it started
+      if (this.touch.size !== 1) return;
+      const sl = this.slotAtClient(h.cx, h.cy);
+      if (!sl) return;
+      if (sl !== this.slots.find((x) => x.page === this.pageRef)) this.activateSlot(sl);
+      p = sl.page;
+    } else if (!this.lasso) return;
+    if (!p) return;
+    const words = await this.pageWords(p);
+    const i = wordAt(words, h.x, h.y);
+    if (h.touch ? this.touch.size !== 1 : !this.lasso) return; // let go meanwhile
+    if (i < 0) {
+      if (!words.length) new Notice("This PDF page has no selectable text (it may be a scan).");
+      return;
+    }
+    // it's a word pick, not a loop / a pan
+    this.lasso = null;
+    if (h.touch) {
+      if (this.swipe) this.swipe.ok = false;
+      this.panPrev = null;
+    }
+    this.wordSel = { page: p, words, anchor: i, a: i, b: i };
+    this.wordDrag = true;
+    this.drawSelChrome();
+  }
+  private extendWordSel(x: number, y: number) {
+    const ws = this.wordSel;
+    if (!ws) return;
+    const i = wordAt(ws.words, x, y, 60);
+    if (i < 0) return;
+    ws.a = Math.min(ws.anchor, i);
+    ws.b = Math.max(ws.anchor, i);
+    this.drawSelChrome();
+  }
+  private async wordsInLoop(p: Page, poly: number[][]) {
+    const words = await this.pageWords(p);
+    let a = -1;
+    let b = -1;
+    words.forEach((w, i) => {
+      if (this.pointInPoly(poly, (w.x0 + w.x1) / 2, (w.y0 + w.y1) / 2)) {
+        if (a < 0) a = i;
+        b = i;
+      }
+    });
+    if (a < 0 || this.pageRef !== p || this.hasSel()) {
+      if (a < 0) new Notice("Nothing selected — loop around some strokes, text or printed words.");
+      return;
+    }
+    this.wordSel = { page: p, words, anchor: a, a, b };
+    this.drawSelChrome();
+    this.showWordBar();
+  }
+  private paintWordSel(ctx: CanvasRenderingContext2D) {
+    const ws = this.wordSel;
+    if (!ws || ws.page !== this.pageRef) return;
+    ctx.save();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.16)";
+    ctx.strokeStyle = CHROME;
+    ctx.lineWidth = 2 / this.scale;
+    for (const b of lineBoxes(ws.words, ws.a, ws.b)) {
+      ctx.fillRect(b[0] - 2, b[1] - 2, b[2] - b[0] + 4, b[3] - b[1] + 4);
+      // underline: shows on e-ink even where grey is faint
+      ctx.beginPath();
+      ctx.moveTo(b[0] - 2, b[3] + 3);
+      ctx.lineTo(b[2] + 2, b[3] + 3);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  selectedPdfText(): string {
+    const ws = this.wordSel;
+    return ws ? wordsText(ws.words, ws.a, ws.b) : "";
+  }
+  private clearWordSel(redraw = false) {
+    this.wordDrag = false;
+    this.disarmWordHold();
+    this.wordBarEl?.remove();
+    this.wordBarEl = undefined;
+    if (!this.wordSel) return;
+    this.wordSel = null;
+    if (redraw) this.drawSelChrome();
+  }
+  private showWordBar() {
+    const ws = this.wordSel;
+    if (!ws) return;
+    this.wordBarEl?.remove();
+    const bar = this.stageEl.createDiv({ cls: "ip-selbar ip-wordbar" });
+    this.wordBarEl = bar;
+    const btn = (label: string, aria: string, fn: () => void) => {
+      const b = bar.createEl("button", { text: label, attr: { "aria-label": aria } });
+      b.onclick = (e) => {
+        e.stopPropagation();
+        fn();
+      };
+    };
+    btn("Define", "Look up the meaning", () => this.defineSelection());
+    btn("Copy", "Copy the text", () => {
+      void this.copyText(this.selectedPdfText(), "Text");
+      this.clearWordSel(true);
+    });
+    btn("Highlight", "Highlight it", () => this.highlightWordSel());
+    btn("✕", "Close", () => this.clearWordSel(true));
+    this.placeWordBar();
+  }
+  private placeWordBar() {
+    const bar = this.wordBarEl;
+    const ws = this.wordSel;
+    const live = this.liveCanvas;
+    if (!bar || !ws || !live) return;
+    const boxes = lineBoxes(ws.words, ws.a, ws.b);
+    if (!boxes.length) return;
+    const lr = live.getBoundingClientRect();
+    const sr = this.stageEl.getBoundingClientRect();
+    const k = lr.width / live.width;
+    const x0 = lr.left - sr.left + Math.min(...boxes.map((b) => b[0])) * k;
+    const x1 = lr.left - sr.left + Math.max(...boxes.map((b) => b[2])) * k;
+    const y0 = lr.top - sr.top + Math.min(...boxes.map((b) => b[1])) * k;
+    const y1 = lr.top - sr.top + Math.max(...boxes.map((b) => b[3])) * k;
+    const W = sr.width, H = sr.height;
+    const bw = bar.offsetWidth || 300, bh = bar.offsetHeight || 44;
+    // above the words (the finger / hand is usually below), else below
+    let top = y0 - 14 - bh;
+    if (top < 8) top = y1 + 14;
+    if (top + bh > H - 8) top = H - bh - 8;
+    bar.style.left = Math.round(Math.max(8, Math.min(W - bw - 8, (x0 + x1) / 2 - bw / 2))) + "px";
+    bar.style.top = Math.round(top) + "px";
+  }
+  private defineSelection() {
+    const text = this.selectedPdfText();
+    if (!text) return;
+    new DictModal(this.app, text, (s) => void this.copyText(s, "Text")).open();
+  }
+  // A marker stroke over each line of the selected words (one undo step).
+  private highlightWordSel() {
+    const ws = this.wordSel;
+    const p = this.pageRef;
+    if (!ws || !p || ws.page !== p) return;
+    if (p.layers && p.layers.length > 1) {
+      const l = this.activeLayer(p);
+      if (l.locked || l.hidden) {
+        new Notice(`"${l.name}" is ${l.locked ? "locked" : "hidden"}. Pick another layer, or ${l.locked ? "unlock" : "show"} it, in Layers.`);
+        return;
+      }
+    }
+    const st = this.plugin.settings;
+    const mark = this.presets.find((x) => x.id === st.lastMarkPreset && x.tool === "highlighter") ?? this.presets.find((x) => x.tool === "highlighter");
+    const color = mark?.color ?? "#fbc02d";
+    const added: Stroke[] = [];
+    for (const b of lineBoxes(ws.words, ws.a, ws.b)) {
+      const h = b[3] - b[1] + 4;
+      const ym = (b[1] + b[3]) / 2;
+      const xa = b[0] + h / 2 - 2;
+      const xb = Math.max(xa, b[2] - h / 2 + 2);
+      const s: Stroke = { tool: "highlighter", kind: "poly", color, size: h, points: [[xa, ym, 0.5], [xb, ym, 0.5]] };
+      if (p.layers && p.layers.length > 1) {
+        const l = this.activeLayer(p);
+        if (l.id !== BASE_LAYER) s.layer = l.id;
+      }
+      added.push(s);
+    }
+    for (const s of added) insertStroke(p, s);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        p.strokes = p.strokes.filter((s) => !added.includes(s));
+      },
+      do: () => added.forEach((s) => insertStroke(p, s)),
+    });
+    this.clearWordSel();
+    this.redrawInk(p);
+    this.drawSelChrome();
+    this.markDirty();
   }
 
   // ---- lined areas -------------------------------------------------------------

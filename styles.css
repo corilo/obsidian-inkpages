@@ -1950,6 +1950,21 @@
   min-width: 3.5em;
   text-align: center;
 }
+/* v0.31: pages left until the next chapter, under the page number */
+:root body .ip-scrub {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+:root body .ip-chapterleft {
+  flex: 1 0 100%;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
 :root body .ip-scrub-range {
   flex: 1 1 auto;
   min-width: 60px;
@@ -2052,4 +2067,56 @@
   font-size: 16px;
   line-height: 1.4;
   pointer-events: auto;
+}
+
+/* v0.31: words on PDF pages → dictionary */
+.inkpages-root .ip-wordbar {
+  display: flex;
+  position: absolute;
+  z-index: 30;
+}
+.ip-dict-modal {
+  max-width: min(94vw, 640px);
+}
+.ip-dict-modal .ip-dict-word {
+  margin: 0 0 4px;
+  font-size: 1.6em;
+}
+.ip-dict-modal .ip-dict-phon {
+  font-size: 1.05em;
+  margin-bottom: 10px;
+}
+.ip-dict-modal .ip-dict-body {
+  font-size: 17px;
+  line-height: 1.45;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.ip-dict-modal .ip-dict-pos {
+  font-weight: 700;
+  font-style: italic;
+  margin-top: 10px;
+}
+.ip-dict-modal ol {
+  margin: 4px 0 6px;
+  padding-left: 1.6em;
+}
+.ip-dict-modal .ip-dict-ex {
+  font-style: italic;
+  opacity: 0.85;
+  margin-top: 2px;
+}
+.ip-dict-modal .ip-dict-src {
+  font-size: 13px;
+  margin-top: 10px;
+}
+.ip-dict-modal .ip-dict-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ip-dict-modal button {
+  font-size: 16px;
+  min-height: 40px;
 }

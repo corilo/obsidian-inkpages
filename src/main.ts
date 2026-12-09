@@ -52,6 +52,7 @@ interface InkPagesSettings {
   swipePages: boolean;
   shapeHold: boolean;
   scrollPages: boolean;
+  chapterLeft: boolean;
   // the page each notebook was last on (v0.30): path -> page id + index
   lastPages: Record<string, { id: string; i: number }>;
   // holding the pen's side button (or using its eraser end) erases
@@ -115,6 +116,7 @@ const DEFAULTS: InkPagesSettings = {
   swipePages: true,
   shapeHold: true,
   scrollPages: true,
+  chapterLeft: true,
   lastPages: {},
   penButtonErases: true,
   eraserMode: "stroke",
@@ -651,6 +653,17 @@ class InkPagesSettingTab extends PluginSettingTab {
         t.setValue(this.plugin.settings.scrollPages).onChange(async (v) => {
           this.plugin.settings.scrollPages = v;
           await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Pages to the next chapter")
+      .setDesc("On PDF notebooks with a table of contents, show under the page number how many pages are left until the next chapter.")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.chapterLeft).onChange(async (v) => {
+          this.plugin.settings.chapterLeft = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshLayout();
         })
       );
 

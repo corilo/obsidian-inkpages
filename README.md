@@ -29,6 +29,20 @@ tablet), in the spirit of BOOX Notes:
   all pages, or a page range; it is drawn under your ink, shows in
   thumbnails and in the exported PDF, and can be removed (this page / all
   pages) from the Insert menu. Undo works for all of it.
+- **Select the printed text of a PDF, look words up** (v0.31) — on a PDF
+  page, **press and hold** on a word: with your **finger** (any tool), or
+  with the **pen** in **Select**. Keep holding and drag to take in more
+  words. A **loop** with the lasso around printed words picks them too
+  (when there's no ink of the current layer inside, so it works on an
+  empty layer). The bar above the words has **Define** (the meaning, from
+  the Free Dictionary API / Wiktionary: online, and only the word is sent),
+  **Copy**, and **Highlight** (a marker stroke over the words, on the
+  current layer, one undo step). Works on PDFs that contain text; scanned
+  pages have none to pick.
+- **Pages to the next chapter** (v0.31) — on a PDF with a table of
+  contents, under the page number: “3 pages to next chapter” (or to the
+  end, in the last chapter). Tap it to open the outline. Pages you added
+  inside a chapter count too. (Settings: *Pages to the next chapter*.)
 - **Layers, per page** (v0.22) — the **Layers** button on the left rail
   opens a small panel: add layers, pick the one you write on, **hide** or
   **lock** a layer, rename, move up/down, merge into the layer below, or
