@@ -129,9 +129,17 @@ interface TransformState {
   startAng?: number;
 }
 
-const SEL_PAD = 14; // screen px
-const HANDLE = 9; // screen px half-size
-const ROT_OFF = 34; // screen px
+// selection chrome, in screen px; bigger on a pen/touch tablet (v0.28)
+let SEL_PAD = 14;
+let HANDLE = 9; // half-size
+let ROT_OFF = 34;
+function touchSizes() {
+  SEL_PAD = 18;
+  HANDLE = 16;
+  ROT_OFF = 48;
+}
+// selection / lasso chrome: black, not blue (blue is a light grey on e-ink)
+const CHROME = "#111111";
 
 type LayerSnap = { layers: Layer[] | undefined; strokes: Stroke[]; ids: (string | undefined)[] };
 
@@ -164,6 +172,7 @@ export class InkPagesView extends TextFileView {
   private tagbarEl!: HTMLElement;
   private stageEl!: HTMLElement;
   private pageLabelEl!: HTMLElement;
+  private scrubEl?: HTMLInputElement;
   private toolButtons: Record<string, HTMLElement> = {};
 
   private bg?: HTMLCanvasElement;
@@ -296,6 +305,10 @@ export class InkPagesView extends TextFileView {
   private touch = new Map<number, { x: number; y: number }>();
   private touchDrawId: number | null = null;
   private panPrev: { x: number; y: number } | null = null;
+  // a one-finger gesture that may be a page-turn swipe
+  private swipe: { x: number; y: number; t: number; px: number; py: number; ok: boolean } | null = null;
+  private rootEl?: HTMLElement;
+  private clipKeyHandler = (e: KeyboardEvent) => this.onClipKey(e);
   private gesturePrev: { dist: number; mx: number; my: number } | null = null;
 
   private undoStack: UndoCmd[] = [];
@@ -409,6 +422,13 @@ export class InkPagesView extends TextFileView {
     const root = this.contentEl;
     root.empty();
     root.addClass("inkpages-root");
+    this.rootEl = root;
+    this.applyLayoutSettings();
+    document.addEventListener("keydown", this.clipKeyHandler, true);
+    if (Platform.isMobile) {
+      root.addClass("ip-touch");
+      touchSizes();
+    }
     this.applyDesk();
     this.buildTopbar(root);
     this.buildTagStrip(root);
@@ -440,6 +460,7 @@ export class InkPagesView extends TextFileView {
   }
   async onClose() {
     document.removeEventListener("visibilitychange", this.onVisibility);
+    document.removeEventListener("keydown", this.clipKeyHandler, true);
     this.panel?.close();
     this.dropThumbs();
     this.resizeObs?.disconnect();
@@ -886,6 +907,10 @@ export class InkPagesView extends TextFileView {
     };
     refresh();
 
+    // On the tablet it is a bottom sheet (v0.28): full width, big controls,
+    // easy to reach with the pen; elsewhere it sits under the tapped preset.
+    const sheet = !!root.closest(".ip-touch") || root.hasClass("ip-touch");
+    if (sheet) pop.addClass("ip-sheet");
     // position under the tapped preset, kept on screen
     const rr = root.getBoundingClientRect();
     const ar = anchor.getBoundingClientRect();
@@ -894,6 +919,7 @@ export class InkPagesView extends TextFileView {
     const left = Math.max(8, Math.min(rr.width - pw - 8, ar.left - rr.left + ar.width / 2 - pw / 2));
     pop.style.left = left + "px";
     pop.style.top = ar.bottom - rr.top + 6 + "px";
+    if (sheet) pop.style.left = pop.style.top = pop.style.width = "";
 
     // close on a tap outside / Escape
     const onDown = (e: PointerEvent) => {
@@ -1103,32 +1129,73 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- footer ---------------------------------------------------------------
+  // A calm footer (v0.28): page arrows around a scrubber you can drag to
+  // any page, add page, zoom, and everything used less often under ⋯.
   private buildFooter(root: HTMLElement) {
     const f = root.createDiv({ cls: "ip-footer" });
     this.iconBtn(f, "chevron-left", "Previous page", () => this.step(-1));
-    this.pageLabelEl = f.createDiv({ cls: "ip-pagelabel", text: "1 / 1" });
+    const scrub = f.createDiv({ cls: "ip-scrub" });
+    const range = scrub.createEl("input", { cls: "ip-scrub-range", type: "range" });
+    range.setAttribute("aria-label", "Go to page");
+    range.min = "1";
+    range.step = "1";
+    this.scrubEl = range;
+    this.pageLabelEl = scrub.createDiv({ cls: "ip-pagelabel", text: "1 / 1" });
+    // while dragging only the number changes (cheap on e-ink); the page
+    // turns when the pen lifts
+    range.addEventListener("input", () =>
+      this.pageLabelEl.setText(`${range.value} / ${this.nb.pages.length}`)
+    );
+    range.addEventListener("change", () => this.go(Number(range.value) - 1));
+    range.addEventListener("pointerdown", (e) => e.stopPropagation());
     this.iconBtn(f, "chevron-right", "Next page", () => this.step(1));
 
     f.createDiv({ cls: "ip-sep" });
     this.iconBtn(f, "file-plus", "Add page", (e) => this.addPageMenu(e));
-    this.iconBtn(f, "copy", "Duplicate page", () => this.duplicatePage());
-    this.iconBtn(f, "trash-2", "Delete page", () => this.deletePage()).addClass(
-      "ip-danger"
-    );
-    f.createDiv({ cls: "ip-sep" });
-    this.iconBtn(f, "hash", "Tag this page", () => void this.tagPageFlow());
-    this.iconBtn(f, "link", "Links: copy a link to this page, or link it to a note", (e) => this.pageLinkMenu(e));
 
     f.createDiv({ cls: "ip-spacer" });
     this.iconBtn(f, "zoom-out", "Zoom out", () => this.zoomBtn(0.8));
     this.iconBtn(f, "zoom-in", "Zoom in", () => this.zoomBtn(1.25));
     this.iconBtn(f, "scan", "Fit width", () => this.initTransform(true));
-    this.lockBtn = this.iconBtn(f, "move-vertical", "Scroll lock: roll pages up and down, horizontal position fixed", () =>
-      this.toggleScrollLock()
-    );
-    this.spreadBtn = this.iconBtn(f, "book-open", "Two pages side by side (landscape)", () => this.toggleSpread());
+    this.iconBtn(f, "more-horizontal", "More: page, tags, links, view", (e) => this.footerMore(e));
     this.updateViewButtons();
-    this.iconBtn(f, "star", "Saved views", (e) => this.viewsMenu(e));
+  }
+  private footerMore(evt: MouseEvent) {
+    const st = this.plugin.settings;
+    const m = new Menu();
+    m.addItem((i) => i.setTitle("Duplicate page").setIcon("copy").onClick(() => this.duplicatePage()));
+    m.addItem((i) => i.setTitle("Delete page").setIcon("trash-2").onClick(() => this.deletePage()));
+    m.addSeparator();
+    m.addItem((i) => i.setTitle("Tag this page").setIcon("hash").onClick(() => void this.tagPageFlow()));
+    m.addItem((i) => i.setTitle("Links of this page…").setIcon("link").onClick(() => this.pageLinkMenu(evt)));
+    m.addSeparator();
+    m.addItem((i) =>
+      i
+        .setTitle("Scroll lock (roll pages up and down)")
+        .setIcon("move-vertical")
+        .setChecked(!!st.scrollLock)
+        .onClick(() => this.toggleScrollLock())
+    );
+    if (this.isLandscape())
+      m.addItem((i) =>
+        i
+          .setTitle("Two pages side by side")
+          .setIcon("book-open")
+          .setChecked(!!st.spreadView)
+          .onClick(() => this.toggleSpread())
+      );
+    m.addItem((i) => i.setTitle("Saved views…").setIcon("star").onClick(() => this.viewsMenu(evt)));
+    const clip = this.plugin.inkClipboard;
+    if (clip) {
+      m.addSeparator();
+      m.addItem((i) =>
+        i
+          .setTitle(`Paste (${this.clipSummary(clip)})`)
+          .setIcon("clipboard-paste")
+          .onClick(() => this.pasteClip())
+      );
+    }
+    m.showAtMouseEvent(evt);
   }
 
   private updatePageLabel() {
@@ -1145,6 +1212,11 @@ export class InkPagesView extends TextFileView {
       this.pageLabelEl.createSpan({ text: ` / ${n}` });
       (this.current + 1 === a ? sa : sb).addClass("ip-curpage");
     } else this.pageLabelEl.setText(`${this.current + 1} / ${n}`);
+    if (this.scrubEl) {
+      this.scrubEl.max = String(Math.max(1, n));
+      this.scrubEl.value = String(this.current + 1);
+      this.scrubEl.disabled = n < 2;
+    }
   }
   private contentWidth() {
     return this.spreadEl?.offsetWidth || this.bg?.width || 1;
@@ -2702,6 +2774,7 @@ export class InkPagesView extends TextFileView {
     const sp = this.toStage(e);
     this.touch.set(e.pointerId, sp);
     if (this.touch.size >= 2) {
+      if (this.swipe) this.swipe.ok = false;
       if (this.touchDrawId != null) {
         // abort an in-progress finger stroke in favour of the pinch
         this.cur = [];
@@ -2719,6 +2792,7 @@ export class InkPagesView extends TextFileView {
     } else {
       this.panPrev = sp;
       this.gesturePrev = null;
+      this.swipe = { x: e.clientX, y: e.clientY, t: performance.now(), px: this.pan.x, py: this.pan.y, ok: true };
     }
   }
   private touchMove(e: PointerEvent) {
@@ -2758,10 +2832,36 @@ export class InkPagesView extends TextFileView {
       const wasPan = !!this.panPrev;
       this.panPrev = null;
       this.gesturePrev = null;
+      if (wasPan && this.swipeTurn(e)) return;
       if (wasPan) this.settleScroll();
     } else {
       this.gesturePrev = this.computePinch();
     }
+  }
+
+  // A quick sideways one-finger flick turns the page, when the page fits the
+  // width: there is nothing to pan sideways then. Zoomed in, it pans.
+  private swipeTurn(e: PointerEvent): boolean {
+    const sw = this.swipe;
+    this.swipe = null;
+    if (!sw || !sw.ok || this.plugin.settings.swipePages === false) return false;
+    const dx = e.clientX - sw.x;
+    const dy = e.clientY - sw.y;
+    const dt = performance.now() - sw.t;
+    if (dt > 450 || Math.abs(dx) < 80 || Math.abs(dx) < 2 * Math.abs(dy)) return false;
+    if (this.scale > this.fitScale() * 1.08) return false;
+    const to = this.current + (dx < 0 ? 1 : -1);
+    if (to < 0 || to >= this.nb.pages.length) return false;
+    // undo the bit of panning the flick did, then turn
+    this.pan.x = sw.px;
+    this.pan.y = sw.py;
+    this.applyTransform();
+    this.step(dx < 0 ? 1 : -1);
+    return true;
+  }
+
+  applyLayoutSettings() {
+    this.rootEl?.toggleClass("ip-rail-right", this.plugin.settings.railSide === "right");
   }
 
   // ---- pen / mouse / finger-draw tool logic ---------------------------------
@@ -3605,7 +3705,7 @@ export class InkPagesView extends TextFileView {
     const ctx = this.liveCtx();
     ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
     ctx.save();
-    ctx.strokeStyle = "#1f61c4";
+    ctx.strokeStyle = CHROME;
     ctx.setLineDash([8, 6]);
     ctx.lineWidth = 2 / this.scale;
     ctx.beginPath();
@@ -3629,6 +3729,9 @@ export class InkPagesView extends TextFileView {
     bar.createEl("button", { text: "Duplicate" }).onclick = () => this.duplicateSelection();
     bar.createEl("button", { text: "# Tag" }).onclick = () => void this.tagSelectionFlow();
     bar.createEl("button", { text: "🔗 Link" }).onclick = () => void this.linkSelectionFlow();
+    const more = bar.createEl("button", { text: "⋯" });
+    more.setAttribute("aria-label", "Selection: copy, cut, colour, order");
+    more.onclick = (e) => this.selectionMenu(e);
     bar.createEl("button", { text: "Done" }).onclick = () => this.clearSelection();
     this.sharedSelBar = bar;
     return bar;
@@ -3669,8 +3772,8 @@ export class InkPagesView extends TextFileView {
     }
     const s = 1 / this.scale;
     ctx.save();
-    ctx.strokeStyle = "#1f61c4";
-    ctx.fillStyle = "#1f61c4";
+    ctx.strokeStyle = CHROME;
+    ctx.fillStyle = CHROME;
     ctx.lineWidth = 2 * s;
     ctx.setLineDash([10 * s, 6 * s]);
     ctx.strokeRect(h.bb[0], h.bb[1], h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]);
@@ -3832,6 +3935,192 @@ export class InkPagesView extends TextFileView {
     this.drawSelChrome();
     this.markDirty();
   }
+  // ---- lasso upgrades (v0.28): copy / cut / paste, colour, order ----------
+  hasSelection() {
+    return this.hasSel();
+  }
+  private clipSummary(c: { strokes: any[]; texts: any[] }) {
+    const parts: string[] = [];
+    if (c.strokes.length) parts.push(`${c.strokes.length} stroke${c.strokes.length > 1 ? "s" : ""}`);
+    if (c.texts.length) parts.push(`${c.texts.length} text box${c.texts.length > 1 ? "es" : ""}`);
+    return parts.join(", ");
+  }
+  private selectionMenu(evt: MouseEvent) {
+    const m = new Menu();
+    m.addItem((i) => i.setTitle("Copy").setIcon("copy").onClick(() => this.copySelection()));
+    m.addItem((i) => i.setTitle("Cut").setIcon("scissors").onClick(() => this.cutSelection()));
+    m.addSeparator();
+    const colours = ["#111111", "#444444", "#808080", "#c62828", "#1f61c4", "#2e7d32", "#ef6c00", "#7b1fa2"];
+    for (const hex of colours)
+      m.addItem((i) => i.setTitle(`Colour: ${colorName(hex)}`).setIcon("palette").onClick(() => this.recolorSelection(hex)));
+    m.addItem((i) =>
+      i.setTitle(`Colour: the pen's (${colorName(this.color)})`).setIcon("palette").onClick(() => this.recolorSelection(this.color))
+    );
+    m.addSeparator();
+    m.addItem((i) => i.setTitle("Bring to front").setIcon("arrow-up-to-line").onClick(() => this.reorderSelection(true)));
+    m.addItem((i) => i.setTitle("Send to back").setIcon("arrow-down-to-line").onClick(() => this.reorderSelection(false)));
+    m.showAtMouseEvent(evt);
+  }
+  copySelection() {
+    if (!this.hasSel()) return;
+    const strokes = this.selection.map((s) => {
+      const c: Stroke = JSON.parse(JSON.stringify(s));
+      delete c.cid;
+      delete c.layer;
+      return c;
+    });
+    const texts = this.selTexts.map((tb) => {
+      const c: TextBox = JSON.parse(JSON.stringify(tb));
+      delete c.tags;
+      return c;
+    });
+    this.plugin.inkClipboard = { strokes, texts };
+    new Notice(`Copied ${this.clipSummary({ strokes, texts })} — paste on any page with ⋯ → Paste.`);
+  }
+  cutSelection() {
+    if (!this.hasSel()) return;
+    this.copySelection();
+    this.deleteSelection();
+  }
+  // Paste at the same place on the page (so a heading copied from one page
+  // lands in the same spot on another), shifted a little on the same page
+  // where the original still is, and moved into view if it would be off
+  // screen. The pasted items stay selected, ready to move.
+  pasteClip() {
+    const clip = this.plugin.inkClipboard;
+    const p = this.pageRef;
+    if (!clip || !p) return;
+    const strokes: Stroke[] = JSON.parse(JSON.stringify(clip.strokes));
+    const texts: TextBox[] = JSON.parse(JSON.stringify(clip.texts));
+    for (const t of texts) t.id = uid();
+    const layer = this.activeLayer(p);
+    if (p.layers && p.layers.length > 1) {
+      if (layer.locked || layer.hidden) {
+        new Notice(`"${layer.name}" is ${layer.locked ? "locked" : "hidden"}: pick another layer to paste on.`);
+        return;
+      }
+      for (const s of strokes) if (layer.id !== BASE_LAYER) s.layer = layer.id;
+    }
+    // where it would land
+    let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+    for (const s of strokes)
+      for (const pt of s.points) {
+        a = Math.min(a, pt[0]); b = Math.min(b, pt[1]); c = Math.max(c, pt[0]); d = Math.max(d, pt[1]);
+      }
+    for (const t of texts) {
+      a = Math.min(a, t.x); b = Math.min(b, t.y); c = Math.max(c, t.x + t.w); d = Math.max(d, t.y + t.size * 1.4);
+    }
+    if (!isFinite(a)) return;
+    let dx = 0, dy = 0;
+    const same = strokes.some((s) => p.strokes.some((o) => o.points.length === s.points.length && o.points[0][0] === s.points[0][0] && o.points[0][1] === s.points[0][1]))
+      || texts.some((t) => (p.texts || []).some((o) => o.x === t.x && o.y === t.y && o.text === t.text));
+    if (same) dx = dy = 36;
+    // keep it on screen: the visible part of the page
+    const { w, h } = this.stageSize();
+    const vx0 = -this.pan.x / this.scale, vy0 = -this.pan.y / this.scale;
+    const vx1 = vx0 + w / this.scale, vy1 = vy0 + h / this.scale;
+    const bw = c - a, bh = d - b;
+    if (a + dx < vx0 || c + dx > vx1 || b + dy < vy0 || d + dy > vy1) {
+      dx = Math.max(vx0 + 20, Math.min(vx1 - bw - 20, a + dx)) - a;
+      dy = Math.max(vy0 + 20, Math.min(vy1 - bh - 20, b + dy)) - b;
+    }
+    for (const s of strokes) s.points = s.points.map((pt) => [pt[0] + dx, pt[1] + dy, pt[2] ?? 0.5]);
+    for (const t of texts) { t.x += dx; t.y += dy; }
+    const tl = p.texts || (p.texts = []);
+    for (const s of strokes) insertStroke(p, s);
+    tl.push(...texts);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        for (const s of strokes) { const i = p.strokes.indexOf(s); if (i >= 0) p.strokes.splice(i, 1); }
+        for (const t of texts) { const i = tl.indexOf(t); if (i >= 0) tl.splice(i, 1); }
+        if (texts.length) this.refreshTexts(p);
+      },
+      do: () => {
+        for (const s of strokes) insertStroke(p, s);
+        tl.push(...texts);
+        if (texts.length) this.refreshTexts(p);
+      },
+    });
+    this.clearSelection();
+    this.redrawInk(p);
+    if (texts.length) this.refreshTexts(p);
+    if (this.tool !== "select") this.setTool("select");
+    this.selection = strokes;
+    this.selTexts = texts;
+    this.drawSelChrome();
+    this.markDirty();
+  }
+  private recolorSelection(hex: string) {
+    const p = this.pageRef;
+    if (!p || !this.hasSel()) return;
+    const sel = this.selection.slice();
+    const texts = this.selTexts.slice();
+    const before = sel.map((s) => s.color);
+    const tBefore = texts.map((t) => t.color);
+    const apply = (cs: string[], ts: string[]) => {
+      sel.forEach((s, i) => (s.color = cs[i]));
+      texts.forEach((t, i) => (t.color = ts[i]));
+      if (this.pageRef === p) this.redrawInk(p);
+      if (texts.length) this.refreshTexts(p);
+      this.drawSelChrome();
+    };
+    const after = sel.map(() => hex);
+    const tAfter = texts.map(() => hex);
+    apply(after, tAfter);
+    this.pushUndo({ page: p, undo: () => apply(before, tBefore), do: () => apply(after, tAfter) });
+    this.markDirty();
+  }
+  // Front / back within each stroke's own layer (layers keep their order);
+  // text boxes among the text boxes.
+  private reorderSelection(front: boolean) {
+    const p = this.pageRef;
+    if (!p || !this.hasSel()) return;
+    const sBefore = p.strokes.slice();
+    const tl = p.texts || (p.texts = []);
+    const tBefore = tl.slice();
+    const sel = new Set(this.selection);
+    const rest = p.strokes.filter((s) => !sel.has(s));
+    const moving = p.strokes.filter((s) => sel.has(s)); // keep their own order
+    p.strokes.splice(0, p.strokes.length, ...(front ? [...rest, ...moving] : [...moving, ...rest]));
+    sortStrokes(p); // stable: back into layer order, the new order kept inside each layer
+    const ts = new Set(this.selTexts);
+    const tRest = tl.filter((t) => !ts.has(t));
+    const tMov = tl.filter((t) => ts.has(t));
+    tl.splice(0, tl.length, ...(front ? [...tRest, ...tMov] : [...tMov, ...tRest]));
+    const sAfter = p.strokes.slice();
+    const tAfter = tl.slice();
+    const set = (s: Stroke[], t: TextBox[]) => {
+      p.strokes.splice(0, p.strokes.length, ...s);
+      tl.splice(0, tl.length, ...t);
+      if (this.pageRef === p) this.redrawInk(p);
+      this.refreshTexts(p);
+      this.drawSelChrome();
+    };
+    set(sAfter, tAfter);
+    this.pushUndo({ page: p, undo: () => set(sBefore, tBefore), do: () => set(sAfter, tAfter) });
+    this.markDirty();
+  }
+  // Ctrl/Cmd + C / X / V in the notebook (not while typing in a text box)
+  private onClipKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    const k = e.key.toLowerCase();
+    if (k !== "c" && k !== "x" && k !== "v") return;
+    if (this.app.workspace.getActiveViewOfType(InkPagesView) !== this) return;
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
+    if (k === "v") {
+      if (!this.plugin.inkClipboard) return;
+      this.pasteClip();
+    } else {
+      if (!this.hasSel()) return;
+      if (k === "c") this.copySelection();
+      else this.cutSelection();
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   private clearSelection() {
     this.dropSelection();
     this.selection = [];

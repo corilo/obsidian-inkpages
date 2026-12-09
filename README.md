@@ -40,7 +40,10 @@ tablet), in the spirit of BOOX Notes:
 - **Shapes** — straight line, rectangle, ellipse/circle, arrow, with optional
   **snapping** to the template grid and 45° angles.
 - **Lasso select** — loop around strokes **and text boxes** to **move,
-  resize, rotate**, duplicate, delete, **tag** or **link** them (v0.27: text
+  resize, rotate**, duplicate, delete, **tag** or **link** them; **⋯** on the selection bar
+  has **Copy**, **Cut**, **Colour** and **Bring to front / Send to back**,
+  and **Paste** (bottom bar ⋯, or Ctrl/⌘+V on a PC) puts a copy on any
+  page — of any notebook — at the same spot, ready to move (v0.28). (v0.27: text
   boxes and link chips are picked up too; resizing scales their font and
   width, rotating turns their position and keeps the text upright). The bar with these actions
   appears right next to the selection, at the same size at any zoom
@@ -332,16 +335,16 @@ the correctly-named `inkpages/` folder — just unzip it into
   tap *Fit width*, switch the two-page view, or rotate the screen.
 - **★** → *Save current view…* remembers page + zoom + position by name.
 - **Two pages side by side** (landscape): when the screen is wider than it is
-  tall, the bottom bar shows an open-book button. Tap it to see pages
+  tall, the bottom bar's **⋯** menu has *Two pages side by side*. Tap it to see pages
   **1–2, 3–4, …** next to each other, like an open notebook.
   - You can write on either page: touching a page makes it the active one
     (framed in black, and in bold in the page counter, e.g. **1–2** / 5).
-    Tag, link, duplicate and delete in the bottom bar apply to the active
+    Tag, link, duplicate and delete in the bottom bar's ⋯ menu apply to the active
     page.
   - ‹ › move by two pages. Turn the device back to portrait and you're
     back to one page; turn it to landscape again and the spread returns.
   - Works with PDF pages too.
-- **Scroll lock** (the ↕ button in the bottom bar): pages fit the width and
+- **Scroll lock** (bottom bar **⋯** → *Scroll lock*): pages fit the width and
   one-finger scrolling only moves **up and down**. The horizontal position
   stays fixed, even if your finger drifts sideways.
   - When you're zoomed in, you roll down the page without it sliding
@@ -395,7 +398,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   or resizing the strokes keeps them tagged.
 - **Tag typed text**: type `#tags` straight into a text box, or use the
   **#** button on the text box's toolbar.
-- **Tag a page**: **#** in the bottom bar (or *Insert → Tag this page…*).
+- **Tag a page**: bottom bar **⋯** → *Tag this page* (or *Insert → Tag this page…*).
   Page tags show in the strip under the top bar.
 - **Tag the whole notebook / set a property**: *Insert → Tag this notebook…*
   and *Insert → Property…* (e.g. `subject: biology`). They go into the index
@@ -415,7 +418,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   its toolbar. They become `[[Note|your words]]` (or `[your words](url)`).
   With nothing selected, the link is added at the end. Every link in a box
   gets a pill above it.
-- **Link a page**: the link icon in the bottom bar → *Link this page to a
+- **Link a page**: bottom bar **⋯** → *Links of this page…* → *Link this page to a
   note…* (or *Insert → Link this page to a note…*). Page links show next to
   the page tags under the top bar. Tap one to open it.
 - **Link boxes** (*Insert → Link to a note*) still drop a tappable link
@@ -506,6 +509,24 @@ What comes back:
 Untested on hardware yet: whether NeoReader lets you *edit* ink annotations
 another app wrote, or only shows them. Writing new ink next to them works
 either way.
+
+**On the e-ink tablet (v0.28)**
+- Black-and-white chrome: selection, text boxes, link chips and bars are
+  black instead of blue (blue is a washed-out grey on e-ink), no drop
+  shadows, and a pressed button flashes black instead of leaving a grey
+  hover highlight behind.
+- Bigger targets: buttons are at least 48×48 px, selection handles about
+  twice as big, the pen settings open as a **bottom sheet** with large
+  controls.
+- **Bottom bar**: ‹ **page scrubber** › (drag to any page — only the number
+  changes while you drag, the page turns when you let go), add page, zoom,
+  fit, and **⋯** with duplicate / delete / tag / links / scroll lock / two
+  pages / saved views / paste.
+- **Swipe to turn pages**: a quick sideways finger swipe turns the page
+  while it fits the width; zoomed in, a swipe pans (Settings: *Swipe to
+  turn pages*).
+- **Tool rail on the right** for left-handed writing (Settings: *Tool rail
+  side*).
 
 **A PDF won't open?** InkPages repairs slightly damaged PDFs (a broken
 cross-reference table, a file cut off by an interrupted copy) in memory —

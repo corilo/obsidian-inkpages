@@ -75,23 +75,27 @@ were already done or didn't hold up are noted at the bottom of this list.)*
   render the page canvas at screen resolution when zoomed.) The brush's
   running length is already capped at 28 px; left as is.
 
-- [ ] **D1. Monochrome chrome** — replace the blue selection / text‑box /
+- [x] **D1. Monochrome chrome** — replace the blue selection / text‑box /
   active colours with black, remove drop shadows, use `:active` feedback
   instead of `:hover` (no hover on a pen screen, and greys/blues ghost on
   e‑ink). Ink colours stay as chosen.
-- [ ] **D2. Bigger touch targets** — every button at least 48×48 px;
+- [x] **D2. Bigger touch targets** — every button at least 48×48 px;
   selection handles about twice today's 18 px; more space between rail
   buttons.
-- [ ] **D3. Left‑ / right‑hand layout** — a setting that moves the tool rail
+- [x] **D3. Left‑ / right‑hand layout** — a setting that moves the tool rail
   to the other side, plus an option to hide the rail and slide it in from the
   edge, leaving only the presets strip on screen. (Overlaps step 22.)
-- [ ] **D4. Calmer footer** — a page scrubber (drag to any page) with the
+- [x] **D4. Calmer footer** — a page scrubber (drag to any page) with the
   page number, and the less‑used buttons (add page, tag, zoom, views, spread,
   scroll lock) moved into a ⋯ overflow menu.
-- [ ] **D5. Preset editor as a bottom sheet** — larger controls, easier to use
+- [x] **D5. Preset editor as a bottom sheet** — larger controls, easier to use
   with the pen than the current popup.
-- [ ] **D6. Margin swipe to turn pages** — a finger swipe in the page margin
+- [x] **D6. Margin swipe to turn pages** — a finger swipe in the page margin
   turns the page (using the P3 cache, so it is instant).
+  *(v0.28: D1–D6 done. D3 moves the rail to either side; hiding it and
+  sliding it in from the edge is still open (step 22). D6: a quick
+  sideways flick anywhere turns the page while it fits the width — at fit
+  width the margins are only a few pixels wide; zoomed in, it pans.)*
 
 *Checked and not needed:* the area/box eraser already shipped (v0.17); the
 brush's distance calculation is already capped at 28 px, so it is not the
@@ -134,8 +138,11 @@ stay as they are.
   release to return to the previous tool. v0.17: stroke / area (loop) /
   box modes, "only erase this colour" filter for every mode, clear page
   (all or one colour) with confirmation, one undo step per swipe.)*
-- [ ] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
+- [~] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
   z‑order (front/back), non‑uniform resize, rotate with angle snap.
+  *(v0.27: the lasso selects text boxes too. v0.28: copy / cut / paste on
+  any page or notebook, colour, front / back, Ctrl/⌘+C/X/V. Remaining:
+  non‑uniform resize, rotate with angle snap.)*
 - [ ] **9. Shape recognition** — draw a rough shape, snap it to a clean one.
 - [ ] **10. Ruler / straight‑edge** + snapping to existing strokes & angles.
 - [x] **11. Layers** — per‑page layers with show/hide/lock/reorder.
@@ -191,7 +198,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.27)
+## Already shipped (v0.1 → v0.28)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -233,6 +240,10 @@ stay as they are.
       cut-off PDF is repaired in memory with pdf-lib, a file that is still
       syncing is read again, and a file that isn't a PDF says so; a source
       PDF that can't be opened shows its error once, not once per page.
+      v0.28 e‑ink polish D1–D6 (black chrome, no shadows, press feedback,
+      48 px targets, bigger handles, page scrubber + ⋯ footer, pen settings
+      as a bottom sheet, swipe to turn pages, rail on either side) and
+      lasso copy / cut / paste across pages, colour, front / back.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

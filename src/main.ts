@@ -46,6 +46,10 @@ interface InkPagesSettings {
   assetFolder: string;
   showTagMarkers: boolean;
   penOnly: boolean;
+  // tool rail on the left (right-handed) or right (left-handed)
+  railSide: "left" | "right";
+  // a quick sideways finger swipe turns the page (when not zoomed in)
+  swipePages: boolean;
   // holding the pen's side button (or using its eraser end) erases
   penButtonErases: boolean;
   // eraser: "stroke" (touch strokes), "lasso" (draw a loop), "box" (rectangle)
@@ -103,6 +107,8 @@ const DEFAULTS: InkPagesSettings = {
   assetFolder: "InkPages",
   showTagMarkers: true,
   penOnly: true,
+  railSide: "left",
+  swipePages: true,
   penButtonErases: true,
   eraserMode: "stroke",
   spreadView: false,
@@ -141,6 +147,8 @@ export default class InkPagesPlugin extends Plugin {
   settings: InkPagesSettings = DEFAULTS;
   private pdfReady = false;
   penHelper: PenHelper | null = null;
+  // lasso copy / cut: kept in memory (any page, any notebook) until replaced
+  inkClipboard: { strokes: any[]; texts: any[] } | null = null;
 
   // Start/stop the link to the InkPages Pen app (BOOX, Android only). It
   // follows whichever InkPages notebook is the active tab.
@@ -284,6 +292,23 @@ export default class InkPagesPlugin extends Plugin {
       },
     });
 
+    // lasso clipboard (assign hotkeys in Settings → Hotkeys if you like;
+    // in the notebook Ctrl/Cmd+C, X, V work too)
+    const selCmd = (id: string, name: string, can: (v: InkPagesView) => boolean, run: (v: InkPagesView) => void) =>
+      this.addCommand({
+        id,
+        name,
+        checkCallback: (checking) => {
+          const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+          if (!v || !can(v)) return false;
+          if (!checking) run(v);
+          return true;
+        },
+      });
+    selCmd("inkpages-copy-selection", "Copy the lasso selection", (v) => v.hasSelection(), (v) => v.copySelection());
+    selCmd("inkpages-cut-selection", "Cut the lasso selection", (v) => v.hasSelection(), (v) => v.cutSelection());
+    selCmd("inkpages-paste-selection", "Paste handwriting / text here", () => !!this.inkClipboard, (v) => v.pasteClip());
+
     this.addSettingTab(new InkPagesSettingTab(this.app, this));
   }
 
@@ -305,6 +330,14 @@ export default class InkPagesPlugin extends Plugin {
       } catch (_) {
         new Notice("No markdown note is focused to insert into.");
       }
+    }
+  }
+
+  // settings that change the view's layout: apply to the open notebooks
+  refreshLayout() {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK)) {
+      const v = leaf.view as any;
+      if (v && typeof v.applyLayoutSettings === "function") v.applyLayoutSettings();
     }
   }
 
@@ -537,6 +570,34 @@ class InkPagesSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.penOnly).onChange(async (v) => {
           this.plugin.settings.penOnly = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Tool rail side")
+      .setDesc("Left suits right-handed writing; right keeps the rail away from a left hand.")
+      .addDropdown((d) =>
+        d
+          .addOption("left", "Left (right-handed)")
+          .addOption("right", "Right (left-handed)")
+          .setValue(this.plugin.settings.railSide)
+          .onChange(async (v) => {
+            this.plugin.settings.railSide = v === "right" ? "right" : "left";
+            await this.plugin.saveSettings();
+            this.plugin.refreshLayout();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Swipe to turn pages")
+      .setDesc(
+        "A quick sideways finger swipe turns the page while the page fits the width (not zoomed in). " +
+          "Zoomed in, a swipe pans as before."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.swipePages).onChange(async (v) => {
+          this.plugin.settings.swipePages = v;
           await this.plugin.saveSettings();
         })
       );
