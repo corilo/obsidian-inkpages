@@ -42,10 +42,9 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.1.0"
+        const val VERSION = "0.2.0"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
-        private const val QUIET_MS = 2500L
 
         // shown by MainActivity
         @Volatile var running = false
@@ -53,6 +52,7 @@ class PenService : Service() {
         @Volatile var why = "waiting for InkPages"
         @Volatile var lastContactWall = 0L
         @Volatile var offsetText = "not learned yet"
+        @Volatile var lookText = "—"
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, PenService::class.java))
@@ -72,6 +72,9 @@ class PenService : Service() {
     private var opened = false
     private var lastKey = ""
     private var lastStateAt = 0L
+    // user tweaks sent by InkPages (Settings → InkPages Pen)
+    private var quietMs = 2500L
+    private var refreshMs = 600
     private val viewLoc = IntArray(2)
 
     // where Obsidian's WebView starts on the screen (px)
@@ -194,7 +197,7 @@ class PenService : Service() {
                     helper.setStrokeWidth(3f)
                     helper.setLimitRect(listOf(Rect(0, 0, 1, 1)), listOf())
                     helper.openRawDrawing()
-                    helper.setPenUpRefreshTimeMs(600)
+                    helper.setPenUpRefreshTimeMs(refreshMs)
                     helper.enableSideBtnErase(true)
                     helper.setRawDrawingEnabled(false)
                     helper.setRawInputReaderEnable(false)
@@ -252,7 +255,7 @@ class PenService : Service() {
 
     private val watchdog = object : Runnable {
         override fun run() {
-            if (drawingOn && SystemClock.uptimeMillis() - lastStateAt > QUIET_MS) {
+            if (drawingOn && SystemClock.uptimeMillis() - lastStateAt > quietMs) {
                 setDrawing(false)
                 why = "InkPages went quiet (Obsidian closed or in the background)"
             }
@@ -286,6 +289,12 @@ class PenService : Service() {
         lastStateAt = SystemClock.uptimeMillis()
         lastContactWall = System.currentTimeMillis()
         val dpr = st.optDouble("dpr", 1.0).coerceIn(0.5, 8.0)
+        quietMs = st.optLong("quiet", 2500L).coerceIn(1500L, 10000L)
+        val refresh = st.optInt("refresh", 600).coerceIn(150, 3000)
+        if (refresh != refreshMs && opened) {
+            try { th?.setPenUpRefreshTimeMs(refresh) } catch (_: Exception) {}
+            refreshMs = refresh
+        }
         ensureOffset(st, dpr)
         st.optJSONObject("down")?.let { learnOffset(it, dpr) }
         if (!st.optBoolean("active", false)) {
@@ -305,6 +314,8 @@ class PenService : Service() {
         val style = when (st.optString("style")) {
             "fountain" -> TouchHelper.STROKE_STYLE_FOUNTAIN
             "marker" -> TouchHelper.STROKE_STYLE_MARKER
+            "brush" -> TouchHelper.STROKE_STYLE_NEO_BRUSH
+            "charcoal" -> TouchHelper.STROKE_STYLE_CHARCOAL
             else -> TouchHelper.STROKE_STYLE_PENCIL
         }
         val key = "$rects|$ex|$width|$color|$style"
@@ -319,6 +330,8 @@ class PenService : Service() {
         }
         setDrawing(true)
         why = "drawing on the InkPages page"
+        lookText = "${st.optString("style")}, ${"%.1f".format(width)} px, ${st.optString("color")}; " +
+            "stays ${refreshMs} ms; off after ${quietMs} ms"
     }
 
     // CSS px (Obsidian's viewport) -> this overlay's px

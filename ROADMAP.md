@@ -191,7 +191,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.25)
+## Already shipped (v0.1 → v0.26)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -215,6 +215,8 @@ stay as they are.
       draws the stroke with BOOX's pen engine — only inside the page
       rectangles InkPages sends, with the current pen, never on menus,
       toolbars or other apps; InkPages skips its own live ink meanwhile.
+      v0.26 quick-line tweaks: brush, width, darkness, hand-over time after
+      pen-up and switch-off time (InkPages Pen 0.2.0).
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

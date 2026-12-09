@@ -104,7 +104,7 @@ import {
   newLayer,
   tidyLayers,
 } from "./layers";
-import { HelperState, Box, boxOf, clip, roundBox } from "./penhelper";
+import { HelperState, Box, boxOf, clip, roundBox, HELPER_SHADES, helperLookOf } from "./penhelper";
 import { openBibleInsert } from "./bible/modal";
 import type InkPagesPlugin from "./main";
 
@@ -1450,7 +1450,12 @@ export class InkPagesView extends TextFileView {
       w: 0,
       color: "#000000",
       style: "pencil" as HelperState["style"],
+      refresh: 600,
+      quiet: 2500,
     };
+    const look = helperLookOf(this.plugin.settings);
+    base.refresh = look.refresh;
+    base.quiet = look.quiet;
     const off = (why: string): HelperState => ({ active: false, why, ...base });
     if (document.hidden) return off("Obsidian is in the background");
     if (!this.stageEl || !this.stageEl.isConnected || !this.slots.length) return off("no page on screen");
@@ -1491,9 +1496,15 @@ export class InkPagesView extends TextFileView {
     over.forEach(cover);
     document.querySelectorAll(".notice, .ip-panel, .ip-preset-pop, .ip-layers").forEach(cover);
     const hl = this.tool === "highlighter";
-    base.w = Math.max(1, Math.round(this.size * (scale || 1) * 10) / 10);
-    base.color = hl ? "#9a9a9a" : this.color;
-    base.style = hl ? "marker" : this.penType === "pencil" || this.ps < 0.35 ? "pencil" : "fountain";
+    base.w = Math.max(1, Math.round(this.size * (scale || 1) * look.width * 10) / 10);
+    base.color = hl ? "#9a9a9a" : look.shade === "pen" ? this.color : HELPER_SHADES[look.shade] ?? this.color;
+    base.style = hl
+      ? "marker"
+      : look.style !== "auto"
+      ? look.style
+      : this.penType === "pencil" || this.ps < 0.35
+      ? "pencil"
+      : "fountain";
     return { active: true, ...base };
   }
   private presetPopOpen() {

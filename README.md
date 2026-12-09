@@ -523,9 +523,23 @@ InkPages tells the app where the pages are and which pen you hold, so:
   shape tools, while typing, and on a locked layer;
 - it learns where Obsidian sits on the screen from your first pen touches.
 
-Settings → InkPages → *BOOX: InkPages Pen app*: **Instant ink** (On by
-default; **Test** checks the connection) and **Also draw InkPages' own live
-stroke** (Off: InkPages skips drawing the stroke a second time).
+Settings → InkPages → *BOOX: InkPages Pen app*:
+- **Instant ink** (On by default; **Test** checks the connection).
+- **Quick line: brush** — *Match my pen* (default), Pencil (even width),
+  Fountain pen (pressure), Brush, Charcoal, Marker. Only the quick line; the
+  finished stroke always uses your InkPages pen.
+- **Quick line: width** — 50–200 % of your pen's width at the current zoom.
+- **Quick line: darkness** — your pen's colour, black, dark grey or grey
+  (light colours can be hard to see on e-ink while writing).
+- **Quick line: stays after lifting the pen** — 150–3000 ms (default 600)
+  before the screen refreshes to InkPages' finished stroke. Shorter feels
+  snappier; under ~300 ms can flash an empty spot first.
+- **Switch off after leaving Obsidian** — 1.5–10 s (default 2.5).
+- **Also draw InkPages' own live stroke** (Off: InkPages skips drawing the
+  stroke a second time).
+
+Changes apply within a quarter of a second, no restart needed; the app's
+screen shows what it is using.
 
 ### Settings
 - **Stylus only (palm rejection)** — on by default. Turn off if your Boox pen

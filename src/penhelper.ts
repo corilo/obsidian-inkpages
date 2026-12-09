@@ -32,7 +32,39 @@ export interface HelperState {
   ex: Box[];
   w: number; // stroke width in CSS px
   color: string;
-  style: "pencil" | "fountain" | "marker";
+  style: HelperStyle;
+  refresh: number; // ms after pen-up before the screen shows the app's own ink
+  quiet: number; // ms of silence after which the helper switches itself off
+}
+export type HelperStyle = "pencil" | "fountain" | "marker" | "brush" | "charcoal";
+
+// User tweaks for the quick line (settings → InkPages Pen)
+export interface HelperLook {
+  style: "auto" | HelperStyle;
+  width: number; // multiplier, 0.5..2
+  shade: "pen" | "black" | "dark" | "grey";
+  refresh: number; // ms
+  quiet: number; // ms
+}
+export const HELPER_SHADES: Record<string, string> = { black: "#000000", dark: "#404040", grey: "#808080" };
+
+// The user's tweaks from the plugin settings, clamped to safe ranges.
+export function helperLookOf(s: {
+  penHelperStyle?: HelperLook["style"];
+  penHelperWidth?: number;
+  penHelperShade?: HelperLook["shade"];
+  penHelperRefreshMs?: number;
+  penHelperQuietMs?: number;
+}): HelperLook {
+  const n = (v: unknown, d: number, lo: number, hi: number) =>
+    typeof v === "number" && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
+  return {
+    style: s.penHelperStyle || "auto",
+    width: n(s.penHelperWidth, 100, 50, 200) / 100,
+    shade: s.penHelperShade || "pen",
+    refresh: n(s.penHelperRefreshMs, 600, 150, 3000),
+    quiet: n(s.penHelperQuietMs, 2500, 1500, 10000),
+  };
 }
 
 export interface HelperReply {

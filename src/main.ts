@@ -1,4 +1,4 @@
-import { PenHelper, helperSupported } from "./penhelper";
+import { PenHelper, helperSupported, HelperLook } from "./penhelper";
 import {
   App,
   Plugin,
@@ -65,6 +65,12 @@ interface InkPagesSettings {
   penHelper: "on" | "off";
   // keep drawing InkPages' own live stroke while the helper draws its preview
   penHelperOwnInk: boolean;
+  // how the InkPages Pen app draws its quick line
+  penHelperStyle: HelperLook["style"];
+  penHelperWidth: number; // percent, 50..200
+  penHelperShade: HelperLook["shade"];
+  penHelperRefreshMs: number; // quick line stays this long after pen-up
+  penHelperQuietMs: number; // off this long after Obsidian stops talking
   defaultTemplate: TemplateId;
   defaultPageSize: PageSize;
   onlineOCR: boolean;
@@ -107,6 +113,11 @@ const DEFAULTS: InkPagesSettings = {
   penPredict: "off",
   penHelper: "on",
   penHelperOwnInk: false,
+  penHelperStyle: "auto",
+  penHelperWidth: 100,
+  penHelperShade: "pen",
+  penHelperRefreshMs: 600,
+  penHelperQuietMs: 2500,
   defaultTemplate: "lined",
   defaultPageSize: "a4",
   onlineOCR: false,
@@ -595,6 +606,88 @@ class InkPagesSettingTab extends PluginSettingTab {
             10000
           );
         })
+      );
+    new Setting(containerEl)
+      .setName("Quick line: brush")
+      .setDesc(
+        "How the app draws while you write. “Match my pen” uses an even pencil line for " +
+          "pencil and low-pressure pens and a pressure fountain pen otherwise. The finished " +
+          "stroke always uses your InkPages pen."
+      )
+      .addDropdown((d) =>
+        d
+          .addOptions({
+            auto: "Match my pen",
+            pencil: "Pencil (even width)",
+            fountain: "Fountain pen (pressure)",
+            brush: "Brush (pressure, soft)",
+            charcoal: "Charcoal (textured)",
+            marker: "Marker (wide, flat)",
+          })
+          .setValue(this.plugin.settings.penHelperStyle || "auto")
+          .onChange(async (v) => {
+            this.plugin.settings.penHelperStyle = v as any;
+            await this.plugin.saveSettings();
+          })
+      );
+    new Setting(containerEl)
+      .setName("Quick line: width")
+      .setDesc("Relative to your pen's width at the current zoom. 100% = the same.")
+      .addSlider((sl) =>
+        sl
+          .setLimits(50, 200, 10)
+          .setValue(this.plugin.settings.penHelperWidth ?? 100)
+          .setDynamicTooltip()
+          .onChange(async (v) => {
+            this.plugin.settings.penHelperWidth = v;
+            await this.plugin.saveSettings();
+          })
+      );
+    new Setting(containerEl)
+      .setName("Quick line: darkness")
+      .setDesc("Light pen colours can be hard to see on e-ink while you write; this only changes the quick line.")
+      .addDropdown((d) =>
+        d
+          .addOptions({ pen: "My pen's colour", black: "Black", dark: "Dark grey", grey: "Grey" })
+          .setValue(this.plugin.settings.penHelperShade || "pen")
+          .onChange(async (v) => {
+            this.plugin.settings.penHelperShade = v as any;
+            await this.plugin.saveSettings();
+          })
+      );
+    new Setting(containerEl)
+      .setName("Quick line: stays after lifting the pen (ms)")
+      .setDesc(
+        "How long the screen keeps the quick line before it refreshes to show InkPages' " +
+          "finished stroke. Shorter feels snappier; too short (under ~300 ms) can flash an " +
+          "empty spot before the finished stroke appears, and more refreshes cost battery. Default 600."
+      )
+      .addSlider((sl) =>
+        sl
+          .setLimits(150, 3000, 50)
+          .setValue(this.plugin.settings.penHelperRefreshMs ?? 600)
+          .setDynamicTooltip()
+          .onChange(async (v) => {
+            this.plugin.settings.penHelperRefreshMs = v;
+            await this.plugin.saveSettings();
+          })
+      );
+    new Setting(containerEl)
+      .setName("Switch off after leaving Obsidian (ms)")
+      .setDesc(
+        "When Obsidian goes to the background it stops talking to the app; after this long " +
+          "the app stops drawing. Shorter protects other apps sooner; too short can switch it " +
+          "off while Obsidian is just busy. Default 2500."
+      )
+      .addSlider((sl) =>
+        sl
+          .setLimits(1500, 10000, 250)
+          .setValue(this.plugin.settings.penHelperQuietMs ?? 2500)
+          .setDynamicTooltip()
+          .onChange(async (v) => {
+            this.plugin.settings.penHelperQuietMs = v;
+            await this.plugin.saveSettings();
+          })
       );
     new Setting(containerEl)
       .setName("Also draw InkPages' own live stroke")
