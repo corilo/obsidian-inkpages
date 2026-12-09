@@ -181,10 +181,10 @@ stay as they are.
   scrolling that rolls into the next/previous page at the same zoom — and a
   two‑page side‑by‑side spread in landscape. Remaining: expandable canvas,
   true continuous multi‑page scrolling.)*
-
-### Documents & export
   *(v0.30: scrolling past the end of a page turns to the next / previous
   page in any mode; notebooks reopen on their last page.)*
+
+### Documents & export
 - [ ] **19. Export options** — PNG per page, plain‑text export, export a single
   page or a selection, OS share sheet.
 - [ ] **20. Split view** — PDF (or reference) beside the note.
