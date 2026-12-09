@@ -1,0 +1,213 @@
+// Link to the "InkPages Pen" Android helper app (BOOX only).
+//
+// Obsidian runs in a WebView, so pen input reaches InkPages ~30-70 ms late
+// and e-ink then needs its own refresh. The helper app draws a preview of the
+// stroke straight onto the e-ink screen with BOOX's pen API (the way BOOX
+// Notes does), with no lag. It only knows *where* it may draw and *with
+// which pen* because InkPages tells it, a few times a second, over a private
+// connection on the tablet (http://127.0.0.1:47291):
+//   - the visible parts of the pages (screen rectangles), minus anything
+//     InkPages shows on top of them (selection bar, popups, text toolbars…)
+//   - the pen: width on screen, colour, pressure or not
+//   - "inactive" whenever writing isn't possible: another tool, a menu or
+//     dialog open, Obsidian in the background (then the heartbeat stops and
+//     the helper switches itself off within ~2.5 s)
+// Everything outside those rectangles (toolbars, menus, other apps) gets the
+// pen as normal, so nothing is ever drawn on top of buttons.
+
+import { Platform, requestUrl } from "obsidian";
+
+export const HELPER_PORT = 47291;
+const BASE = `http://127.0.0.1:${HELPER_PORT}`;
+
+export type Box = [number, number, number, number]; // left, top, right, bottom (CSS px, viewport)
+
+export interface HelperState {
+  active: boolean;
+  why?: string; // when inactive: the reason (shown in the app, for support)
+  dpr: number;
+  vw: number; // viewport size (CSS px)
+  vh: number;
+  rects: Box[];
+  ex: Box[];
+  w: number; // stroke width in CSS px
+  color: string;
+  style: "pencil" | "fountain" | "marker";
+}
+
+export interface HelperReply {
+  ok: boolean;
+  app?: string;
+  version?: string;
+  drawing?: boolean; // the helper is drawing for us right now
+  cal?: [number, number]; // its screen offset of the Obsidian window (px)
+  error?: string;
+}
+
+type Transport = (path: string, body: string | null) => Promise<HelperReply>;
+
+// requestUrl goes through Android's own HTTP stack (no CORS); fetch() is the
+// fallback. Whichever works first is kept.
+async function viaRequestUrl(path: string, body: string | null): Promise<HelperReply> {
+  const r = await requestUrl({
+    url: BASE + path,
+    method: body === null ? "GET" : "POST",
+    body: body ?? undefined,
+    contentType: "text/plain",
+    throw: false,
+  });
+  if (r.status !== 200) throw new Error("HTTP " + r.status);
+  return r.json as HelperReply;
+}
+async function viaFetch(path: string, body: string | null): Promise<HelperReply> {
+  const ctl = new AbortController();
+  const t = window.setTimeout(() => ctl.abort(), 1500);
+  try {
+    const r = await fetch(BASE + path, {
+      method: body === null ? "GET" : "POST",
+      body: body ?? undefined,
+      // text/plain keeps it a "simple" request: no CORS preflight
+      headers: { "Content-Type": "text/plain" },
+      signal: ctl.signal,
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return (await r.json()) as HelperReply;
+  } finally {
+    window.clearTimeout(t);
+  }
+}
+
+export function helperSupported() {
+  return Platform.isAndroidApp;
+}
+
+export class PenHelper {
+  private transport: Transport | null = null;
+  private timer: number | null = null;
+  private inflight = false;
+  private lastBody = "";
+  private lastSentAt = 0;
+  private lastOkAt = 0;
+  private failures = 0;
+  private pendingDown: { x: number; y: number; t: number } | null = null;
+  reply: HelperReply | null = null;
+  lastError = "";
+
+  constructor(
+    // the state to send, or null when nothing of ours is on screen
+    private getState: () => HelperState | null,
+    // true while a stroke is being written: the regions must not change then
+    private busy: () => boolean = () => false,
+    // test hook
+    transports?: Transport[]
+  ) {
+    this.candidates = transports ?? [viaRequestUrl, viaFetch];
+  }
+  private candidates: Transport[];
+
+  // The helper answered recently and says it is drawing for us.
+  get drawing(): boolean {
+    return !!this.reply?.drawing && performance.now() - this.lastOkAt < 3000;
+  }
+  get connected(): boolean {
+    return performance.now() - this.lastOkAt < 3000;
+  }
+
+  start() {
+    if (this.timer !== null) return;
+    // 4×/s: cheap (a few getBoundingClientRect calls); only sends when
+    // something changed, or once a second as a heartbeat.
+    this.timer = window.setInterval(() => void this.tick(), 250);
+    void this.tick();
+  }
+  stop() {
+    if (this.timer !== null) window.clearInterval(this.timer);
+    this.timer = null;
+    // tell the helper right away (it would also time out by itself)
+    if (this.lastBody && this.connected) void this.post(JSON.stringify({ v: 1, active: false, why: "closed" }));
+    this.lastBody = "";
+  }
+
+  // A pen touched down at this viewport point: lets the helper line its
+  // screen coordinates up with ours (status bar, window insets).
+  penDown(clientX: number, clientY: number, eventTimeStamp: number) {
+    this.pendingDown = { x: clientX, y: clientY, t: Math.round(performance.timeOrigin + eventTimeStamp) };
+  }
+  // Something visible changed (tool, pen, zoom, menu…): send soon.
+  poke() {
+    this.lastSentAt = 0;
+  }
+
+  private async tick(force = false) {
+    if (this.inflight || this.busy()) return;
+    const st = this.getState();
+    const body = JSON.stringify(
+      st ? { v: 1, ...st, down: this.pendingDown ?? undefined } : { v: 1, active: false, why: "no notebook on screen" }
+    );
+    const now = performance.now();
+    const changed = body !== this.lastBody;
+    // back off while the helper isn't there (app not installed / stopped)
+    const every = this.failures > 3 ? 5000 : 1000;
+    if (!force && !changed && now - this.lastSentAt < every) return;
+    this.pendingDown = null;
+    this.lastBody = body;
+    this.lastSentAt = now;
+    await this.post(body);
+  }
+
+  private async post(body: string): Promise<HelperReply | null> {
+    this.inflight = true;
+    try {
+      const order = this.transport ? [this.transport] : this.candidates;
+      for (const t of order) {
+        try {
+          const r = await t("/state", body);
+          this.transport = t;
+          this.reply = r;
+          this.lastOkAt = performance.now();
+          this.failures = 0;
+          this.lastError = "";
+          return r;
+        } catch (e) {
+          this.lastError = e instanceof Error ? e.message : String(e);
+        }
+      }
+      this.transport = null;
+      this.failures++;
+      this.reply = null;
+      return null;
+    } finally {
+      this.inflight = false;
+    }
+  }
+
+  // For the settings "Test" button.
+  async ping(): Promise<HelperReply | null> {
+    for (const t of this.transport ? [this.transport] : this.candidates) {
+      try {
+        const r = await t("/ping", null);
+        this.transport = t;
+        return r;
+      } catch (e) {
+        this.lastError = e instanceof Error ? e.message : String(e);
+      }
+    }
+    return null;
+  }
+}
+
+// ---- helpers for the view ---------------------------------------------------
+
+export function boxOf(r: DOMRect): Box {
+  return [r.left, r.top, r.right, r.bottom];
+}
+export function clip(a: Box, b: Box): Box | null {
+  const l = Math.max(a[0], b[0]),
+    t = Math.max(a[1], b[1]),
+    r = Math.min(a[2], b[2]),
+    bo = Math.min(a[3], b[3]);
+  return r - l >= 4 && bo - t >= 4 ? [l, t, r, bo] : null;
+}
+export function roundBox(b: Box): Box {
+  return [Math.floor(b[0]), Math.floor(b[1]), Math.ceil(b[2]), Math.ceil(b[3])];
+}

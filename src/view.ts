@@ -104,6 +104,7 @@ import {
   newLayer,
   tidyLayers,
 } from "./layers";
+import { HelperState, Box, boxOf, clip, roundBox } from "./penhelper";
 import { openBibleInsert } from "./bible/modal";
 import type InkPagesPlugin from "./main";
 
@@ -228,6 +229,7 @@ export class InkPagesView extends TextFileView {
   private fastInk?: HTMLCanvasElement;
   private fastCtx?: CanvasRenderingContext2D;
   private fastOn = false; // the stroke in progress is drawn on the fast layer
+  private helperInk = false; // …or by the InkPages Pen app (BOOX), not by us
   private fastDirty = false; // fast layer still shows committed strokes
   private fastClearPending = false;
   // "draw ahead of the pen": a guessed segment past the last sample, on its
@@ -1422,6 +1424,83 @@ export class InkPagesView extends TextFileView {
     void this.renderPage();
   }
 
+  // ---- InkPages Pen (BOOX helper app) ---------------------------------------
+  // Should the helper's instant preview replace our own live ink?
+  private helperDraws(): boolean {
+    const h = this.plugin.penHelper;
+    return (
+      !!h &&
+      h.drawing &&
+      !this.plugin.settings.penHelperOwnInk &&
+      (this.tool === "pen" || this.tool === "highlighter")
+    );
+  }
+  isDrawingNow() {
+    return this.drawing;
+  }
+  // Where the helper may draw, and with which pen. Inactive (with a reason)
+  // whenever a pen stroke on the page wouldn't make ink right now.
+  helperState(): HelperState {
+    const base = {
+      dpr: window.devicePixelRatio || 1,
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      rects: [] as Box[],
+      ex: [] as Box[],
+      w: 0,
+      color: "#000000",
+      style: "pencil" as HelperState["style"],
+    };
+    const off = (why: string): HelperState => ({ active: false, why, ...base });
+    if (document.hidden) return off("Obsidian is in the background");
+    if (!this.stageEl || !this.stageEl.isConnected || !this.slots.length) return off("no page on screen");
+    if (this.tool !== "pen" && this.tool !== "highlighter") return off(`the ${this.tool} tool is selected`);
+    if (this.areaPickOn) return off("drawing a lined area");
+    if (this.selection.length) return off("something is selected");
+    if (document.querySelector(".modal-container, .menu, .suggestion-container")) return off("a menu or dialog is open");
+    if (this.presetPopOpen() || (this.layersEl && this.layersEl.isConnected)) return off("a pen or layers panel is open");
+    const ae = document.activeElement as HTMLElement | null;
+    if (ae && (ae.isContentEditable || ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return off("typing");
+    const p = this.pageRef;
+    if (p && p.layers && p.layers.length > 1) {
+      const l = this.activeLayer(p);
+      if (l.locked || l.hidden) return off("the active layer is locked or hidden");
+    }
+    const stage: Box = boxOf(this.stageEl.getBoundingClientRect());
+    const viewport: Box = [0, 0, window.innerWidth, window.innerHeight];
+    const area = clip(stage, viewport);
+    if (!area) return off("the notebook is not visible");
+    let scale = 0;
+    for (const sl of this.slots) {
+      const r = sl.wrapper.getBoundingClientRect();
+      const c = clip(boxOf(r), area);
+      if (c) base.rects.push(roundBox(c));
+      if (sl.page === p && sl.page.w) scale = r.width / sl.page.w;
+    }
+    if (!base.rects.length) return off("no page on screen");
+    // things drawn on top of the pages: keep the pen working as a pen there
+    const over = this.stageEl.querySelectorAll(
+      ".ip-selbar, .ip-text-bar, .ip-img-bar, .ip-linkchip, .ip-panel, .ip-tagstrip, .ip-stats"
+    );
+    const cover = (el: Element) => {
+      const he = el as HTMLElement;
+      if (he.offsetParent === null && getComputedStyle(he).position !== "fixed") return;
+      const c = clip(boxOf(he.getBoundingClientRect()), area);
+      if (c) base.ex.push(roundBox([c[0] - 6, c[1] - 6, c[2] + 6, c[3] + 6]));
+    };
+    over.forEach(cover);
+    document.querySelectorAll(".notice, .ip-panel, .ip-preset-pop, .ip-layers").forEach(cover);
+    const hl = this.tool === "highlighter";
+    base.w = Math.max(1, Math.round(this.size * (scale || 1) * 10) / 10);
+    base.color = hl ? "#9a9a9a" : this.color;
+    base.style = hl ? "marker" : this.penType === "pencil" || this.ps < 0.35 ? "pencil" : "fountain";
+    return { active: true, ...base };
+  }
+  private presetPopOpen() {
+    const el = this.contentEl.querySelector(".ip-preset-pop") as HTMLElement | null;
+    return !!el && el.offsetParent !== null;
+  }
+
   // ---- source pdf -----------------------------------------------------------
   // Free a loaded PDF (pdf.js keeps the file and its fonts/images in the
   // worker until destroy()): on a Boox, reopening notebooks without this
@@ -2509,7 +2588,7 @@ export class InkPagesView extends TextFileView {
     if (added) {
       this.lastWait = Math.max(0, performance.now() - this.lastSampleTs);
       this.drawFreeLive();
-      if (this.fastOn) this.drawPrediction();
+      if (this.fastOn && !this.helperInk) this.drawPrediction();
     }
   }
 
@@ -2611,7 +2690,8 @@ export class InkPagesView extends TextFileView {
   private startFreeLive() {
     this.clearLive(false);
     this.liveIdx = 0;
-    this.fastOn = this.fastWanted() && this.fastBegin();
+    this.helperInk = this.helperDraws();
+    this.fastOn = !this.helperInk && this.fastWanted() && this.fastBegin();
     if (this.fastOn) this.fastClearPending = false; // keep earlier strokes until this one ends
     this.stats = InkPagesView.freshStats(performance.now());
     if (this.plugin.settings.showInputStats) this.countFrames();
@@ -2621,6 +2701,9 @@ export class InkPagesView extends TextFileView {
   private drawFreeLive() {
     const pts = this.cur;
     if (!this.liveCanvas || !pts.length) return;
+    // the InkPages Pen app is already drawing this stroke on the e-ink
+    // screen; the finished stroke is drawn on pen-up as always
+    if (this.helperInk) return;
     const t0 = performance.now();
     if (this.fastOn && this.fastCtx) {
       const done = completePieces(pts.length);
@@ -2915,6 +2998,7 @@ export class InkPagesView extends TextFileView {
       }
     }
     this.activePointerId = e.pointerId;
+    if (e.pointerType === "pen") this.plugin.penHelper?.penDown(e.clientX, e.clientY, e.timeStamp);
     try {
       live.setPointerCapture(e.pointerId);
     } catch (_) {}

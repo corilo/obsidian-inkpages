@@ -1,3 +1,4 @@
+import { PenHelper, helperSupported } from "./penhelper";
 import {
   App,
   Plugin,
@@ -60,6 +61,10 @@ interface InkPagesSettings {
   showInputStats: boolean;
   // draw a short guessed line ahead of the pen to hide display lag
   penPredict: "off" | "short" | "long";
+  // BOOX: link to the InkPages Pen helper app (instant e-ink preview)
+  penHelper: "on" | "off";
+  // keep drawing InkPages' own live stroke while the helper draws its preview
+  penHelperOwnInk: boolean;
   defaultTemplate: TemplateId;
   defaultPageSize: PageSize;
   onlineOCR: boolean;
@@ -100,6 +105,8 @@ const DEFAULTS: InkPagesSettings = {
   fastInk: true,
   showInputStats: false,
   penPredict: "off",
+  penHelper: "on",
+  penHelperOwnInk: false,
   defaultTemplate: "lined",
   defaultPageSize: "a4",
   onlineOCR: false,
@@ -122,9 +129,28 @@ const DEFAULTS: InkPagesSettings = {
 export default class InkPagesPlugin extends Plugin {
   settings: InkPagesSettings = DEFAULTS;
   private pdfReady = false;
+  penHelper: PenHelper | null = null;
+
+  // Start/stop the link to the InkPages Pen app (BOOX, Android only). It
+  // follows whichever InkPages notebook is the active tab.
+  syncPenHelper() {
+    const want = helperSupported() && this.settings.penHelper !== "off";
+    if (want && !this.penHelper) {
+      const active = () => this.app.workspace.getActiveViewOfType(InkPagesView);
+      this.penHelper = new PenHelper(
+        () => active()?.helperState() ?? null,
+        () => !!active()?.isDrawingNow()
+      );
+      this.penHelper.start();
+    } else if (!want && this.penHelper) {
+      this.penHelper.stop();
+      this.penHelper = null;
+    }
+  }
 
   async onload() {
     await this.loadSettings();
+    this.app.workspace.onLayoutReady(() => this.syncPenHelper());
 
     this.registerView(
       VIEW_TYPE_INK,
@@ -250,7 +276,10 @@ export default class InkPagesPlugin extends Plugin {
     this.addSettingTab(new InkPagesSettingTab(this.app, this));
   }
 
-  onunload() {}
+  onunload() {
+    this.penHelper?.stop();
+    this.penHelper = null;
+  }
 
   private async insertBibleCommand() {
     const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
@@ -528,6 +557,56 @@ class InkPagesSettingTab extends PluginSettingTab {
             this.plugin.settings.penPredict = v as any;
             await this.plugin.saveSettings();
           })
+      );
+
+    new Setting(containerEl).setName("BOOX: InkPages Pen app").setHeading();
+    new Setting(containerEl)
+      .setName("Instant ink with the InkPages Pen app")
+      .setDesc(
+        "On a BOOX, the free InkPages Pen app draws your stroke straight onto the e-ink " +
+          "screen while you write, with no lag, the way BOOX Notes does. InkPages tells it " +
+          "where the page is and which pen you hold, so it never draws on menus, toolbars " +
+          "or other apps. Install the app, open it once, then leave this on."
+      )
+      .addDropdown((d) =>
+        d
+          .addOptions({ on: "On", off: "Off" })
+          .setValue(this.plugin.settings.penHelper || "on")
+          .onChange(async (v) => {
+            this.plugin.settings.penHelper = v as any;
+            await this.plugin.saveSettings();
+            this.plugin.syncPenHelper();
+          })
+      )
+      .addButton((b) =>
+        b.setButtonText("Test").onClick(async () => {
+          if (!helperSupported()) return new Notice("The InkPages Pen app is for BOOX (Android) tablets.");
+          this.plugin.syncPenHelper();
+          const h = this.plugin.penHelper;
+          if (!h) return new Notice("Turn the setting on first.");
+          const r = await h.ping();
+          new Notice(
+            r
+              ? `InkPages Pen ${r.version ?? ""} is running` +
+                  (r.cal ? ` (screen offset ${r.cal[0]}, ${r.cal[1]} px).` : ".") +
+                  " Open a notebook and write."
+              : `No answer from the InkPages Pen app (${h.lastError || "not running"}). ` +
+                  "Open the app once on the tablet; if it is open, restart Obsidian.",
+            10000
+          );
+        })
+      );
+    new Setting(containerEl)
+      .setName("Also draw InkPages' own live stroke")
+      .setDesc(
+        "Off: while the app shows the stroke, InkPages skips drawing it a second time " +
+          "(less work, no double line). The finished stroke is drawn when you lift the pen either way."
+      )
+      .addToggle((t) =>
+        t.setValue(!!this.plugin.settings.penHelperOwnInk).onChange(async (v) => {
+          this.plugin.settings.penHelperOwnInk = v;
+          await this.plugin.saveSettings();
+        })
       );
 
     new Setting(containerEl)

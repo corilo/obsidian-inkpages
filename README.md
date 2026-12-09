@@ -58,6 +58,9 @@ tablet), in the spirit of BOOX Notes:
 - **Page management** — add, insert, duplicate, reorder, delete.
 - **Export / flatten to a single PDF** that merges the original PDF pages,
   your added template pages, and all handwriting — ready to share.
+- **Instant ink on BOOX** with the small **InkPages Pen** helper app: the stroke
+  appears under the pen with no lag (BOOX's own pen engine), only on the
+  page — never on menus, toolbars or other apps. See `android/README.md`.
 - **Write on the same PDF in BOOX NeoReader and InkPages**: export your
   handwriting as *editable* PDF ink, and bring ink written in NeoReader
   (or Acrobat, Xodo, Drawboard…) back as editable strokes.
@@ -503,6 +506,26 @@ or BOOX cloud) and **Boox Sync** (your exported PDF/PNG notes). InkPages can
 open those PDFs and you can write on them. BOOX `.note` files themselves are
 an undocumented format that changes between firmware versions, so InkPages
 doesn't read them.
+
+**Instant ink on BOOX (InkPages Pen app)**
+
+Obsidian on Android runs in a WebView, so the pen reaches InkPages late and
+BOOX's fast handwriting mode only exists for a few approved apps (OneNote,
+Evernote, WPS). The **InkPages Pen** app (`android/`, APK in the releases)
+draws the stroke straight onto the e-ink screen with BOOX's pen engine while
+you write, and InkPages' own finished stroke replaces it when you lift the pen.
+InkPages tells the app where the pages are and which pen you hold, so:
+
+- it only draws on the visible page(s), with your pen's width (at the current
+  zoom) and colour; the highlighter shows as a grey marker;
+- it never draws on toolbars, the side bar, menus, dialogs, link chips, the
+  pages panel, or in other apps, and it is off for the eraser, lasso, text and
+  shape tools, while typing, and on a locked layer;
+- it learns where Obsidian sits on the screen from your first pen touches.
+
+Settings → InkPages → *BOOX: InkPages Pen app*: **Instant ink** (On by
+default; **Test** checks the connection) and **Also draw InkPages' own live
+stroke** (Off: InkPages skips drawing the stroke a second time).
 
 ### Settings
 - **Stylus only (palm rejection)** — on by default. Turn off if your Boox pen
