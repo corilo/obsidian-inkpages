@@ -57,12 +57,14 @@ were already done or didn't hold up are noted at the bottom of this list.)*
   for pixel the same as a fresh render. With the CPU slowed 6× to approximate
   a Boox, a page turn went from ~390 ms to ~155 ms in testing (desktop:
   ~45 → ~27 ms).)*
-- [~] **P4. Cached thumbnails** — store a small raster per page, refreshed when
+- [x] **P4. Cached thumbnails** — store a small raster per page, refreshed when
   the page is idle after an edit, so the overview opens instantly instead of
   replaying every stroke of every page. *(v0.21: the new Pages panel draws
   only the thumbnails in view, one at a time, with the real PDF page, and
-  keeps them (JPEG) until the page changes. Remaining: keep them between
-  sessions.)*
+  keeps them (JPEG) until the page changes. v0.33: kept between sessions in
+  the device's IndexedDB (no vault files, nothing synced), keyed by notebook
+  and page, used only while the page's content fingerprint matches; least
+  recently used beyond 4,000 are dropped.)*
 - [x] **P5. Cap the fast‑ink layer's resolution** at about 1.5× the screen's
   CSS pixels on high‑DPI panels. *(v0.22.4: the cap is in, the layer moved
   onto document.body so it can use the desynchronized present path, and
@@ -148,7 +150,13 @@ stay as they are.
   lines (snapped to 0/45/90°), arrows, boxes, circles/ellipses, triangles
   and four-sided shapes become clean ones; undo once brings the hand-drawn
   stroke back. Setting: “Hold to make a clean shape”.)*
-- [ ] **10. Ruler / straight‑edge** + snapping to existing strokes & angles.
+- [x] **10. Ruler / straight‑edge** + snapping to existing strokes & angles.
+  *(v0.33: rail **Ruler**: a see-through 18 cm ruler (mm/cm marks); finger
+  to move, two fingers or the round handle to turn, 15° clicks with the angle
+  shown; pen / highlighter strokes that start on it or beside a long edge are
+  drawn exactly on that edge; kept out of the InkPages Pen quick line. Shapes
+  already snap to the grid and to 45°; possible later: shape endpoints
+  snapping to existing strokes.)*
 - [x] **11. Layers** — per‑page layers with show/hide/lock/reorder.
   *(v0.22: Layers panel on the rail; add, pick, hide, lock, rename, move,
   merge down, delete with undo; eraser and lasso stay on the current layer;
@@ -176,8 +184,10 @@ stay as they are.
   background highlight.
 
 ### Canvas & navigation
-- [ ] **18. Infinite / expandable canvas** and vertical scroll (continuous)
-  mode, in addition to paginated. *(v0.18: scroll lock — vertical‑only
+- [~] **18. Infinite / expandable canvas** and vertical scroll (continuous)
+  mode, in addition to paginated. *(v0.32: continuous scrolling — all pages
+  in one column, only the current page and its neighbours built. Remaining:
+  expandable canvas.)* *(v0.18: scroll lock — vertical‑only
   scrolling that rolls into the next/previous page at the same zoom — and a
   two‑page side‑by‑side spread in landscape. Remaining: expandable canvas,
   true continuous multi‑page scrolling.)*
@@ -204,7 +214,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.31)
+## Already shipped (v0.1 → v0.33)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -250,6 +260,21 @@ stay as they are.
       48 px targets, bigger handles, page scrubber + ⋯ footer, pen settings
       as a bottom sheet, swipe to turn pages, rail on either side) and
       lasso copy / cut / paste across pages, colour, front / back.
+      v0.29 lasso side handles + 15° rotation snap; hold the pen to make a
+      clean shape. InkPages Pen 0.4.0 restarts BOOX's pen when the screen
+      changes (quick line on only half the page); "Show where instant ink
+      works".
+      v0.30 PDF notebooks reopen on their last page; scrolling past a page
+      turns it; lines on part of / the whole of a PDF page. Pen 0.5.0: the
+      pen's side button erases on BOOX (asked of the app per stroke).
+      v0.31 pick printed words of a PDF (hold, drag, or loop on any layer):
+      Define (dictionary), Copy, Highlight; pages to the next chapter.
+      v0.31.1–.4 Pen 0.6.x keeps finished strokes on screen until
+      Obsidian's ink shows, and stays on through long strokes; PDF export of
+      books no longer copies the fonts for every page (165 MB → book size);
+      # Tag and 🔗 Link for picked PDF words.
+      v0.32 continuous scrolling; chapter counter "3/11" by the slider.
+      v0.33 ruler / straight-edge; page thumbnails kept between sessions.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

@@ -2123,3 +2123,30 @@
   font-size: 16px;
   min-height: 40px;
 }
+
+/* v0.33: ruler / straight-edge over the page (the pen goes through it to the
+   page; fingers move it: handled by the view) */
+:root body .ip-ruler {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+}
+:root body .ip-ruler-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+:root body .ip-ruler-ang {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -2px);
+  font: 600 22px/1 sans-serif;
+  color: #111;
+  background: #fff;
+  border: 2px solid #111;
+  border-radius: 6px;
+  padding: 4px 8px;
+}

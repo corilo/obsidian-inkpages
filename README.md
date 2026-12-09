@@ -78,6 +78,10 @@ tablet), in the spirit of BOOX Notes:
   screen when zoomed in).
 - **Pages panel** (BOOX style) — slides in beside the page: rendered
   thumbnails (PDF page + your ink), the **PDF's own outline**, and tags.
+  (v0.33: thumbnails are kept on the device between sessions, so the panel
+  opens straight away next time; a page that changed, here or on another
+  device, is drawn again. They live in the app's own storage, not in your
+  vault, so nothing extra is synced.)
 - **Typed text boxes on the page** — drop editable text anywhere on a page
   alongside your handwriting; moves/resizes/exports with the page.
 - **Bible reference recognition** — type `John 3:16` in any note, or use the
@@ -191,7 +195,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 **Screen layout (BOOX Notes style)**
 - **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
   Text · **Layers** (the badge shows which layer you're on when a page has
-  more than one) | **Insert** · **Paper** (page template gallery) · **Pages** (thumbnails, outline, tags).
+  more than one) · **Ruler** | **Insert** · **Paper** (page template gallery) · **Pages** (thumbnails, outline, tags).
 - **Top strip**: your **pen presets**, undo / redo, Export.
 - **Bottom bar**: ‹ page › · add page (pick template) · duplicate · delete ·
   zoom − / + / fit · ★ saved views.
@@ -403,6 +407,18 @@ the correctly-named `inkpages/` folder — just unzip it into
     screen.
 - On a computer, the mouse wheel / trackpad scrolls (Ctrl + wheel zooms);
   with scroll lock on, only vertically.
+
+**Ruler** (v0.33; rail **Ruler**, or the command *Ruler on/off*)
+- A see-through ruler (18 cm, with mm and cm marks) over the page you're on.
+- **Draw along it**: a pen or highlighter stroke that starts on the ruler or
+  just beside one of its long edges is drawn exactly along that edge, however
+  your hand wobbles. Strokes elsewhere are free as usual.
+- **Move it** with a finger; **turn it** with two fingers, or by dragging the
+  round handle at its right end (finger or pen). It clicks into 15° steps
+  (0°, 15°, 30°, 45°…) and shows its angle in the middle.
+- It isn't saved with the page: tap **Ruler** again to put it away. With the
+  InkPages Pen app, strokes along the ruler are drawn by InkPages itself (the
+  app's quick line can't follow the edge).
 
 **Shapes & selection**
 - **Shapes** → line / rectangle / ellipse / arrow, then drag. Endpoints snap

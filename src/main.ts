@@ -289,6 +289,16 @@ export default class InkPagesPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "inkpages-ruler",
+      name: "Ruler on/off",
+      checkCallback: (checking) => {
+        const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+        if (!v) return false;
+        if (!checking) v.toggleRuler();
+        return true;
+      },
+    });
+    this.addCommand({
       id: "inkpages-continuous",
       name: "Continuous scrolling (pages in one long column) on/off",
       checkCallback: (checking) => {

@@ -92,6 +92,20 @@ import { exportNotebookToPdf } from "./export";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
 import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
+import { getThumb, putThumb, pruneThumbs, fingerprint } from "./thumbstore";
+import {
+  Ruler,
+  Edge,
+  RULER_LEN,
+  RULER_W,
+  rulerHit,
+  rulerEdgeFor,
+  projectOnEdge,
+  snapAngle as snapRulerAngle,
+  angleLabel,
+  rulerBoxes,
+  drawRulerFace,
+} from "./ruler";
 import { DictModal } from "./dict-modal";
 import { chapterInfo, chapterLabel, chapterShort } from "./chapters";
 import { snapToTemplate, snapAngle } from "./snap";
@@ -1033,6 +1047,8 @@ export class InkPagesView extends TextFileView {
     this.sideBtn(side, "lasso", "Select", () => this.setTool("select"), "select");
     this.sideBtn(side, "type", "Text", () => this.setTool("text"), "text");
     this.layersBtn = this.sideBtn(side, "layers", "Layers", () => this.toggleLayers());
+    this.rulerBtn = this.sideBtn(side, "ruler", "Ruler", () => this.toggleRuler());
+    this.rulerBtn.toggleClass("ip-active", !!this.ruler);
     this.layersBtn.createDiv({ cls: "ip-sidebtn-badge" });
     side.createDiv({ cls: "ip-side-sep" });
     this.sideBtn(side, "plus-circle", "Insert", (e) => this.insertMenu(e));
@@ -1772,6 +1788,16 @@ export class InkPagesView extends TextFileView {
       if (c) base.ex.push(roundBox([c[0] - 6, c[1] - 6, c[2] + 6, c[3] + 6]));
     };
     over.forEach(cover);
+    // the ruler and the strip along its edges: strokes there come out
+    // straight, which BOOX's quick line can't do, so InkPages draws them
+    if (this.ruler && this.liveCanvas) {
+      const lr = this.liveCanvas.getBoundingClientRect();
+      const k = lr.width / this.liveCanvas.width;
+      for (const b of rulerBoxes(this.ruler, 40 / (this.scale || 1))) {
+        const c = clip([lr.left + b[0] * k, lr.top + b[1] * k, lr.left + b[2] * k, lr.top + b[3] * k], area);
+        if (c) base.ex.push(roundBox(c));
+      }
+    }
     document.querySelectorAll(".notice, .ip-panel, .ip-preset-pop, .ip-layers").forEach(cover);
     const hl = this.tool === "highlighter";
     base.w = Math.max(1, Math.round(this.size * (scale || 1) * look.width * 10) / 10);
@@ -2232,9 +2258,150 @@ export class InkPagesView extends TextFileView {
     this.clipLayer = slot.clipLayer;
     this.current = slot.index;
     for (const x of this.slots) x.wrapper.toggleClass("ip-page-active", x === slot && this.slots.length > 1);
+    if (this.ruler) this.renderRuler();
     this.updateTextLayerMode();
     this.refreshMeta();
     this.updatePageLabel();
+  }
+
+  // ---- ruler / straight-edge (step 10) ----------------------------------------
+  // A see-through ruler over the page you are on. Fingers move it, twist it
+  // (two fingers) or turn it by the round handle; the pen can turn it by the
+  // handle too. Pen / highlighter strokes that start on it or along its long
+  // edges are drawn exactly along the edge. Not saved: it's a tool.
+  private ruler: Ruler | null = null;
+  private rulerEl: HTMLElement | null = null;
+  private rulerBtn?: HTMLButtonElement;
+  private rulerEdge: Edge | null = null;
+  private rulerDrag: {
+    ids: number[];
+    mode: "move" | "rotate" | "twist";
+    pts: Map<number, [number, number]>; // page points of the fingers now
+    start: Ruler;
+    from: Map<number, [number, number]>; // ... and where they started
+  } | null = null;
+  toggleRuler() {
+    if (this.ruler) {
+      this.ruler = null;
+      this.rulerEl?.remove();
+      this.rulerEl = null;
+    } else {
+      // in the middle of the part of the page you can see, level
+      const p = this.pageRef;
+      const sr = this.stageEl.getBoundingClientRect();
+      let [x, y] = this.wrapper ? this.pageFromClient(sr.left + sr.width / 2, sr.top + sr.height / 2) : [600, 800];
+      if (p) {
+        x = Math.min(Math.max(x, Math.min(RULER_LEN / 2, p.w / 2)), Math.max(p.w - RULER_LEN / 2, p.w / 2));
+        y = Math.min(Math.max(y, RULER_W), p.h - RULER_W);
+      }
+      this.ruler = { x: Math.round(x), y: Math.round(y), ang: 0 };
+      this.renderRuler();
+    }
+    this.rulerBtn?.toggleClass("ip-active", !!this.ruler);
+    this.plugin.penHelper?.poke();
+  }
+  private renderRuler() {
+    const r = this.ruler;
+    const host = this.wrapper;
+    if (!r || !host) return;
+    let el = this.rulerEl;
+    if (!el || el.parentElement !== host) {
+      el?.remove();
+      el = host.createDiv({ cls: "ip-ruler" });
+      const cv = el.createEl("canvas", { cls: "ip-ruler-face" });
+      cv.width = RULER_LEN;
+      cv.height = RULER_W;
+      drawRulerFace(cv.getContext("2d")!);
+      el.createDiv({ cls: "ip-ruler-ang" });
+      this.rulerEl = el;
+    }
+    el.style.width = RULER_LEN + "px";
+    el.style.height = RULER_W + "px";
+    el.style.left = r.x - RULER_LEN / 2 + "px";
+    el.style.top = r.y - RULER_W / 2 + "px";
+    el.style.transform = `rotate(${r.ang}deg)`;
+    const lab = el.querySelector(".ip-ruler-ang") as HTMLElement | null;
+    if (lab) lab.setText(angleLabel(r.ang));
+  }
+  // A pointer that lands on the ruler: fingers anywhere on it, the pen only
+  // on the turn handle (elsewhere the pen draws along it).
+  private rulerGrab(e: PointerEvent, pen: boolean): boolean {
+    const r = this.ruler;
+    if (!r || !this.wrapper || !this.rulerEl) return false;
+    const d = this.rulerDrag;
+    const [x, y] = this.pageFromClient(e.clientX, e.clientY);
+    if (d && !pen && d.mode !== "twist" && !d.ids.includes(e.pointerId)) {
+      // a second finger: twist (turn + move) with both
+      d.ids.push(e.pointerId);
+      d.pts.set(e.pointerId, [x, y]);
+      this.rulerRestart("twist");
+      return true;
+    }
+    if (d) return false;
+    if (this.drawing || this.activePointerId !== null) return false;
+    const hit = rulerHit(r, x, y, pen ? 0 : 12 / (this.scale || 1));
+    if (!hit || (pen && hit !== "rotate")) return false;
+    // a finger already panning keeps panning
+    if (!pen && this.touch.size > 0) return false;
+    this.rulerDrag = {
+      ids: [e.pointerId],
+      mode: hit === "rotate" ? "rotate" : "move",
+      pts: new Map([[e.pointerId, [x, y]]]),
+      start: { ...r },
+      from: new Map([[e.pointerId, [x, y]]]),
+    };
+    try {
+      (e.target as HTMLElement)?.setPointerCapture?.(e.pointerId);
+    } catch (_) {}
+    e.preventDefault();
+    return true;
+  }
+  private rulerRestart(mode: "move" | "rotate" | "twist") {
+    const d = this.rulerDrag;
+    if (!d || !this.ruler) return;
+    d.mode = mode;
+    d.start = { ...this.ruler };
+    d.from = new Map(d.pts);
+  }
+  private rulerMove(e: PointerEvent) {
+    const d = this.rulerDrag;
+    const r = this.ruler;
+    if (!d || !r) return;
+    d.pts.set(e.pointerId, this.pageFromClient(e.clientX, e.clientY));
+    const s = d.start;
+    if (d.mode === "move") {
+      const id = d.ids[0];
+      const a = d.from.get(id)!,
+        b = d.pts.get(id)!;
+      r.x = s.x + b[0] - a[0];
+      r.y = s.y + b[1] - a[1];
+    } else if (d.mode === "rotate") {
+      const b = d.pts.get(d.ids[0])!;
+      r.ang = snapRulerAngle((Math.atan2(b[1] - s.y, b[0] - s.x) * 180) / Math.PI).ang;
+    } else {
+      const [i, j] = d.ids;
+      const a0 = d.from.get(i)!,
+        b0 = d.from.get(j)!,
+        a1 = d.pts.get(i)!,
+        b1 = d.pts.get(j)!;
+      const t0 = Math.atan2(b0[1] - a0[1], b0[0] - a0[0]);
+      const t1 = Math.atan2(b1[1] - a1[1], b1[0] - a1[0]);
+      r.ang = snapRulerAngle(s.ang + ((t1 - t0) * 180) / Math.PI).ang;
+      r.x = s.x + (a1[0] + b1[0]) / 2 - (a0[0] + b0[0]) / 2;
+      r.y = s.y + (a1[1] + b1[1]) / 2 - (a0[1] + b0[1]) / 2;
+    }
+    this.renderRuler();
+  }
+  private rulerRelease(e: PointerEvent) {
+    const d = this.rulerDrag;
+    if (!d) return;
+    d.ids = d.ids.filter((x) => x !== e.pointerId);
+    d.pts.delete(e.pointerId);
+    if (d.ids.length) this.rulerRestart("move");
+    else {
+      this.rulerDrag = null;
+      this.plugin.penHelper?.poke();
+    }
   }
 
   // ---- two pages side by side (landscape) ------------------------------------
@@ -2873,6 +3040,7 @@ export class InkPagesView extends TextFileView {
 
   private onPointerDown(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchDown(e);
+    if (this.rulerGrab(e, true)) return;
     const held = this.penButtonHeld(e, true);
     if (held) this.startButtonErase();
     else if (this.btnErase) this.endButtonErase();
@@ -2927,6 +3095,7 @@ export class InkPagesView extends TextFileView {
   }
   private onPointerMove(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchMove(e);
+    if (this.rulerDrag?.ids.includes(e.pointerId)) return this.rulerMove(e);
     if (e.pointerType === "pen") this.lastPenEv = e;
     if (e.pointerType === "pen" && this.plugin.settings.penButtonErases !== false && this.btnErase?.via !== "app") {
       const held = this.penButtonHeld(e);
@@ -2947,6 +3116,7 @@ export class InkPagesView extends TextFileView {
   }
   private onPointerUp(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchUp(e);
+    if (this.rulerDrag?.ids.includes(e.pointerId)) return this.rulerRelease(e);
     this.penUp(e);
     if (this.btnErase && !this.penButtonHeld(e)) this.endButtonErase();
   }
@@ -3116,6 +3286,8 @@ export class InkPagesView extends TextFileView {
     };
   }
   private touchDown(e: PointerEvent) {
+    // a finger on the ruler moves / turns it (a 2nd finger twists it)
+    if (this.rulerGrab(e, false)) return;
     const sp = this.toStage(e);
     this.touch.set(e.pointerId, sp);
     if (this.touch.size >= 2) {
@@ -3154,6 +3326,7 @@ export class InkPagesView extends TextFileView {
     }
   }
   private touchMove(e: PointerEvent) {
+    if (this.rulerDrag?.ids.includes(e.pointerId)) return this.rulerMove(e);
     if (!this.touch.has(e.pointerId)) return;
     if (this.wordDrag && this.touch.size === 1) {
       // the finger picked a word: dragging now extends it (no panning)
@@ -3185,6 +3358,7 @@ export class InkPagesView extends TextFileView {
     }
   }
   private touchUp(e: PointerEvent) {
+    if (this.rulerDrag?.ids.includes(e.pointerId)) return this.rulerRelease(e);
     this.touch.delete(e.pointerId);
     if (this.wordHold?.touch) this.disarmWordHold();
     if (this.wordDrag && this.touch.size === 0) {
@@ -3242,7 +3416,8 @@ export class InkPagesView extends TextFileView {
 
   // ---- pen / mouse / finger-draw tool logic ---------------------------------
   private pushPoint(e: PointerEvent) {
-    const [px, py] = this.toPage(e);
+    let [px, py] = this.toPage(e);
+    if (this.rulerEdge) [px, py] = projectOnEdge(this.rulerEdge, px, py);
     // 0.1 px is far below what you can see; keeps files small and saves fast
     const x = Math.round(px * 10) / 10;
     const y = Math.round(py * 10) / 10;
@@ -3258,7 +3433,7 @@ export class InkPagesView extends TextFileView {
   private startFreeLive() {
     this.clearLive(false);
     this.liveIdx = 0;
-    this.helperInk = this.helperDraws();
+    this.helperInk = this.helperDraws() && !this.rulerEdge;
     this.fastOn = !this.helperInk && this.fastWanted() && this.fastBegin();
     if (this.fastOn) this.fastClearPending = false; // keep earlier strokes until this one ends
     this.stats = InkPagesView.freshStats(performance.now());
@@ -3605,6 +3780,8 @@ export class InkPagesView extends TextFileView {
       this.drawing = true;
       this.cur = [];
       this.snapShape = null;
+      // started on / next to the ruler: the stroke runs along its edge
+      this.rulerEdge = this.ruler ? rulerEdgeFor(this.ruler, x, y, 34 / (this.scale || 1)) : null;
       this.pushPoint(e);
       this.startFreeLive();
       this.holdAt = [x, y];
@@ -3616,6 +3793,7 @@ export class InkPagesView extends TextFileView {
     if (this.holdTimer !== null) window.clearTimeout(this.holdTimer);
     this.holdTimer = null;
     if (this.plugin.settings.shapeHold === false || (this.tool !== "pen" && this.tool !== "highlighter")) return;
+    if (this.rulerEdge) return; // already straight, along the ruler
     this.holdTimer = window.setTimeout(() => {
       this.holdTimer = null;
       this.trySnapShape();
@@ -6804,7 +6982,10 @@ export class InkPagesView extends TextFileView {
       app: this.app,
       pages: () => this.nb.pages,
       current: () => this.current,
-      thumbUrl: (p: Page, w: number) => this.thumbUrl(p, w),
+      thumbUrl: (p: Page, w: number) => {
+        this.pruneThumbsOnce();
+        return this.thumbUrl(p, w);
+      },
       hasPdf: () => !!this.nb.source,
       pdfOutline: () => this.pdfOutline(),
       notebookTags: () => this.nb.tags ?? [],
@@ -6837,7 +7018,21 @@ export class InkPagesView extends TextFileView {
   private touchPage(p: Page) {
     this.pageRev.set(p, (this.pageRev.get(p) || 0) + 1);
   }
+  // A signature that stays the same between sessions (the thumbnail store
+  // keeps it), recomputed only when the cheap in-session one changes.
+  private thumbFp = new WeakMap<Page, { quick: string; sig: string }>();
   private thumbSig(p: Page) {
+    const quick = this.thumbQuickSig(p);
+    const m = this.thumbFp.get(p);
+    if (m && m.quick === quick) return m.sig;
+    const sig = [fingerprint(JSON.stringify(p)), this.nb.source?.path ?? "", this.pdfAnnotsShown() ? 1 : 0].join("|");
+    this.thumbFp.set(p, { quick, sig });
+    return sig;
+  }
+  private thumbKey(p: Page): string | null {
+    return this.file ? `${this.app.vault.getName?.() ?? ""}|${this.file.path}|${p.id}` : null;
+  }
+  private thumbQuickSig(p: Page) {
     return [
       this.pageRev.get(p) || 0,
       p.kind,
@@ -6865,6 +7060,20 @@ export class InkPagesView extends TextFileView {
     const sig = this.thumbSig(p);
     const hit = this.thumbCache.get(p.id);
     if (hit && hit.sig === sig && hit.w >= width) return hit.url;
+    // drawn in an earlier session (and the page hasn't changed since)
+    const key = this.thumbKey(p);
+    if (key) {
+      const st = await getThumb(key);
+      if (st && st.sig === sig && st.w >= width) {
+        const url = URL.createObjectURL(st.blob);
+        const old = this.thumbCache.get(p.id);
+        if (old) URL.revokeObjectURL(old.url);
+        this.thumbCache.set(p.id, { sig, w: st.w, url });
+        this.thumbsFromStore++;
+        if (Date.now() - st.at > 86400000) void putThumb(key, { ...st, at: Date.now() });
+        return url;
+      }
+    }
     let pdfBg: HTMLCanvasElement | undefined;
     if (p.kind === "pdf" && p.pdfPage) {
       const doc = await this.ensureSourceDoc();
@@ -6888,7 +7097,17 @@ export class InkPagesView extends TextFileView {
     const old = this.thumbCache.get(p.id);
     if (old) URL.revokeObjectURL(old.url);
     this.thumbCache.set(p.id, { sig, w: width, url });
+    if (key) void putThumb(key, { sig, w: width, blob, at: Date.now() });
+    this.thumbsDrawn++;
     return url;
+  }
+  private thumbsFromStore = 0;
+  private thumbsDrawn = 0;
+  private thumbsPruned = false;
+  private pruneThumbsOnce() {
+    if (this.thumbsPruned) return;
+    this.thumbsPruned = true;
+    window.setTimeout(() => void pruneThumbs(), 5000);
   }
   // The source PDF's own outline (table of contents), flattened with levels.
   private async pdfOutline(): Promise<OutlineEntry[]> {
