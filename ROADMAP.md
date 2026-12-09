@@ -217,6 +217,9 @@ stay as they are.
       toolbars or other apps; InkPages skips its own live ink meanwhile.
       v0.26 quick-line tweaks: brush, width, darkness, hand-over time after
       pen-up and switch-off time (InkPages Pen 0.2.0).
+      v0.26.1 typing with the soft keyboard: no blank band between the
+      footer and the keyboard (editor pinned to the visible area); release
+      zips carry the version in their name.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

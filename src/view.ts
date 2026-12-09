@@ -446,32 +446,99 @@ export class InkPagesView extends TextFileView {
     this.releaseSourceDoc();
   }
 
-  // On mobile, when the soft keyboard opens the layout viewport doesn't shrink,
-  // leaving a blank band between the footer and the keyboard. Pin the editor to
-  // the *visual* viewport height so the footer sits right above the keyboard.
+  // Soft keyboard (typing into a text box on a tablet). Devices disagree on
+  // what happens when it opens: on some the page doesn't shrink at all (the
+  // footer ends up hidden behind the keyboard), on others Android shrinks the
+  // window *and* Obsidian reserves the keyboard's height again, leaving a
+  // keyboard-sized blank band above it. Either way: while we are typing and
+  // the visible area has shrunk, pin the editor to exactly the visible area
+  // above the keyboard; put it back when the keyboard goes away.
+  private kbBase = 0; // visible height with the keyboard closed
+  private kbBaseW = 0;
+  private kbPinned = false;
   private installKeyboardViewportFix() {
     if (!Platform.isMobile) return;
     const vv = window.visualViewport;
     if (!vv) return;
     const root = this.contentEl;
-    const apply = () => {
-      const top = root.getBoundingClientRect().top - vv.offsetTop;
-      const h = Math.max(240, vv.height - Math.max(0, top));
-      root.style.height = `${Math.round(h)}px`;
+    const editing = () => {
+      const a = document.activeElement as HTMLElement | null;
+      return !!a && root.contains(a) && (a.isContentEditable || a.tagName === "TEXTAREA" || a.tagName === "INPUT");
     };
+    const unpin = () => {
+      if (!this.kbPinned) return;
+      this.kbPinned = false;
+      root.removeClass("ip-kb-pinned");
+      for (const k of ["position", "top", "left", "width", "height", "zIndex"] as const) root.style[k] = "";
+    };
+    const apply = () => {
+      if (Math.abs(vv.width - this.kbBaseW) > 2) {
+        // rotated / resized: learn the keyboard-closed height again
+        this.kbBaseW = vv.width;
+        this.kbBase = 0;
+      }
+      const kbOpen = editing() && this.kbBase > 0 && vv.height < this.kbBase - 100;
+      if (!kbOpen) {
+        unpin();
+        if (!editing()) this.kbBase = Math.max(this.kbBase, vv.height);
+        return;
+      }
+      // where the editor starts, measured while it is still in the normal layout
+      let top: number, left: number, width: number;
+      if (!this.kbPinned) {
+        const r = root.getBoundingClientRect();
+        top = r.top;
+        left = r.left;
+        width = r.width;
+        root.dataset.kbTop = String(top);
+        root.dataset.kbLeft = String(left);
+        root.dataset.kbWidth = String(width);
+      } else {
+        top = Number(root.dataset.kbTop);
+        left = Number(root.dataset.kbLeft);
+        width = Number(root.dataset.kbWidth);
+      }
+      top = Math.max(top, vv.offsetTop);
+      const bottom = vv.offsetTop + vv.height;
+      this.kbPinned = true;
+      root.addClass("ip-kb-pinned");
+      root.style.position = "fixed";
+      root.style.top = `${Math.round(top)}px`;
+      root.style.left = `${Math.round(left)}px`;
+      root.style.width = `${Math.round(width)}px`;
+      root.style.height = `${Math.max(200, Math.round(bottom - top))}px`;
+      root.style.zIndex = "20";
+    };
+    // the keyboard opens/closes a moment after focus changes
+    const later = () => window.setTimeout(apply, 350);
     this.vvHandler = apply;
+    this.kbFocusHandler = later;
     vv.addEventListener("resize", apply);
     vv.addEventListener("scroll", apply);
+    root.addEventListener("focusin", later);
+    root.addEventListener("focusout", later);
+    this.kbBaseW = vv.width;
+    this.kbBase = vv.height;
     apply();
   }
+  private kbFocusHandler?: () => void;
   private removeKeyboardViewportFix() {
     const vv = window.visualViewport;
     if (vv && this.vvHandler) {
       vv.removeEventListener("resize", this.vvHandler);
       vv.removeEventListener("scroll", this.vvHandler);
     }
+    if (this.kbFocusHandler && this.contentEl) {
+      this.contentEl.removeEventListener("focusin", this.kbFocusHandler);
+      this.contentEl.removeEventListener("focusout", this.kbFocusHandler);
+    }
     this.vvHandler = undefined;
-    if (this.contentEl) this.contentEl.style.height = "";
+    this.kbFocusHandler = undefined;
+    this.kbPinned = false;
+    if (this.contentEl) {
+      this.contentEl.removeClass("ip-kb-pinned");
+      for (const k of ["position", "top", "left", "width", "height", "zIndex"] as const) this.contentEl.style[k] = "";
+    }
   }
 
   // ---- toolbar --------------------------------------------------------------

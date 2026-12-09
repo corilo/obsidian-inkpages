@@ -131,7 +131,8 @@ InkPages/
 > the Boox file manager (or sync them into the vault), then enable the plugin
 > in Obsidian's mobile settings.
 
-If you installed from the provided `inkpages-plugin.zip`, it already contains
+If you installed from the provided `inkpages-plugin-<version>.zip` (e.g.
+`inkpages-plugin-0.26.1.zip`), it already contains
 the correctly-named `inkpages/` folder — just unzip it into
 `<vault>/.obsidian/plugins/`.
 

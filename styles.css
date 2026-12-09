@@ -1850,3 +1850,10 @@
   background: #ffffff;
   border-radius: 6px;
 }
+
+/* typing with the soft keyboard open: the editor is pinned to the visible
+   area above the keyboard (see installKeyboardViewportFix) */
+:root body .ip-kb-pinned {
+  background: var(--background-primary, #fff);
+  box-sizing: border-box;
+}

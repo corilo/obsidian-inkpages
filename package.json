@@ -1,6 +1,6 @@
 {
   "name": "inkpages",
-  "version": "0.26.0",
+  "version": "0.26.1",
   "description": "Boox-style handwriting + PDF notes for Obsidian",
   "main": "main.js",
   "scripts": {
