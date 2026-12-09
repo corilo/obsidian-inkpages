@@ -57,7 +57,7 @@ class MainActivity : Activity() {
             main.postDelayed({ refresh() }, 400)
         }
         col.addView(toggle)
-        col.addView(button("Re-learn screen position") {
+        col.addView(button("Re-learn screen position and scale") {
             Prefs(this).clearOffsets()
             if (PenService.running) {
                 PenService.stop(this)

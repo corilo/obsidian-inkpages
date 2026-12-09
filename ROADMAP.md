@@ -191,7 +191,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.26)
+## Already shipped (v0.1 → v0.27)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -220,6 +220,13 @@ stay as they are.
       v0.26.1 typing with the soft keyboard: no blank band between the
       footer and the keyboard (editor pinned to the visible area); release
       zips carry the version in their name.
+      v0.27 the lasso selects text boxes and link chips along with
+      strokes (move, resize, rotate, duplicate, delete, tag, link, undo).
+      InkPages Pen 0.3.0 learns the screen scale from pen touches (the
+      quick line worked on only part of the page when Obsidian's pixel
+      ratio didn't match the screen), never changes the drawing area
+      mid-stroke, and the pen-up refresh of one stroke no longer cuts the
+      next one short.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

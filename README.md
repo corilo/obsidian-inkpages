@@ -39,8 +39,10 @@ tablet), in the spirit of BOOX Notes:
   **saved views** (★) you can name and jump back to.
 - **Shapes** — straight line, rectangle, ellipse/circle, arrow, with optional
   **snapping** to the template grid and 45° angles.
-- **Lasso select** — loop around strokes to **move, resize, rotate**,
-  duplicate, delete, **tag** or **link** them. The bar with these actions
+- **Lasso select** — loop around strokes **and text boxes** to **move,
+  resize, rotate**, duplicate, delete, **tag** or **link** them (v0.27: text
+  boxes and link chips are picked up too; resizing scales their font and
+  width, rotating turns their position and keeps the text upright). The bar with these actions
   appears right next to the selection, at the same size at any zoom
   (v0.22.3: before, it sat at the page's top-right corner and was off
   screen when zoomed in).
@@ -522,7 +524,12 @@ InkPages tells the app where the pages are and which pen you hold, so:
 - it never draws on toolbars, the side bar, menus, dialogs, link chips, the
   pages panel, or in other apps, and it is off for the eraser, lasso, text and
   shape tools, while typing, and on a locked layer;
-- it learns where Obsidian sits on the screen from your first pen touches.
+- it learns where Obsidian sits on the screen, and how big Obsidian's pixels
+  are, from your first pen touches (app 0.3.0: before, it trusted Obsidian's
+  pixel ratio, which on some BOOX setups is wrong, so the quick line only
+  worked on part of the page). Write a couple of strokes far apart (left and
+  right side of the page) and it covers the whole page; the app's screen shows
+  the learned scale. **Re-learn screen position and scale** starts over.
 
 Settings → InkPages → *BOOX: InkPages Pen app*:
 - **Instant ink** (On by default; **Test** checks the connection).

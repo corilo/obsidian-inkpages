@@ -123,6 +123,8 @@ interface TransformState {
   cx: number;
   cy: number;
   snapshot: number[][][];
+  // selected text boxes as they were (w/h = their measured size on the page)
+  texts: { x: number; y: number; w: number; size: number; bw: number; bh: number }[];
   startDist?: number;
   startAng?: number;
 }
@@ -280,6 +282,9 @@ export class InkPagesView extends TextFileView {
 
   // selection
   private selection: Stroke[] = [];
+  // text boxes picked up by the lasso (they move / resize / delete with it)
+  private selTexts: TextBox[] = [];
+  private textEls = new WeakMap<TextBox, HTMLElement>();
   private lasso: number[][] | null = null;
   private moving = false;
   private moveLast: [number, number] = [0, 0];
@@ -330,6 +335,7 @@ export class InkPagesView extends TextFileView {
     this.undoStack = [];
     this.redoStack = [];
     this.selection = [];
+    this.selTexts = [];
     if (clear || this.current >= this.nb.pages.length || this.current < 0)
       this.current = 0;
     if (clear) {
@@ -349,6 +355,7 @@ export class InkPagesView extends TextFileView {
     this.undoStack = [];
     this.redoStack = [];
     this.selection = [];
+    this.selTexts = [];
   }
   // Something changed. Saving serializes the whole notebook, which is slow on
   // big notebooks, so it never happens while you're writing: it waits until
@@ -1176,7 +1183,7 @@ export class InkPagesView extends TextFileView {
     // a finger pan/zoom while the pen is down moves the page: re-measure
     if (this.strokeRect && this.liveCanvas)
       this.strokeRect = this.liveCanvas.getBoundingClientRect();
-    if (this.selection.length) this.placeSelBar();
+    if (this.hasSel()) this.placeSelBar();
     // the fast layer is in screen space: anything on it is now misplaced
     this.fastClearNow();
     if (this.fastOn && this.drawing && this.fastBegin()) {
@@ -1528,7 +1535,7 @@ export class InkPagesView extends TextFileView {
     if (!this.stageEl || !this.stageEl.isConnected || !this.slots.length) return off("no page on screen");
     if (this.tool !== "pen" && this.tool !== "highlighter") return off(`the ${this.tool} tool is selected`);
     if (this.areaPickOn) return off("drawing a lined area");
-    if (this.selection.length) return off("something is selected");
+    if (this.hasSel()) return off("something is selected");
     if (document.querySelector(".modal-container, .menu, .suggestion-container")) return off("a menu or dialog is open");
     if (this.presetPopOpen() || (this.layersEl && this.layersEl.isConnected)) return off("a pen or layers panel is open");
     const ae = document.activeElement as HTMLElement | null;
@@ -1958,7 +1965,7 @@ export class InkPagesView extends TextFileView {
     return slot;
   }
   private activateSlot(slot: Slot) {
-    if (this.pageRef && this.pageRef !== slot.page && this.selection.length) this.clearSelection();
+    if (this.pageRef && this.pageRef !== slot.page && this.hasSel()) this.clearSelection();
     this.pageRef = slot.page;
     this.wrapper = slot.wrapper;
     this.bg = slot.bg;
@@ -3066,8 +3073,8 @@ export class InkPagesView extends TextFileView {
     const live = this.liveCanvas!;
     const p = this.pageRef!;
     e.preventDefault();
-    // (the lasso still works: it can pick text boxes and images, and skips
-    // strokes on other layers by itself)
+    // (the lasso still works: it picks text boxes, which are on no layer,
+    // and skips strokes on other layers by itself)
     if (!this.areaPickOn && this.tool !== "select" && p.layers && p.layers.length > 1) {
       const l = this.activeLayer(p);
       if (l.locked || l.hidden) {
@@ -3289,8 +3296,11 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- selection: lasso, move, resize, rotate -------------------------------
+  private hasSel() {
+    return this.selection.length > 0 || this.selTexts.length > 0;
+  }
   private selBBox(): [number, number, number, number] | null {
-    if (!this.selection.length) return null;
+    if (!this.hasSel()) return null;
     let a = Infinity,
       b = Infinity,
       c = -Infinity,
@@ -3302,7 +3312,41 @@ export class InkPagesView extends TextFileView {
         c = Math.max(c, pt[0]);
         d = Math.max(d, pt[1]);
       }
+    for (const tb of this.selTexts) {
+      const r = this.textRect(tb);
+      a = Math.min(a, r[0]);
+      b = Math.min(b, r[1]);
+      c = Math.max(c, r[2]);
+      d = Math.max(d, r[3]);
+    }
     return [a, b, c, d];
+  }
+  // A text box's rectangle on the page. Its height depends on the text, so
+  // it is measured from the box on screen (the text layer is in page units);
+  // a box that isn't on screen gets an estimate from its lines.
+  private textRect(tb: TextBox): [number, number, number, number] {
+    const el = this.textEls.get(tb);
+    const on = !!el && el.isConnected && el.offsetHeight > 0;
+    const lines = Math.max(1, (tb.text || "").split("\n").length);
+    const w = on ? el!.offsetWidth : tb.link ? tb.size * 0.6 * ((tb.text || tb.link).length + 3) : tb.w;
+    const h = on ? el!.offsetHeight : tb.size * 1.32 * lines;
+    return [tb.x, tb.y, tb.x + w, tb.y + h];
+  }
+  // Move the box on screen to match tb (during a drag, without re-rendering).
+  private placeTextEl(tb: TextBox) {
+    const el = this.textEls.get(tb);
+    if (!el || !el.isConnected) return;
+    el.style.left = tb.x + "px";
+    el.style.top = tb.y + "px";
+    if (!tb.link) el.style.width = tb.w + "px";
+    const body = el.querySelector(".ip-text-body, .ip-linkchip") as HTMLElement | null;
+    if (body) body.style.fontSize = tb.size + "px";
+  }
+  // Re-render the text boxes (and their tag markers) if p is on screen.
+  private refreshTexts(p: Page) {
+    if (this.pageRef !== p) return;
+    this.renderTextLayer(p);
+    this.renderClipLayer(p);
   }
   private handles() {
     const bb = this.selBBox();
@@ -3342,7 +3386,7 @@ export class InkPagesView extends TextFileView {
   }
 
   private handleSelectDown(x: number, y: number) {
-    if (this.selection.length) {
+    if (this.hasSel()) {
       const hh = this.hitHandle(x, y);
       if (hh === "rot" || hh) {
         this.startTransform(hh === "rot" ? "rotate" : "scale", x, y);
@@ -3373,6 +3417,11 @@ export class InkPagesView extends TextFileView {
         }
         forgetBounds(s);
       }
+      for (const tb of this.selTexts) {
+        tb.x += dx;
+        tb.y += dy;
+        this.placeTextEl(tb);
+      }
       this.moveLast = [x, y];
       this.moveTotal = [this.moveTotal[0] + dx, this.moveTotal[1] + dy];
       this.drawSelChrome();
@@ -3395,10 +3444,11 @@ export class InkPagesView extends TextFileView {
       const [dx, dy] = this.moveTotal;
       if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
         const sel = this.selection.slice();
+        const texts = this.selTexts.slice();
         this.pushUndo({
           page: p,
-          undo: () => this.shiftStrokes(sel, -dx, -dy),
-          do: () => this.shiftStrokes(sel, dx, dy),
+          undo: () => this.shiftStrokes(p, sel, -dx, -dy, texts),
+          do: () => this.shiftStrokes(p, sel, dx, dy, texts),
         });
         this.markDirty();
       }
@@ -3408,7 +3458,7 @@ export class InkPagesView extends TextFileView {
     }
   }
 
-  private shiftStrokes(strokes: Stroke[], dx: number, dy: number) {
+  private shiftStrokes(p: Page, strokes: Stroke[], dx: number, dy: number, texts: TextBox[] = []) {
     for (const s of strokes) {
       for (const pt of s.points) {
         pt[0] += dx;
@@ -3416,18 +3466,28 @@ export class InkPagesView extends TextFileView {
       }
       forgetBounds(s);
     }
-    this.redrawInk(this.pageRef!);
+    for (const tb of texts) {
+      tb.x += dx;
+      tb.y += dy;
+    }
+    if (texts.length) this.refreshTexts(p);
+    if (this.pageRef === p) this.redrawInk(p);
     this.drawSelChrome();
   }
 
   private startTransform(mode: "scale" | "rotate", x: number, y: number) {
     const h = this.handles()!;
     const snapshot = this.selection.map((s) => s.points.map((pt) => [...pt]));
+    const texts = this.selTexts.map((tb) => {
+      const r = this.textRect(tb);
+      return { x: tb.x, y: tb.y, w: tb.w, size: tb.size, bw: r[2] - r[0], bh: r[3] - r[1] };
+    });
     this.transform = {
       mode,
       cx: h.cx,
       cy: h.cy,
       snapshot,
+      texts,
       startDist: Math.hypot(x - h.cx, y - h.cy) || 1,
       startAng: Math.atan2(y - h.cy, x - h.cx),
     };
@@ -3444,6 +3504,15 @@ export class InkPagesView extends TextFileView {
           pt[2] ?? 0.5,
         ]);
       });
+      // text boxes: position, width and font size scale with the selection
+      this.selTexts.forEach((tb, i) => {
+        const o = t.texts[i];
+        tb.x = t.cx + (o.x - t.cx) * f;
+        tb.y = t.cy + (o.y - t.cy) * f;
+        tb.w = Math.max(20, o.w * f);
+        tb.size = Math.max(4, Math.min(400, o.size * f));
+        this.placeTextEl(tb);
+      });
     } else {
       const ang = Math.atan2(y - t.cy, x - t.cx) - (t.startAng || 0);
       const cos = Math.cos(ang);
@@ -3454,6 +3523,15 @@ export class InkPagesView extends TextFileView {
           const dy = pt[1] - t.cy;
           return [t.cx + dx * cos - dy * sin, t.cy + dx * sin + dy * cos, pt[2] ?? 0.5];
         });
+      });
+      // text stays upright: each box's centre turns with the selection
+      this.selTexts.forEach((tb, i) => {
+        const o = t.texts[i];
+        const dx = o.x + o.bw / 2 - t.cx;
+        const dy = o.y + o.bh / 2 - t.cy;
+        tb.x = t.cx + dx * cos - dy * sin - o.bw / 2;
+        tb.y = t.cy + dx * sin + dy * cos - o.bh / 2;
+        this.placeTextEl(tb);
       });
     }
     this.drawSelChrome();
@@ -3484,16 +3562,31 @@ export class InkPagesView extends TextFileView {
     const sel = this.selection.slice();
     const before = t.snapshot;
     const after = sel.map((s) => s.points.map((pt) => [...pt]));
+    const texts = this.selTexts.slice();
+    const tBefore = t.texts;
+    const tAfter = texts.map((tb) => ({ x: tb.x, y: tb.y, w: tb.w, size: tb.size }));
+    const setTexts = (v: { x: number; y: number; w: number; size: number }[]) => {
+      texts.forEach((tb, i) => {
+        tb.x = v[i].x;
+        tb.y = v[i].y;
+        tb.w = v[i].w;
+        tb.size = v[i].size;
+      });
+      if (texts.length) this.refreshTexts(p);
+    };
+    if (texts.length) this.refreshTexts(p);
     this.pushUndo({
       page: p,
       undo: () => {
         sel.forEach((s, i) => (s.points = before[i].map((pt) => [...pt])));
-        this.redrawInk(p);
+        setTexts(tBefore);
+        if (this.pageRef === p) this.redrawInk(p);
         this.drawSelChrome();
       },
       do: () => {
         sel.forEach((s, i) => (s.points = after[i].map((pt) => [...pt])));
-        this.redrawInk(p);
+        setTexts(tAfter);
+        if (this.pageRef === p) this.redrawInk(p);
         this.drawSelChrome();
       },
     });
@@ -3575,6 +3668,16 @@ export class InkPagesView extends TextFileView {
     ctx.setLineDash([10 * s, 6 * s]);
     ctx.strokeRect(h.bb[0], h.bb[1], h.bb[2] - h.bb[0], h.bb[3] - h.bb[1]);
     ctx.setLineDash([]);
+    if (this.selTexts.length) {
+      ctx.save();
+      ctx.lineWidth = 1.5 * s;
+      ctx.globalAlpha = 0.6;
+      for (const tb of this.selTexts) {
+        const r = this.textRect(tb);
+        ctx.strokeRect(r[0] - 3 * s, r[1] - 3 * s, r[2] - r[0] + 6 * s, r[3] - r[1] + 6 * s);
+      }
+      ctx.restore();
+    }
     const hs = HANDLE * s;
     for (const c of [h.tl, h.tr, h.br, h.bl])
       ctx.fillRect(c[0] - hs, c[1] - hs, hs * 2, hs * 2);
@@ -3608,7 +3711,18 @@ export class InkPagesView extends TextFileView {
       if (s.points.length && inside / s.points.length >= 0.4) sel.push(s);
     }
     this.selection = sel;
-    if (!sel.length) new Notice("Nothing selected — loop around some strokes.");
+    // text boxes: picked when at least 4 of 9 points spread over the box are
+    // inside the loop (about the 40% used for strokes)
+    const fr = [0.15, 0.5, 0.85];
+    this.selTexts = (p.texts || []).filter((tb) => {
+      const [x0, y0, x1, y1] = this.textRect(tb);
+      let inside = 0;
+      for (const a of fr)
+        for (const b of fr)
+          if (this.pointInPoly(poly, x0 + (x1 - x0) * a, y0 + (y1 - y0) * b)) inside++;
+      return inside >= 4;
+    });
+    if (!this.hasSel()) new Notice("Nothing selected — loop around some strokes or text.");
   }
   private pointInPoly(poly: number[][], x: number, y: number) {
     let inside = false;
@@ -3624,32 +3738,50 @@ export class InkPagesView extends TextFileView {
   }
   private deleteSelection() {
     const p = this.pageRef;
-    if (!p || !this.selection.length) return;
+    if (!p || !this.hasSel()) return;
     const removed = this.selection
       .map((s) => ({ index: p.strokes.indexOf(s), stroke: s }))
       .filter((r) => r.index >= 0);
     for (const r of removed.slice().sort((a, b) => b.index - a.index))
       p.strokes.splice(r.index, 1);
+    const texts = p.texts || (p.texts = []);
+    const tRemoved = this.selTexts
+      .map((tb) => ({ index: texts.indexOf(tb), tb }))
+      .filter((r) => r.index >= 0);
+    for (const r of tRemoved.slice().sort((a, b) => b.index - a.index)) texts.splice(r.index, 1);
     this.pushUndo({
       page: p,
-      undo: () =>
+      undo: () => {
         removed
           .slice()
           .sort((a, b) => a.index - b.index)
-          .forEach((r) => p.strokes.splice(r.index, 0, r.stroke)),
-      do: () =>
+          .forEach((r) => p.strokes.splice(r.index, 0, r.stroke));
+        tRemoved
+          .slice()
+          .sort((a, b) => a.index - b.index)
+          .forEach((r) => texts.splice(r.index, 0, r.tb));
+        if (tRemoved.length) this.refreshTexts(p);
+      },
+      do: () => {
         removed.forEach((r) => {
           const i = p.strokes.indexOf(r.stroke);
           if (i >= 0) p.strokes.splice(i, 1);
-        }),
+        });
+        tRemoved.forEach((r) => {
+          const i = texts.indexOf(r.tb);
+          if (i >= 0) texts.splice(i, 1);
+        });
+        if (tRemoved.length) this.refreshTexts(p);
+      },
     });
     this.clearSelection();
     this.redrawInk(p);
+    if (tRemoved.length) this.refreshTexts(p);
     this.markDirty();
   }
   private duplicateSelection() {
     const p = this.pageRef;
-    if (!p || !this.selection.length) return;
+    if (!p || !this.hasSel()) return;
     const clones = this.selection.map((s) => {
       const c: Stroke = JSON.parse(JSON.stringify(s));
       delete c.cid; // the copy isn't part of the tagged clip
@@ -3657,16 +3789,38 @@ export class InkPagesView extends TextFileView {
       return c;
     });
     for (const c of clones) insertStroke(p, c);
+    const texts = p.texts || (p.texts = []);
+    const tClones = this.selTexts.map((tb) => {
+      const c: TextBox = JSON.parse(JSON.stringify(tb));
+      c.id = uid();
+      delete c.tags; // like strokes: the copy isn't tagged
+      c.x += 36;
+      c.y += 36;
+      return c;
+    });
+    texts.push(...tClones);
     this.pushUndo({
       page: p,
-      undo: () =>
+      undo: () => {
         clones.forEach((c) => {
           const i = p.strokes.indexOf(c);
           if (i >= 0) p.strokes.splice(i, 1);
-        }),
-      do: () => clones.forEach((c) => insertStroke(p, c)),
+        });
+        tClones.forEach((c) => {
+          const i = texts.indexOf(c);
+          if (i >= 0) texts.splice(i, 1);
+        });
+        if (tClones.length) this.refreshTexts(p);
+      },
+      do: () => {
+        clones.forEach((c) => insertStroke(p, c));
+        texts.push(...tClones);
+        if (tClones.length) this.refreshTexts(p);
+      },
     });
     this.selection = clones;
+    this.selTexts = tClones;
+    if (tClones.length) this.refreshTexts(p);
     this.redrawInk(p);
     this.drawSelChrome();
     this.markDirty();
@@ -3674,6 +3828,7 @@ export class InkPagesView extends TextFileView {
   private clearSelection() {
     this.dropSelection();
     this.selection = [];
+    this.selTexts = [];
     this.lasso = null;
     this.moving = false;
     this.transform = null;
@@ -3949,21 +4104,44 @@ export class InkPagesView extends TextFileView {
   private async tagSelectionFlow() {
     const p = this.pageRef;
     const sel = this.selection.slice();
-    if (!p || !sel.length) return;
+    const texts = this.selTexts.slice();
+    if (!p || (!sel.length && !texts.length)) return;
+    // just one text box: the same as its own # button
+    if (!sel.length && texts.length === 1) {
+      this.clearSelection();
+      await this.tagTextBoxFlow(p, texts[0]);
+      return;
+    }
     // a selection that is exactly one existing clip edits that clip
-    const shared = (sel[0].cid || []).find(
-      (id) => sel.every((s) => s.cid?.includes(id)) && clipStrokes(p, id).length === sel.length
-    );
+    const shared = texts.length || !sel.length
+      ? undefined
+      : (sel[0].cid || []).find(
+          (id) => sel.every((s) => s.cid?.includes(id)) && clipStrokes(p, id).length === sel.length
+        );
     const existing = shared ? (p.clips || []).find((c) => c.id === shared) : undefined;
     const r = await editTags(this.app, this.plugin, {
       title: existing ? "Edit tags of this selection" : "Tag this selection",
       tags: existing?.tags ?? [],
       note: existing?.note,
-      withNote: true,
+      withNote: sel.length > 0,
       suggestions: this.notebookTags(),
       removable: !!existing,
     });
     if (!r) return;
+    // text boxes keep their own tags; these are added to them
+    for (const tb of texts) {
+      const t = [...new Set([...(tb.tags || []), ...r.tags])];
+      tb.tags = t.length ? t : undefined;
+    }
+    if (!sel.length) {
+      if (r.tags.length)
+        new Notice(`Tagged ${texts.length} text boxes ${r.tags.map((t) => "#" + t).join(" ")}.`);
+      this.clearSelection();
+      this.renderClipLayer(p);
+      this.markDirty();
+      await this.syncIndexNow();
+      return;
+    }
     if (existing) {
       existing.tags = r.tags;
       existing.note = r.note;
@@ -4163,9 +4341,36 @@ export class InkPagesView extends TextFileView {
   private async linkSelectionFlow() {
     const p = this.pageRef;
     const sel = this.selection.slice();
-    if (!p || !sel.length) return;
-    const target = await this.pickLink("Link this handwriting to…");
+    const texts = this.selTexts.filter((tb) => !tb.link); // a link chip is a link already
+    if (!p || (!sel.length && !texts.length)) {
+      if (this.selTexts.length) new Notice("These are links already.");
+      return;
+    }
+    // just one text box: the same as its own 🔗 button (link added at the end)
+    if (!sel.length && texts.length === 1) {
+      const tb = texts[0];
+      const body = this.textEls.get(tb)?.querySelector(".ip-text-body") as HTMLElement | null;
+      this.clearSelection();
+      await this.linkTextFlow(p, tb, "", body ?? document.createElement("div"));
+      this.refreshTexts(p);
+      return;
+    }
+    const target = await this.pickLink(sel.length ? "Link this handwriting to…" : "Link this text to…");
     if (!target) return;
+    // typed text gets the link written into it, at the end
+    for (const tb of texts) {
+      const md = this.textLinkMd(target, "");
+      tb.text = (tb.text ? tb.text + " " : "") + md;
+    }
+    if (!sel.length) {
+      new Notice(`Added a link to ${this.linkText(target)} to ${texts.length} text boxes.`);
+      this.clearSelection();
+      this.refreshTexts(p);
+      this.markDirty();
+      await this.syncIndexNow();
+      return;
+    }
+    if (texts.length) this.refreshTexts(p);
     // a selection that is exactly one existing clip gets the link added
     const shared = (sel[0].cid || []).find(
       (id) => sel.every((s) => s.cid?.includes(id)) && clipStrokes(p, id).length === sel.length
@@ -4196,12 +4401,22 @@ export class InkPagesView extends TextFileView {
   // Typed text: the selected words become [[target|words]] (or [words](url));
   // with nothing selected the link is added at the end.
   private async linkTextFlow(p: Page, tb: TextBox, words: string, body: HTMLElement) {
-    let target = await this.pickLink(words ? `Link “${words}” to…` : "Add a link to this text…");
+    const target = await this.pickLink(words ? `Link “${words}” to…` : "Add a link to this text…");
     if (!target) return;
+    const md = this.textLinkMd(target, words);
+    const i = words ? (tb.text || "").indexOf(words) : -1;
+    tb.text = i >= 0 ? tb.text.slice(0, i) + md + tb.text.slice(i + words.length) : (tb.text ? tb.text + " " : "") + md;
+    body.setText(tb.text);
+    this.renderClipLayer(p);
+    this.markDirty();
+    await this.syncIndexNow();
+  }
+  // The markdown for a link in typed text: [[target|words]] or [words](url).
+  private textLinkMd(target: string, words: string): string {
     // a page of this notebook: typed text is markdown, so spell out the file
     if (target.startsWith("#p=")) target = this.inkLinkText(this.file?.path) + target;
     const isUrl = /^https?:\/\//i.test(target);
-    const md = words
+    return words
       ? isUrl
         ? `[${words}](${target})`
         : target.toLowerCase() === words.toLowerCase()
@@ -4210,12 +4425,6 @@ export class InkPagesView extends TextFileView {
       : isUrl
       ? target
       : `[[${target}]]`;
-    const i = words ? (tb.text || "").indexOf(words) : -1;
-    tb.text = i >= 0 ? tb.text.slice(0, i) + md + tb.text.slice(i + words.length) : (tb.text ? tb.text + " " : "") + md;
-    body.setText(tb.text);
-    this.renderClipLayer(p);
-    this.markDirty();
-    await this.syncIndexNow();
   }
   private async linkPageFlow() {
     const p = this.nb.pages[this.current];
@@ -4313,7 +4522,7 @@ export class InkPagesView extends TextFileView {
     ctx.strokeRect(bb[0] - 14, bb[1] - 14, bb[2] - bb[0] + 28, bb[3] - bb[1] + 28);
     ctx.restore();
     window.setTimeout(() => {
-      if (!this.drawing && !this.selection.length) this.clearLive();
+      if (!this.drawing && !this.hasSel()) this.clearLive();
     }, 2500);
   }
 
@@ -4544,6 +4753,7 @@ export class InkPagesView extends TextFileView {
       return;
     }
     const el = this.textLayer!.createDiv({ cls: "ip-text" });
+    this.textEls.set(tb, el);
     el.style.left = tb.x + "px";
     el.style.top = tb.y + "px";
     el.style.width = tb.w + "px";
@@ -4721,6 +4931,7 @@ export class InkPagesView extends TextFileView {
   }
   private renderLinkBox(p: Page, tb: TextBox) {
     const el = this.textLayer!.createDiv({ cls: "ip-text ip-linkbox" });
+    this.textEls.set(tb, el);
     el.style.left = tb.x + "px";
     el.style.top = tb.y + "px";
     const chip = el.createDiv({ cls: "ip-linkchip" });

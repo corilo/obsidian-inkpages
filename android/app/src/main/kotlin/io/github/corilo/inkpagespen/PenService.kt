@@ -42,7 +42,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.2.0"
+        const val VERSION = "0.3.0"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -77,11 +77,20 @@ class PenService : Service() {
     private var refreshMs = 600
     private val viewLoc = IntArray(2)
 
-    // where Obsidian's WebView starts on the screen (px)
+    // where Obsidian's WebView starts on the screen (px), and the size of one
+    // of its CSS pixels in screen pixels. Obsidian's devicePixelRatio is only
+    // the first guess: on some BOOX setups (per-app DPI) it is not the real
+    // ratio, which made the quick line work on only part of the page.
     private var offX = 0
     private var offY = 0
+    private var k = 1.0
+    private var kNote = ""
     private var offOrient = ""
     private var offLearned = false
+    // pen-downs seen by both sides: css x, css y, screen x, screen y
+    private val pairs = ArrayList<DoubleArray>()
+    // a stroke is being drawn right now: don't touch the drawing area
+    @Volatile private var penIsDown = false
 
     // last pen-down seen by the raw reader (screen px, wall-clock ms)
     private var rawDownX = 0f
@@ -230,13 +239,20 @@ class PenService : Service() {
 
     private val callback = object : RawInputCallback() {
         override fun onBeginRawDrawing(b: Boolean, p: TouchPoint?) {
+            penIsDown = true
             if (p != null) {
                 rawDownX = p.x + viewLoc[0]
                 rawDownY = p.y + viewLoc[1]
                 rawDownAt = System.currentTimeMillis()
             }
+            // the pen stayed near the screen after the last stroke, so
+            // onPenActive didn't come again: make sure this one is drawn
+            val h = th
+            if (drawingOn && h != null && !h.isRawDrawingRenderEnabled) h.setRawDrawingRenderEnabled(true)
         }
-        override fun onEndRawDrawing(b: Boolean, p: TouchPoint?) {}
+        override fun onEndRawDrawing(b: Boolean, p: TouchPoint?) {
+            penIsDown = false
+        }
         override fun onRawDrawingTouchPointMoveReceived(p: TouchPoint?) {}
         override fun onRawDrawingTouchPointListReceived(l: TouchPointList?) {}
         override fun onBeginRawErasing(b: Boolean, p: TouchPoint?) {}
@@ -247,6 +263,9 @@ class PenService : Service() {
             if (drawingOn) th?.setRawDrawingEnabled(true)
         }
         override fun onPenUpRefresh(r: RectF?) {
+            // the timer of the previous stroke: if the next one has already
+            // started, switching the quick line off now would cut it short
+            if (penIsDown) return
             // let the app's own (finished) stroke show through again
             th?.setRawDrawingRenderEnabled(false)
             super.onPenUpRefresh(r)
@@ -279,7 +298,7 @@ class PenService : Service() {
             .put("version", VERSION)
             .put("drawing", drawingOn)
             .put("why", why)
-            .put("cal", JSONArray().put(offX).put(offY))
+            .put("cal", JSONArray().put(offX).put(offY).put(k))
             .toString()
     }
 
@@ -302,14 +321,14 @@ class PenService : Service() {
             setDrawing(false)
             return
         }
-        val rects = boxes(st.optJSONArray("rects"), dpr)
-        val ex = boxes(st.optJSONArray("ex"), dpr)
+        val rects = boxes(st.optJSONArray("rects"))
+        val ex = boxes(st.optJSONArray("ex"))
         if (rects.isEmpty()) {
             why = "no page on screen"
             setDrawing(false)
             return
         }
-        val width = max(1f, (st.optDouble("w", 2.0) * dpr).toFloat())
+        val width = max(1f, (st.optDouble("w", 2.0) * k).toFloat())
         val color = try { Color.parseColor(st.optString("color", "#000000")) } catch (_: Exception) { Color.BLACK }
         val style = when (st.optString("style")) {
             "fountain" -> TouchHelper.STROKE_STYLE_FOUNTAIN
@@ -320,7 +339,9 @@ class PenService : Service() {
         }
         val key = "$rects|$ex|$width|$color|$style"
         val h = th ?: return
-        if (key != lastKey) {
+        // never change the area mid-stroke (it restarts BOOX's pen and the
+        // rest of the stroke would not show); InkPages repeats it in 1 s
+        if (key != lastKey && !(penIsDown && drawingOn)) {
             h.setStrokeWidth(width)
             h.setStrokeColor(color)
             h.setStrokeStyle(style)
@@ -335,16 +356,16 @@ class PenService : Service() {
     }
 
     // CSS px (Obsidian's viewport) -> this overlay's px
-    private fun boxes(a: JSONArray?, dpr: Double): List<Rect> {
+    private fun boxes(a: JSONArray?): List<Rect> {
         val out = ArrayList<Rect>()
         if (a == null) return out
         for (i in 0 until a.length()) {
             val b = a.optJSONArray(i) ?: continue
             if (b.length() < 4) continue
-            val l = (b.optDouble(0) * dpr).roundToInt() + offX - viewLoc[0]
-            val t = (b.optDouble(1) * dpr).roundToInt() + offY - viewLoc[1]
-            val r = (b.optDouble(2) * dpr).roundToInt() + offX - viewLoc[0]
-            val bo = (b.optDouble(3) * dpr).roundToInt() + offY - viewLoc[1]
+            val l = (b.optDouble(0) * k).roundToInt() + offX - viewLoc[0]
+            val t = (b.optDouble(1) * k).roundToInt() + offY - viewLoc[1]
+            val r = (b.optDouble(2) * k).roundToInt() + offX - viewLoc[0]
+            val bo = (b.optDouble(3) * k).roundToInt() + offY - viewLoc[1]
             if (r - l >= 4 && bo - t >= 4) out.add(Rect(l, t, r, bo))
         }
         return out
@@ -361,47 +382,116 @@ class PenService : Service() {
         return Pair(dm.widthPixels, dm.heightPixels)
     }
 
-    // Use the offset learned for this orientation, else a good guess: the
-    // status bar height if Obsidian's view is shorter than the screen by that.
+    // Use what was learned for this orientation, else a good guess: the
+    // scale from Obsidian's devicePixelRatio, or from the screen width when
+    // that clearly doesn't fit (Obsidian fills the screen but dpr says
+    // otherwise), and the status bar height on top.
     private fun ensureOffset(st: JSONObject, dpr: Double) {
         val (sw, sh) = screenSize()
         val orient = if (sw > sh) "l" else "p"
         if (orient == offOrient) return
         offOrient = orient
         lastKey = ""
-        val saved = prefs.offset(orient)
+        pairs.clear()
+        val saved = prefs.calibration(orient)
         if (saved != null) {
-            offX = saved[0]
-            offY = saved[1]
+            offX = saved.x
+            offY = saved.y
+            k = saved.k
             offLearned = true
-            offsetText = "$offX, $offY px (learned)"
+            kNote = "learned"
+            describe()
             return
         }
-        val vh = st.optDouble("vh", 0.0) * dpr
-        val vw = st.optDouble("vw", 0.0) * dpr
+        val vw = st.optDouble("vw", 0.0)
+        val vh = st.optDouble("vh", 0.0)
+        k = dpr
+        kNote = "Obsidian's devicePixelRatio"
+        if (vw > 0 && vh > 0) {
+            val kw = sw / vw
+            val fullHeight = vh * kw <= sh + 2 && sh - vh * kw <= sh * 0.15
+            if (abs(kw - dpr) / dpr > 0.08 && fullHeight) {
+                k = kw
+                kNote = "screen width (Obsidian said ${"%.2f".format(dpr)})"
+            }
+        }
         val sbId = resources.getIdentifier("status_bar_height", "dimen", "android")
         val sb = if (sbId > 0) resources.getDimensionPixelSize(sbId) else 0
-        offY = if (vh > 0 && sh - vh >= sb - 2) sb else 0
-        offX = if (vw > 0 && sw - vw > 2) ((sw - vw) / 2).roundToInt().coerceAtLeast(0) else 0
+        offY = if (vh > 0 && sh - vh * k >= sb - 2) sb else 0
+        offX = if (vw > 0 && sw - vw * k > 2) ((sw - vw * k) / 2).roundToInt().coerceAtLeast(0) else 0
         offLearned = false
-        offsetText = "$offX, $offY px (guessed)"
+        describe()
+    }
+
+    private fun describe() {
+        offsetText = "$offX, $offY px, scale ${"%.3f".format(k)} " +
+            (if (offLearned) "(learned from ${max(1, pairs.size)} touches)" else "(guessed: $kNote)")
     }
 
     // InkPages tells us where (in its viewport) and when a pen touched down;
-    // we saw the same touch on the screen: the difference is the offset.
+    // we saw the same touch on the screen. Two or more touches far enough
+    // apart give the scale too (screen = css × scale + offset).
     private fun learnOffset(d: JSONObject, dpr: Double) {
         val t = d.optLong("t", 0)
         if (rawDownAt == 0L || abs(t - rawDownAt) > 500) return
-        val ox = (rawDownX - d.optDouble("x") * dpr).roundToInt()
-        val oy = (rawDownY - d.optDouble("y") * dpr).roundToInt()
-        if (abs(ox) > 600 || abs(oy) > 600) return
         rawDownAt = 0L
-        if (abs(ox - offX) <= 2 && abs(oy - offY) <= 2 && offLearned) return
-        offX = ox
-        offY = oy
+        pairs.add(doubleArrayOf(d.optDouble("x"), d.optDouble("y"), rawDownX.toDouble(), rawDownY.toDouble()))
+        if (pairs.size > 12) pairs.removeAt(0)
+        var use: List<DoubleArray> = pairs
+        var fit = Calib.fit(use, k)
+        // drop a touch that doesn't agree with the others (paired wrongly)
+        val keep = use.filter { Calib.residual(it, fit) <= 25.0 }
+        if (keep.isNotEmpty() && keep.size < use.size) {
+            use = keep
+            fit = Calib.fit(use, k)
+            pairs.retainAll(keep.toSet())
+        }
+        val (nk, ox, oy) = fit
+        val nx = ox.roundToInt()
+        val ny = oy.roundToInt()
+        val (sw, sh) = screenSize()
+        if (abs(nx) > sw || abs(ny) > sh) return
+        val same = abs(nx - offX) <= 2 && abs(ny - offY) <= 2 && abs(nk - k) / k < 0.01
         offLearned = true
-        prefs.setOffset(offOrient, ox, oy)
-        offsetText = "$offX, $offY px (learned)"
+        if (same) { describe(); return }
+        offX = nx
+        offY = ny
+        k = nk
+        prefs.setCalibration(offOrient, nx, ny, nk)
+        describe()
         lastKey = ""
     }
+}
+
+// The maths of learning where Obsidian is on the screen (kept apart so it
+// can be tested on a computer).
+object Calib {
+    // Least squares for screen = css × k + (ox, oy), one k for both axes
+    // (square pixels). With touches too close together the scale is kept.
+    fun fit(p: List<DoubleArray>, kNow: Double): Triple<Double, Double, Double> {
+        val n = p.size.toDouble()
+        val mcx = p.sumOf { it[0] } / n
+        val mcy = p.sumOf { it[1] } / n
+        val mrx = p.sumOf { it[2] } / n
+        val mry = p.sumOf { it[3] } / n
+        var sxx = 0.0
+        var sxy = 0.0
+        var spread = 0.0
+        for (a in p) {
+            val dx = a[0] - mcx
+            val dy = a[1] - mcy
+            sxx += dx * dx + dy * dy
+            sxy += dx * (a[2] - mrx) + dy * (a[3] - mry)
+            for (b in p) spread = maxOf(spread, Math.hypot(a[0] - b[0], a[1] - b[1]))
+        }
+        var k = kNow
+        if (p.size >= 2 && spread >= 150 && sxx > 0) {
+            val f = sxy / sxx
+            if (f in 0.4..8.0) k = f
+        }
+        return Triple(k, mrx - k * mcx, mry - k * mcy)
+    }
+
+    fun residual(a: DoubleArray, f: Triple<Double, Double, Double>): Double =
+        Math.hypot(a[2] - (a[0] * f.first + f.second), a[3] - (a[1] * f.first + f.third))
 }
