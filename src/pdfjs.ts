@@ -1,8 +1,12 @@
 // Thin wrapper around pdf.js for rendering imported PDF pages to a canvas.
-// The worker is loaded from the plugin folder as a classic Web Worker blob,
-// which is the approach that works reliably on Obsidian mobile / Android.
+// The worker runs as a classic Web Worker from a blob, which is the approach
+// that works reliably on Obsidian mobile / Android. Its source is built into
+// main.js (v0.27.1): as a separate pdf.worker.js it went missing on devices
+// that get the plugin through Obsidian Sync or BRAT.
 
-import { App, normalizePath } from "obsidian";
+import { App } from "obsidian";
+import workerSource from "inkpages-pdf-worker";
+import { PDFDocument } from "pdf-lib";
 // Use the "legacy" build: it is a classic (UMD) script, so its worker can run
 // as a classic Web Worker — important for the Android WebView on Boox.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -13,29 +17,92 @@ const pdfjs: any = pdfjsLib as any;
 let workerInitialised = false;
 let workerInitError: string | null = null;
 
-export async function initPdfWorker(app: App, manifestDir: string | undefined) {
+// (app and manifestDir are no longer needed; kept so callers don't change)
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export async function initPdfWorker(_app?: App, _manifestDir?: string) {
   if (workerInitialised) return;
-  if (!manifestDir) {
-    throw new Error("Plugin directory unknown; cannot load the PDF worker.");
-  }
-  const path = normalizePath(`${manifestDir}/pdf.worker.js`);
-  const exists = await app.vault.adapter.exists(path);
-  if (!exists) {
-    workerInitError = `pdf.worker.js not found at ${path}`;
+  if (workerInitError) throw new Error(workerInitError);
+  try {
+    const blob = new Blob([workerSource], { type: "application/javascript" });
+    pdfjs.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
+    workerInitialised = true;
+  } catch (e) {
+    workerInitError = `could not start the PDF reader: ${e instanceof Error ? e.message : String(e)}`;
     throw new Error(workerInitError);
   }
-  const code = await app.vault.adapter.read(path);
-  const blob = new Blob([code], { type: "application/javascript" });
-  pdfjs.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
-  workerInitialised = true;
 }
 
 export interface LoadedPdf {
   doc: any;
   numPages: number;
+  // the PDF was damaged and was rebuilt (in memory) before opening
+  repaired?: boolean;
+}
+
+// What is wrong with these bytes, in words, if it can be seen without
+// parsing: not a PDF at all, or cut off (still copying / syncing).
+export function pdfBytesProblem(bytes: ArrayBuffer): string | null {
+  const u = new Uint8Array(bytes);
+  if (!u.length) return "the file is empty (0 bytes)";
+  const text = (a: Uint8Array) => {
+    let s = "";
+    for (let i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+    return s;
+  };
+  const head = text(u.subarray(0, Math.min(1024, u.length)));
+  if (!head.includes("%PDF-")) {
+    const t = head.replace(/^[\s\ufeff]+/, "").slice(0, 16).toLowerCase();
+    const what =
+      t.startsWith("<!doctype") || t.startsWith("<html")
+        ? "a web page — a cloud placeholder or a download error page?"
+        : t.startsWith("pk")
+        ? "a ZIP file"
+        : t.startsWith("{") || t.startsWith("[")
+        ? "a JSON file"
+        : "something else";
+    return `this file is not a PDF (it looks like ${what})`;
+  }
+  const tail = text(u.subarray(Math.max(0, u.length - 2048)));
+  if (!tail.includes("%%EOF"))
+    return "the file looks cut off (no end-of-file marker) — it may still be copying or syncing";
+  return null;
+}
+
+function isStructureError(e: unknown) {
+  const name = (e as any)?.name || "";
+  const msg = (e as any)?.message || String(e);
+  return /InvalidPDF|FormatError|XRef|MissingPDF/i.test(name) || /Invalid PDF|xref|startxref|bad XRef/i.test(msg);
 }
 
 export async function loadPdf(bytes: ArrayBuffer): Promise<LoadedPdf> {
+  try {
+    return await openPdf(bytes);
+  } catch (e) {
+    if (!isStructureError(e)) throw e;
+    // A damaged cross-reference table (common after an incomplete save by
+    // another app): pdf-lib reads the objects one by one and writes a
+    // clean copy, which pdf.js can open. Nothing is written to the vault.
+    const problem = pdfBytesProblem(bytes);
+    if (!problem || /cut off/.test(problem)) {
+      try {
+        const fixed = await PDFDocument.load(bytes.slice(0), {
+          ignoreEncryption: true,
+          throwOnInvalidObject: false,
+          updateMetadata: false,
+        });
+        const out = await fixed.save({ useObjectStreams: false });
+        const r = await openPdf(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer);
+        return { ...r, repaired: true };
+      } catch (_) {
+        /* fall through to the original error */
+      }
+    }
+    const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    throw new Error(problem ? `${msg} — ${problem}` : msg);
+  }
+}
+
+async function openPdf(bytes: ArrayBuffer): Promise<LoadedPdf> {
   // pdf.js detaches the buffer, so hand it a copy.
   const data = bytes.slice(0);
   const task = pdfjs.getDocument({

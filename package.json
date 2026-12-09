@@ -1,12 +1,12 @@
 {
   "name": "inkpages",
-  "version": "0.27.0",
+  "version": "0.27.1",
   "description": "Boox-style handwriting + PDF notes for Obsidian",
   "main": "main.js",
   "scripts": {
     "assets": "node scripts/copy-assets.mjs",
-    "dev": "npm run assets && node esbuild.config.mjs",
-    "build": "npm run assets && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
   },
   "keywords": [
     "obsidian",

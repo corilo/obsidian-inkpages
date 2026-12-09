@@ -440,8 +440,14 @@ export default class InkPagesPlugin extends Plugin {
         throw new Error(`"${pdf.name}" is empty (0 bytes)`);
       const mb = (bytes.byteLength / 1048576).toFixed(1);
       progress.setMessage(`Opening ${pdf.name} (${mb} MB)…`);
-      const { loadPdf, getPageSize } = await import("./pdfjs");
-      const loaded = await withTimeout(loadPdf(bytes), 60000, "opening the PDF timed out");
+      const { loadPdfFromVault, getPageSize } = await import("./pdfjs-vault");
+      const loaded = await withTimeout(
+        loadPdfFromVault(this.app, pdf.path, bytes, !bytesIn),
+        90000,
+        "opening the PDF timed out"
+      );
+      if (loaded.repaired)
+        new Notice(`${pdf.name} is slightly damaged; InkPages repaired it to open it (the file itself is unchanged).`, 8000);
       const pages: Page[] = [];
       const targetW = PAGE_PX.a4.w;
       for (let i = 1; i <= loaded.numPages; i++) {

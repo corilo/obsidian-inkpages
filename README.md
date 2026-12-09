@@ -120,16 +120,20 @@ InkPages/
 
 1. In your vault, create the folder:
    `<vault>/.obsidian/plugins/inkpages/`
-2. Copy these four files into it:
+2. Copy these three files into it:
    - `main.js`
    - `manifest.json`
    - `styles.css`
-   - `pdf.worker.js`
+
+   (Since v0.27.1 the PDF reader is built into `main.js`; an old
+   `pdf.worker.js` in the folder is ignored and can be deleted. It used to be
+   a fourth file, which Obsidian Sync and BRAT don't copy, so PDFs stopped
+   opening on the other device with "pdf.worker.js not found".)
 3. In Obsidian: **Settings → Community plugins** → turn **Community plugins**
    on if needed → **Reload plugins** (or restart Obsidian) → enable
    **InkPages (Boox-style Notes)**.
 
-> On the Boox, the easiest path is to put the four files into that folder using
+> On the Boox, the easiest path is to put the three files into that folder using
 > the Boox file manager (or sync them into the vault), then enable the plugin
 > in Obsidian's mobile settings.
 
@@ -503,6 +507,13 @@ Untested on hardware yet: whether NeoReader lets you *edit* ink annotations
 another app wrote, or only shows them. Writing new ink next to them works
 either way.
 
+**A PDF won't open?** InkPages repairs slightly damaged PDFs (a broken
+cross-reference table, a file cut off by an interrupted copy) in memory —
+the file in your vault is not changed — and reads a file again if it looks
+like it was still syncing. If it says *this file is not a PDF (it looks like
+a web page)*, the vault holds a cloud placeholder or an error page instead of
+the PDF: download it again.
+
 **Just want your BOOX Notes notebooks in Obsidian?** That already exists —
 the community plugins **BOOX Notes Sync** (notebooks as PDFs, from the tablet
 or BOOX cloud) and **Boox Sync** (your exported PDF/PNG notes). InkPages can
@@ -584,7 +595,7 @@ screen shows what it is using.
 ## Build from source
 ```bash
 npm install
-npm run build   # produces main.js + pdf.worker.js
+npm run build   # produces main.js (pdf.js worker included)
 ```
-Then copy `main.js`, `manifest.json`, `styles.css`, `pdf.worker.js` into your
+Then copy `main.js`, `manifest.json`, `styles.css` into your
 plugin folder as above. `npm run dev` watches and rebuilds.

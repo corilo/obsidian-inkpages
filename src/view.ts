@@ -276,6 +276,7 @@ export class InkPagesView extends TextFileView {
   private vvHandler?: () => void;
   private renderGen = 0;
   private lastPdfError: string | null = null;
+  private sourceFail: { path: string; at: number } | null = null;
   // live-canvas rect cached for the duration of one stroke (avoids a layout
   // query on every pen sample)
   private strokeRect: DOMRect | null = null;
@@ -1613,6 +1614,9 @@ export class InkPagesView extends TextFileView {
     const want = this.nb.source.path;
     if (this.sourceDoc && this.sourceDocPath === want) return this.sourceDoc;
     if (this.sourceLoad && this.sourceLoad.path === want) return this.sourceLoad.p;
+    // it just failed: don't try again for every page shown (that showed the
+    // same error ten times); after a while it does, in case sync finished
+    if (this.sourceFail && this.sourceFail.path === want && Date.now() - this.sourceFail.at < 20000) return null;
     if (this.sourceDoc) this.releaseSourceDoc(); // a different PDF was open
     const load = { path: want, p: null as unknown as Promise<any | null> };
     load.p = this.loadSourceDoc(want).then((doc) => {
@@ -1622,6 +1626,7 @@ export class InkPagesView extends TextFileView {
         return null;
       }
       this.sourceLoad = null;
+      this.sourceFail = doc ? null : { path: want, at: Date.now() };
       if (doc) {
         this.sourceDoc = doc;
         this.sourceDocPath = want;
@@ -1648,8 +1653,10 @@ export class InkPagesView extends TextFileView {
         new Notice(`InkPages: ${this.lastPdfError}`);
         return null;
       }
-      const { loadPdf } = await import("./pdfjs");
-      const loaded = await withTimeout(loadPdf(bytes), 30000, "opening the PDF timed out");
+      const { loadPdfFromVault } = await import("./pdfjs-vault");
+      const loaded = await withTimeout(loadPdfFromVault(this.app, path, bytes, true), 60000, "opening the PDF timed out");
+      if (loaded.repaired)
+        new Notice("The source PDF is slightly damaged; InkPages repaired it in memory to show it (the file is unchanged).", 8000);
       return loaded.doc;
     } catch (e) {
       console.error("InkPages: failed to open source PDF", e);

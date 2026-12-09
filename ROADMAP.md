@@ -227,6 +227,12 @@ stay as they are.
       ratio didn't match the screen), never changes the drawing area
       mid-stroke, and the pen-up refresh of one stroke no longer cuts the
       next one short.
+      v0.27.1 the PDF reader is built into main.js (a separate
+      pdf.worker.js went missing on devices that get the plugin through
+      Obsidian Sync / BRAT: "pdf.worker.js not found"); a damaged or
+      cut-off PDF is repaired in memory with pdf-lib, a file that is still
+      syncing is read again, and a file that isn't a PDF says so; a source
+      PDF that can't be opened shows its error once, not once per page.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.
