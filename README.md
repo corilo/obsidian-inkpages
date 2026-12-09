@@ -39,13 +39,20 @@ tablet), in the spirit of BOOX Notes:
   **saved views** (★) you can name and jump back to.
 - **Shapes** — straight line, rectangle, ellipse/circle, arrow, with optional
   **snapping** to the template grid and 45° angles.
+- **Hold to make a clean shape** (v0.29) — draw a line, box, circle,
+  triangle or arrow with the pen (or highlighter) and **keep the pen still
+  for a moment** before lifting: it turns into a clean shape. Lift without
+  pausing to keep it as drawn; **undo** once brings the hand-drawn one back.
+  Handwriting is left alone. Can be turned off in settings.
 - **Lasso select** — loop around strokes **and text boxes** to **move,
   resize, rotate**, duplicate, delete, **tag** or **link** them; **⋯** on the selection bar
   has **Copy**, **Cut**, **Colour** and **Bring to front / Send to back**,
   and **Paste** (bottom bar ⋯, or Ctrl/⌘+V on a PC) puts a copy on any
   page — of any notebook — at the same spot, ready to move (v0.28). (v0.27: text
   boxes and link chips are picked up too; resizing scales their font and
-  width, rotating turns their position and keeps the text upright). The bar with these actions
+  width, rotating turns their position and keeps the text upright). v0.29: the
+  **side handles** stretch in one direction only, and **rotation snaps to
+  15° steps** (0°, 45°, 90°…) with the angle shown while you turn. The bar with these actions
   appears right next to the selection, at the same size at any zoom
   (v0.22.3: before, it sat at the page's top-right corner and was off
   screen when zoomed in).
@@ -360,7 +367,14 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Shapes** → line / rectangle / ellipse / arrow, then drag. Endpoints snap
   to the template grid and lines/arrows snap to 45° (toggle in settings).
 - **Select** → draw a loop around strokes. Drag inside to move, a corner to
-  resize, the top circle to rotate; Delete / Duplicate / Done is top-right.
+  resize, a **side bar** (the white handles midway along each edge) to
+  stretch only that way, the top circle to rotate (it clicks into 15° steps
+  when you're close; the angle shows beside it). Delete / Duplicate / Done
+  is on the selection bar.
+- **Clean shapes by hand**: with the pen, draw a rough line, box, circle,
+  triangle or arrow (shaft, then the head without lifting) and hold the
+  pen still for about half a second at the end. The clean shape appears;
+  lift to keep it.
 
 **Page setup**
 - **Paper** (left rail) also sets the **page size** (A4, A5, B5, US Letter,

@@ -90,6 +90,7 @@ import {
 } from "./presets";
 import { exportNotebookToPdf } from "./export";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
+import { recognizeShape, RecShape } from "./shaperec";
 import { snapToTemplate, snapAngle } from "./snap";
 import { captureHandwrittenText } from "./capture";
 import { PagesPanel, OutlineEntry, TextPrompt } from "./pages-panel";
@@ -118,8 +119,15 @@ interface UndoCmd {
   undo: () => void;
 }
 
+type HandleId = "rot" | "tl" | "tr" | "br" | "bl" | "t" | "r" | "b" | "l";
 interface TransformState {
-  mode: "scale" | "rotate";
+  // scale: corners, keeps proportions; stretch: side handles, one axis (v0.29)
+  mode: "scale" | "rotate" | "stretch";
+  axis?: "x" | "y";
+  anchor?: number; // the opposite edge, which stays put while stretching
+  start?: number; // pointer x/y when the stretch began
+  ang?: number; // rotation shown in the chrome, degrees
+  snapped?: boolean;
   cx: number;
   cy: number;
   snapshot: number[][][];
@@ -240,6 +248,10 @@ export class InkPagesView extends TextFileView {
   private fastInk?: HTMLCanvasElement;
   private fastCtx?: CanvasRenderingContext2D;
   private fastOn = false; // the stroke in progress is drawn on the fast layer
+  // hold-to-shape (v0.29): the pen resting at the end of a stroke
+  private holdTimer: number | null = null;
+  private holdAt: number[] | null = null;
+  private snapShape: RecShape | null = null;
   private helperInk = false; // …or by the InkPages Pen app (BOOX), not by us
   private fastDirty = false; // fast layer still shows committed strokes
   private fastClearPending = false;
@@ -3228,9 +3240,48 @@ export class InkPagesView extends TextFileView {
     } else {
       this.drawing = true;
       this.cur = [];
+      this.snapShape = null;
       this.pushPoint(e);
       this.startFreeLive();
+      this.holdAt = [x, y];
+      this.armHold();
     }
+  }
+  // Restart the "pen is resting" clock; called whenever the pen moves on.
+  private armHold() {
+    if (this.holdTimer !== null) window.clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    if (this.plugin.settings.shapeHold === false || (this.tool !== "pen" && this.tool !== "highlighter")) return;
+    this.holdTimer = window.setTimeout(() => {
+      this.holdTimer = null;
+      this.trySnapShape();
+    }, 600);
+  }
+  private disarmHold() {
+    if (this.holdTimer !== null) window.clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    this.holdAt = null;
+  }
+  // The pen has rested: if the stroke looks like a shape, show the clean one.
+  // Pen-up then commits that instead of the hand-drawn ink.
+  trySnapShape(): boolean {
+    if (!this.drawing || this.snapShape || this.cur.length < 4) return false;
+    if (this.tool !== "pen" && this.tool !== "highlighter") return false;
+    const r = recognizeShape(this.cur);
+    if (!r) return false;
+    this.snapShape = r;
+    this.fastClearNow();
+    this.fastOn = false;
+    const ctx = this.liveCtx();
+    ctx.clearRect(0, 0, this.liveCanvas!.width, this.liveCanvas!.height);
+    drawStroke(ctx, {
+      tool: this.tool === "highlighter" ? "highlighter" : "pen",
+      kind: "poly",
+      color: this.color,
+      size: this.size,
+      points: r.points,
+    });
+    return true;
   }
 
   private penMove(e: PointerEvent) {
@@ -3262,8 +3313,13 @@ export class InkPagesView extends TextFileView {
     } else if (this.tool === "select") {
       this.handleSelectMove(x, y);
     } else {
-      if (!this.drawing) return;
+      if (!this.drawing || this.snapShape) return; // a snapped shape stays put
       this.ingestSamples(e);
+      const q = this.cur[this.cur.length - 1];
+      if (q && this.holdAt && Math.hypot(q[0] - this.holdAt[0], q[1] - this.holdAt[1]) > 6) {
+        this.holdAt = [q[0], q[1]];
+        this.armHold();
+      }
     }
   }
 
@@ -3320,6 +3376,8 @@ export class InkPagesView extends TextFileView {
     this.cur = [];
     this.liveIdx = 0;
     this.shapeStart = null;
+    this.disarmHold();
+    this.snapShape = null;
     this.moving = false;
     this.lasso = null;
     this.transform = null;
@@ -3330,6 +3388,9 @@ export class InkPagesView extends TextFileView {
   }
   private finishFreeStroke(p: Page) {
     this.drawing = false;
+    this.disarmHold();
+    const shape = this.snapShape;
+    this.snapShape = null;
     if (!this.cur.length) {
       this.cur = [];
       return;
@@ -3349,8 +3410,23 @@ export class InkPagesView extends TextFileView {
     this.fastOn = false;
     this.clearLive(false);
     this.commitStroke(p, stroke);
+    // a snapped shape replaces the hand-drawn stroke as a second step, so
+    // the first undo brings the hand-drawn one back
+    if (shape) this.swapInShape(p, stroke, shape.points);
     if (fast) this.fastClearSoon();
     this.showStats();
+  }
+  private swapInShape(p: Page, rough: Stroke, points: number[][]) {
+    const clean: Stroke = { tool: rough.tool, kind: "poly", color: rough.color, size: rough.size, points };
+    if (rough.layer) clean.layer = rough.layer;
+    const swap = (a: Stroke, b: Stroke) => {
+      const i = p.strokes.indexOf(a);
+      if (i >= 0) p.strokes[i] = b;
+    };
+    swap(rough, clean);
+    if (this.pageRef === p && this.ink) this.redrawInkRect(p, unionRect(strokeBounds(rough), strokeBounds(clean)));
+    this.pushUndo({ page: p, undo: () => swap(clean, rough), do: () => swap(rough, clean) });
+    this.markDirty(false);
   }
   private showStats() {
     if (!this.plugin.settings.showInputStats) {
@@ -3470,6 +3546,15 @@ export class InkPagesView extends TextFileView {
       br: [x1, y1],
       bl: [x0, y1],
       rot: [(x0 + x1) / 2, y0 - ROT_OFF / this.scale],
+      // side midpoints stretch one way; left out when the box is too small
+      // on screen to tell them from the corners
+      t: [(x0 + x1) / 2, y0],
+      r: [x1, (y0 + y1) / 2],
+      b: [(x0 + x1) / 2, y1],
+      l: [x0, (y0 + y1) / 2],
+      sidesX: (x1 - x0) * this.scale >= HANDLE * 7,
+      sidesY: (y1 - y0) * this.scale >= HANDLE * 7,
+      inner: bb,
       cx: (x0 + x1) / 2,
       cy: (y0 + y1) / 2,
     };
@@ -3479,24 +3564,37 @@ export class InkPagesView extends TextFileView {
     if (!h) return false;
     return x >= h.bb[0] && x <= h.bb[2] && y >= h.bb[1] && y <= h.bb[3];
   }
-  private hitHandle(x: number, y: number): "rot" | "tl" | "tr" | "br" | "bl" | null {
+  private hitHandle(x: number, y: number): HandleId | null {
     const h = this.handles();
     if (!h) return null;
     const r = (HANDLE * 1.8) / this.scale;
-    const near = (p: number[]) => Math.hypot(p[0] - x, p[1] - y) <= r;
-    if (near(h.rot)) return "rot";
-    if (near(h.tl)) return "tl";
-    if (near(h.tr)) return "tr";
-    if (near(h.br)) return "br";
-    if (near(h.bl)) return "bl";
-    return null;
+    const cand: [HandleId, number[]][] = [
+      ["rot", h.rot],
+      ["tl", h.tl],
+      ["tr", h.tr],
+      ["br", h.br],
+      ["bl", h.bl],
+    ];
+    if (h.sidesX) cand.push(["t", h.t], ["b", h.b]);
+    if (h.sidesY) cand.push(["l", h.l], ["r", h.r]);
+    // the nearest one wins, so close-together handles stay reachable
+    let best: HandleId | null = null;
+    let bd = r;
+    for (const [id, p] of cand) {
+      const d = Math.hypot(p[0] - x, p[1] - y);
+      if (d <= bd) {
+        bd = d;
+        best = id;
+      }
+    }
+    return best;
   }
 
   private handleSelectDown(x: number, y: number) {
     if (this.hasSel()) {
       const hh = this.hitHandle(x, y);
-      if (hh === "rot" || hh) {
-        this.startTransform(hh === "rot" ? "rotate" : "scale", x, y);
+      if (hh) {
+        this.startTransform(hh, x, y);
         return;
       }
       if (this.pointInSelBBox(x, y)) {
@@ -3582,8 +3680,9 @@ export class InkPagesView extends TextFileView {
     this.drawSelChrome();
   }
 
-  private startTransform(mode: "scale" | "rotate", x: number, y: number) {
+  private startTransform(hh: HandleId, x: number, y: number) {
     const h = this.handles()!;
+    const mode = hh === "rot" ? "rotate" : hh.length === 1 ? "stretch" : "scale";
     const snapshot = this.selection.map((s) => s.points.map((pt) => [...pt]));
     const texts = this.selTexts.map((tb) => {
       const r = this.textRect(tb);
@@ -3598,6 +3697,13 @@ export class InkPagesView extends TextFileView {
       startDist: Math.hypot(x - h.cx, y - h.cy) || 1,
       startAng: Math.atan2(y - h.cy, x - h.cx),
     };
+    if (mode === "stretch") {
+      const t = this.transform;
+      const ib = h.inner;
+      t.axis = hh === "l" || hh === "r" ? "x" : "y";
+      t.anchor = hh === "l" ? ib[2] : hh === "r" ? ib[0] : hh === "t" ? ib[3] : ib[1];
+      t.start = t.axis === "x" ? x : y;
+    }
   }
   private applyTransformMove(x: number, y: number) {
     const t = this.transform!;
@@ -3620,8 +3726,40 @@ export class InkPagesView extends TextFileView {
         tb.size = Math.max(4, Math.min(400, o.size * f));
         this.placeTextEl(tb);
       });
+    } else if (t.mode === "stretch") {
+      const a = t.anchor!;
+      const along = t.axis === "x" ? x : y;
+      let f = (along - a) / (t.start! - a || 1);
+      f = Math.max(0.05, Math.min(20, f));
+      const ix = t.axis === "x" ? 0 : 1;
+      this.selection.forEach((s, i) => {
+        s.points = t.snapshot[i].map((pt) => {
+          const q = [pt[0], pt[1], pt[2] ?? 0.5];
+          q[ix] = a + (pt[ix] - a) * f;
+          return q;
+        });
+      });
+      // text boxes: wider/narrower sideways; up/down only moves them
+      this.selTexts.forEach((tb, i) => {
+        const o = t.texts[i];
+        if (t.axis === "x") {
+          tb.x = a + (o.x - a) * f;
+          tb.w = Math.max(20, o.w * f);
+        } else {
+          tb.y = a + (o.y + o.bh / 2 - a) * f - o.bh / 2;
+        }
+        this.placeTextEl(tb);
+      });
     } else {
-      const ang = Math.atan2(y - t.cy, x - t.cx) - (t.startAng || 0);
+      let ang = Math.atan2(y - t.cy, x - t.cx) - (t.startAng || 0);
+      // snap to 15° steps when within 4° of one (0°, 45°, 90° … are easy)
+      let deg = (ang * 180) / Math.PI;
+      deg = ((deg % 360) + 540) % 360 - 180;
+      const near = Math.round(deg / 15) * 15;
+      t.snapped = Math.abs(deg - near) <= 4;
+      if (t.snapped) deg = near;
+      t.ang = Math.round(deg);
+      ang = (deg * Math.PI) / 180;
       const cos = Math.cos(ang);
       const sin = Math.sin(ang);
       this.selection.forEach((s, i) => {
@@ -3791,6 +3929,23 @@ export class InkPagesView extends TextFileView {
     const hs = HANDLE * s;
     for (const c of [h.tl, h.tr, h.br, h.bl])
       ctx.fillRect(c[0] - hs, c[1] - hs, hs * 2, hs * 2);
+    // side handles: white bars with a dark edge, to tell them from corners
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.lineWidth = 2 * s;
+    const bar = (c: number[], w: number, hh: number) => {
+      ctx.fillRect(c[0] - w, c[1] - hh, w * 2, hh * 2);
+      ctx.strokeRect(c[0] - w, c[1] - hh, w * 2, hh * 2);
+    };
+    if (h.sidesX) {
+      bar(h.t, hs * 1.4, hs * 0.6);
+      bar(h.b, hs * 1.4, hs * 0.6);
+    }
+    if (h.sidesY) {
+      bar(h.l, hs * 0.6, hs * 1.4);
+      bar(h.r, hs * 0.6, hs * 1.4);
+    }
+    ctx.restore();
     // rotate handle
     ctx.beginPath();
     ctx.moveTo(h.cx, h.bb[1]);
@@ -3799,6 +3954,20 @@ export class InkPagesView extends TextFileView {
     ctx.beginPath();
     ctx.arc(h.rot[0], h.rot[1], hs * 1.1, 0, Math.PI * 2);
     ctx.fill();
+    // while turning: the angle, boxed when it sits on a 15° step
+    const t = this.transform;
+    if (t && t.mode === "rotate" && t.ang !== undefined) {
+      const label = `${t.ang}°`;
+      ctx.font = `${16 * s}px sans-serif`;
+      const tw = ctx.measureText(label).width;
+      const lx = h.rot[0] + hs * 2;
+      const ly = h.rot[1] - hs;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(lx - 4 * s, ly - 16 * s, tw + 8 * s, 22 * s);
+      if (t.snapped) ctx.strokeRect(lx - 4 * s, ly - 16 * s, tw + 8 * s, 22 * s);
+      ctx.fillStyle = CHROME;
+      ctx.fillText(label, lx, ly);
+    }
     ctx.restore();
     if (this.selBarEl) {
       this.selBarEl.style.display = "flex";

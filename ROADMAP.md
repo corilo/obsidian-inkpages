@@ -138,12 +138,16 @@ stay as they are.
   release to return to the previous tool. v0.17: stroke / area (loop) /
   box modes, "only erase this colour" filter for every mode, clear page
   (all or one colour) with confirmation, one undo step per swipe.)*
-- [~] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
+- [x] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
   z‑order (front/back), non‑uniform resize, rotate with angle snap.
   *(v0.27: the lasso selects text boxes too. v0.28: copy / cut / paste on
-  any page or notebook, colour, front / back, Ctrl/⌘+C/X/V. Remaining:
-  non‑uniform resize, rotate with angle snap.)*
-- [ ] **9. Shape recognition** — draw a rough shape, snap it to a clean one.
+  any page or notebook, colour, front / back, Ctrl/⌘+C/X/V. v0.29: side
+  handles stretch one way; rotation snaps to 15° steps and shows the angle.)*
+- [x] **9. Shape recognition** — draw a rough shape, snap it to a clean one.
+  *(v0.29: draw with the pen or highlighter and rest the pen at the end:
+  lines (snapped to 0/45/90°), arrows, boxes, circles/ellipses, triangles
+  and four-sided shapes become clean ones; undo once brings the hand-drawn
+  stroke back. Setting: “Hold to make a clean shape”.)*
 - [ ] **10. Ruler / straight‑edge** + snapping to existing strokes & angles.
 - [x] **11. Layers** — per‑page layers with show/hide/lock/reorder.
   *(v0.22: Layers panel on the rail; add, pick, hide, lock, rename, move,
@@ -198,7 +202,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.28)
+## Already shipped (v0.1 → v0.29)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;

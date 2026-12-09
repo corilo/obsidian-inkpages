@@ -50,6 +50,7 @@ interface InkPagesSettings {
   railSide: "left" | "right";
   // a quick sideways finger swipe turns the page (when not zoomed in)
   swipePages: boolean;
+  shapeHold: boolean;
   // holding the pen's side button (or using its eraser end) erases
   penButtonErases: boolean;
   // eraser: "stroke" (touch strokes), "lasso" (draw a loop), "box" (rectangle)
@@ -109,6 +110,7 @@ const DEFAULTS: InkPagesSettings = {
   penOnly: true,
   railSide: "left",
   swipePages: true,
+  shapeHold: true,
   penButtonErases: true,
   eraserMode: "stroke",
   spreadView: false,
@@ -598,6 +600,20 @@ class InkPagesSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.swipePages).onChange(async (v) => {
           this.plugin.settings.swipePages = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Hold to make a clean shape")
+      .setDesc(
+        "Draw a line, box, circle, triangle or arrow with the pen or highlighter and keep the pen still " +
+          "for a moment at the end: it turns into a clean shape. Lift without pausing to keep it as drawn. " +
+          "Undo brings the hand-drawn one back."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.shapeHold).onChange(async (v) => {
+          this.plugin.settings.shapeHold = v;
           await this.plugin.saveSettings();
         })
       );
