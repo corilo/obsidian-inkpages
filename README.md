@@ -133,6 +133,8 @@ InkPages/
     in text boxes, link boxes and pages (`→ [[Photosynthesis]]`). Since the
     links are real wikilinks in a real note, the notebook shows up in
     **backlinks and the graph** of every note it points to
+  - **Tables**: every table with text in it, as a Markdown table under a
+    link to its page
 - Everything **outside** the generated block is yours. Write summaries, add
   links, and embed the note anywhere. The block is rewritten (only when
   something changed) a few seconds after you edit, and when the notebook
@@ -199,8 +201,8 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Top strip**: your **pen presets**, undo / redo, Export.
 - **Bottom bar**: ‹ page › · add page (pick template) · duplicate · delete ·
   zoom − / + / fit · ★ saved views.
-- **Insert** menu: link to a note, image / attachment, text box, Bible
-  verse, tag, property, date stamp.
+- **Insert** menu: link to a note, image / attachment, take a photo, table,
+  text box, Bible verse, tag, property, date stamp.
 
 **Page templates**
 - **Paper** (left rail) opens the template gallery with a live preview:
@@ -419,6 +421,34 @@ the correctly-named `inkpages/` folder — just unzip it into
 - It isn't saved with the page: tap **Ruler** again to put it away. With the
   InkPages Pen app, strokes along the ruler are drawn by InkPages itself (the
   app's quick line can't follow the edge).
+
+**Pictures: crop and camera** (v0.34)
+- **Insert → Take a photo…** opens the tablet's camera (on a computer, a
+  file picker). The photo is saved in the vault next to the notebook as
+  `Photo 2026-12-09 14.05.jpg`, scaled down to 2000 px on its long side so
+  notebooks stay small.
+- **Crop**: in **Text** mode tap ✂ on a picture's bar. Drag the frame, or its
+  corners and sides, then **Crop**. The picture keeps its size and place on
+  the page; only its edges move. The file in your vault isn't changed, so you
+  can crop again later, or tap **Whole picture** to undo the crop. Undo works
+  too. Cropped pictures show the same way in thumbnails and in the PDF export.
+
+**Tables** (v0.34; **Insert → Table…**)
+- Tap a size on the grid (up to 8 × 8). The table goes on the page you're on,
+  Text mode turns on and you can type in the first cell straight away.
+- Type in a cell; **Tab** goes to the next cell (Shift+Tab back). Tab in the
+  last cell adds a row. Long text wraps and the row grows.
+- In **Text** mode a bar sits above the table: **✥** move · **+ Row** (below
+  the cell you're in) · **+ Col** (to its right) · **− Row** · **− Col** ·
+  **H** heading row (bold, shaded) on/off · **✕** delete. Drag a column's
+  right border to make it wider or narrower. Everything can be undone.
+- In the other tools the table is part of the page: you write over it with
+  the pen as on paper. Cells are filled with the paper's colour, so ruled
+  lines don't run through the text.
+- Tables are in thumbnails and in the PDF export (as text, so it can be
+  searched and copied), and the index note lists each table as a
+  **Markdown table** under **Tables**, so Obsidian search finds what you
+  typed.
 
 **Shapes & selection**
 - **Shapes** → line / rectangle / ellipse / arrow, then drag. Endpoints snap

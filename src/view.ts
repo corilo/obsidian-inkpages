@@ -17,6 +17,7 @@ import {
   Stroke,
   TextBox,
   ImageObj,
+  TableObj,
   Tool,
   TemplateId,
   RuleSpec,
@@ -93,6 +94,8 @@ import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
 import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
 import { getThumb, putThumb, pruneThumbs, fingerprint } from "./thumbstore";
+import { CropModal, cropOf, recropBox } from "./crop-modal";
+import { newTable, renderTableEl, drawTableCanvas, TableSizeModal, TableHost, paperOf } from "./tables";
 import {
   Ruler,
   Edge,
@@ -1077,6 +1080,13 @@ export class InkPagesView extends TextFileView {
     );
     menu.addItem((i) =>
       i
+        .setTitle("Take a photo…")
+        .setIcon("camera")
+        .onClick(() => this.insertImageFlow(true))
+    );
+    menu.addItem((i) => i.setTitle("Table…").setIcon("table").onClick(() => this.insertTableFlow()));
+    menu.addItem((i) =>
+      i
         .setTitle("Text box")
         .setIcon("type")
         .onClick(() => {
@@ -1690,6 +1700,7 @@ export class InkPagesView extends TextFileView {
       c.snapshot = undefined;
       c.sig = undefined;
     }
+    for (const t of copy.tables || []) t.id = uid();
     this.nb.pages.splice(this.current + 1, 0, copy);
     this.current += 1;
     this.markDirty();
@@ -5703,6 +5714,7 @@ export class InkPagesView extends TextFileView {
       ctx.font = `${Math.round(w / 12)}px sans-serif`;
       ctx.fillText(`PDF p.${page.pdfPage ?? "?"}`, w * 0.1, h * 0.14);
     }
+    for (const t of page.tables || []) drawTableCanvas(ctx, t, paperOf(page.bgColor));
     const hiddenL = hiddenLayers(page);
     for (const st of page.strokes) if (strokeVisible(hiddenL, st)) drawStroke(ctx, st);
     ctx.textBaseline = "top";
@@ -6072,6 +6084,77 @@ export class InkPagesView extends TextFileView {
     if (!this.imageLayer) return;
     this.imageLayer.empty();
     for (const im of p.images || []) this.renderImageObject(p, im);
+    for (const t of p.tables || []) renderTableEl(this.imageLayer, t, this.tableHost(p), undefined, paperOf(p.bgColor));
+  }
+
+  // ---- tables (step 14) -------------------------------------------------------
+  private tableHost(p: Page): TableHost {
+    const redraw = () => {
+      if (p === this.pageRef) this.renderImageLayer(p);
+    };
+    return {
+      scale: () => this.scale,
+      typed: () => this.markDirty(false),
+      changed: (t, before) => {
+        const after = JSON.stringify(t);
+        const set = (json: string) => {
+          const v = JSON.parse(json) as TableObj;
+          for (const k of Object.keys(t)) delete (t as any)[k];
+          Object.assign(t, v);
+          redraw();
+        };
+        this.pushUndo({ page: p, undo: () => set(before), do: () => set(after) });
+        this.markDirty();
+      },
+      remove: (t) => {
+        const list = p.tables || [];
+        const i = list.indexOf(t);
+        if (i < 0) return;
+        list.splice(i, 1);
+        redraw();
+        this.pushUndo({
+          page: p,
+          undo: () => {
+            (p.tables || (p.tables = [])).splice(i, 0, t);
+            redraw();
+          },
+          do: () => {
+            const j = (p.tables || []).indexOf(t);
+            if (j >= 0) p.tables!.splice(j, 1);
+            redraw();
+          },
+        });
+        this.markDirty();
+      },
+    };
+  }
+  private insertTableFlow() {
+    new TableSizeModal(this.app, (rows, cols) => {
+      const p = this.pageRef;
+      if (!p) return;
+      const [vx, vy] = this.viewportTopLeft();
+      const t = newTable(vx, vy + 40, rows, cols, p.w || PAGE_PX.a4.w);
+      const list = p.tables || (p.tables = []);
+      list.push(t);
+      this.pushUndo({
+        page: p,
+        undo: () => {
+          const i = (p.tables || []).indexOf(t);
+          if (i >= 0) p.tables!.splice(i, 1);
+          if (p === this.pageRef) this.renderImageLayer(p);
+        },
+        do: () => {
+          (p.tables || (p.tables = [])).push(t);
+          if (p === this.pageRef) this.renderImageLayer(p);
+        },
+      });
+      this.setTool("text");
+      this.renderImageLayer(p);
+      this.markDirty();
+      // straight to typing in the first cell
+      const c = this.imageLayer?.querySelector<HTMLElement>(`.ip-tableobj[data-id="${t.id}"] .ip-tbl-cell`);
+      c?.focus();
+    }).open();
   }
   private renderImageObject(p: Page, im: ImageObj) {
     const el = this.imageLayer!.createDiv({ cls: "ip-imgobj" });
@@ -6079,13 +6162,21 @@ export class InkPagesView extends TextFileView {
     el.style.top = im.y + "px";
     el.style.width = im.w + "px";
     el.style.height = im.h + "px";
-    const img = el.createEl("img");
+    // the picture sits in its own clipping box, so a crop hides the cut
+    // parts without hiding the bar and handle (which hang outside the box)
+    const img = el.createDiv({ cls: "ip-img-clip" }).createEl("img");
     img.draggable = false;
     try {
       img.src = this.app.vault.adapter.getResourcePath(normalizePath(im.path));
     } catch (_) {}
+    this.placeCroppedImg(el, img, im);
     const bar = el.createDiv({ cls: "ip-img-bar" });
     const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
+    const crop = bar.createSpan({ cls: "ip-th ip-crop", text: "✂", attr: { "aria-label": "Crop" } });
+    crop.onclick = (e) => {
+      e.stopPropagation();
+      this.cropImageFlow(p, im);
+    };
     const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕" });
     const rz = el.createDiv({ cls: "ip-img-resize" });
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
@@ -6140,6 +6231,48 @@ export class InkPagesView extends TextFileView {
       handle.addEventListener("pointerup", up);
     });
   }
+  // A cropped picture: the whole picture scaled so the kept part fills the
+  // box, shifted so that part is in it (the box clips the rest).
+  private placeCroppedImg(el: HTMLElement, img: HTMLImageElement, im: ImageObj) {
+    const c = im.crop;
+    el.toggleClass("ip-cropped", !!c);
+    if (!c) {
+      img.style.cssText = "";
+      return;
+    }
+    img.style.position = "absolute";
+    img.style.width = (100 / c.w).toFixed(4) + "%";
+    img.style.height = (100 / c.h).toFixed(4) + "%";
+    img.style.left = ((-c.x / c.w) * 100).toFixed(4) + "%";
+    img.style.top = ((-c.y / c.h) * 100).toFixed(4) + "%";
+    img.style.maxWidth = "none";
+    img.style.objectFit = "fill";
+  }
+  private cropImageFlow(p: Page, im: ImageObj) {
+    let src = "";
+    try {
+      src = this.app.vault.adapter.getResourcePath(normalizePath(im.path));
+    } catch (_) {}
+    new CropModal(this.app, src, im.crop, (c) => {
+      if (!c) return;
+      const before = { x: im.x, y: im.y, w: im.w, h: im.h, crop: im.crop };
+      const whole = c.x === 0 && c.y === 0 && c.w === 1 && c.h === 1;
+      const box = recropBox(im, cropOf(im.crop), c);
+      const after = { ...box, crop: whole ? undefined : c };
+      const set = (v: typeof before) => {
+        im.x = v.x;
+        im.y = v.y;
+        im.w = v.w;
+        im.h = v.h;
+        if (v.crop) im.crop = v.crop;
+        else delete im.crop;
+        this.renderImageLayer(p);
+      };
+      set(after);
+      this.pushUndo({ page: p, undo: () => set(before), do: () => set(after) });
+      this.markDirty();
+    }).open();
+  }
   private deleteImage(p: Page, im: ImageObj) {
     const i = (p.images || []).indexOf(im);
     if (i < 0) return;
@@ -6159,10 +6292,13 @@ export class InkPagesView extends TextFileView {
     this.renderImageLayer(p);
     this.markDirty();
   }
-  private insertImageFlow() {
+  // camera: a photo taken now (the camera opens where the device has one;
+  // elsewhere it's the usual file picker), made smaller for the vault
+  private insertImageFlow(camera = false) {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
+    if (camera) input.setAttribute("capture", "environment");
     input.style.display = "none";
     input.addEventListener("change", async () => {
       const file = input.files && input.files[0];
@@ -6170,7 +6306,7 @@ export class InkPagesView extends TextFileView {
       if (!file) return;
       try {
         new Notice("Adding image…");
-        const saved = await this.saveImageToVault(file);
+        const saved = await this.saveImageToVault(file, camera ? 2000 : 0);
         if (!saved) {
           new Notice("Could not save that image.");
           return;
@@ -6217,8 +6353,10 @@ export class InkPagesView extends TextFileView {
     document.body.appendChild(input);
     input.click();
   }
+  // maxSide > 0: a bigger picture is scaled down to that and saved as JPEG
   private async saveImageToVault(
-    file: File
+    file: File,
+    maxSide = 0
   ): Promise<{ path: string; w: number; h: number } | null> {
     const buf = await file.arrayBuffer();
     const url = URL.createObjectURL(file);
@@ -6232,6 +6370,22 @@ export class InkPagesView extends TextFileView {
     const natH = imgEl?.naturalHeight || 0;
     let bytes: ArrayBuffer = buf;
     let ext = (file.name.split(".").pop() || "").toLowerCase();
+    let outW = natW,
+      outH = natH;
+    if (maxSide > 0 && imgEl && Math.max(natW, natH) > maxSide) {
+      const k = maxSide / Math.max(natW, natH);
+      outW = Math.round(natW * k);
+      outH = Math.round(natH * k);
+      const c = document.createElement("canvas");
+      c.width = outW;
+      c.height = outH;
+      c.getContext("2d")!.drawImage(imgEl, 0, 0, outW, outH);
+      const blob: Blob | null = await new Promise((res) => c.toBlob((b) => res(b), "image/jpeg", 0.85));
+      if (blob) {
+        bytes = await blob.arrayBuffer();
+        ext = "jpg";
+      }
+    }
     // pdf-lib can only embed PNG/JPEG, so re-encode anything else to PNG.
     if (ext !== "png" && ext !== "jpg" && ext !== "jpeg") {
       if (imgEl) {
@@ -6248,7 +6402,10 @@ export class InkPagesView extends TextFileView {
     }
     URL.revokeObjectURL(url);
     const folder = this.file?.parent?.path ?? "";
-    const rawBase = (file.name.replace(/\.[^.]+$/, "") || "image").replace(
+    const d = new Date();
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    const photo = `Photo ${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}.${p2(d.getMinutes())}`;
+    const rawBase = ((maxSide > 0 ? photo : "") || file.name.replace(/\.[^.]+$/, "") || "image").replace(
       /[\\/:*?"<>|]/g,
       "_"
     );
@@ -6257,7 +6414,7 @@ export class InkPagesView extends TextFileView {
       ext
     );
     await this.app.vault.createBinary(path, bytes);
-    return { path, w: natW, h: natH };
+    return { path, w: outW, h: outH };
   }
   private async uniqueVaultPath(base: string, ext: string): Promise<string> {
     let p = normalizePath(`${base}.${ext}`);
@@ -7045,6 +7202,7 @@ export class InkPagesView extends TextFileView {
       p.rule ? JSON.stringify(p.rule) : "",
       p.strokes.length,
       (p.texts || []).map((t) => t.text.length + "@" + t.x + "," + t.y).join(";"),
+      (p.tables || []).map((t) => t.cells.flat().join("").length + "@" + t.x + "," + t.y + "," + t.cols.join("/") + (t.header ? "h" : "")).join(";"),
       this.nb.source?.path ?? "",
     ].join("|");
   }

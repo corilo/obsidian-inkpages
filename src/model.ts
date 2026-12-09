@@ -121,6 +121,19 @@ export interface Clip {
   sig?: string;
 }
 
+// A typed table on a page (page-pixel coordinates). Row heights follow the
+// text in them (see tables.ts), so only the column widths are kept.
+export interface TableObj {
+  id: string;
+  x: number;
+  y: number;
+  cols: number[]; // column widths
+  cells: string[][]; // rows × columns
+  size: number; // font size
+  // the first row is a heading row (bold, shaded)
+  header?: boolean;
+}
+
 // An image/attachment placed on a page (page-pixel coordinates). `path` is the
 // vault-relative path to the image file.
 export interface ImageObj {
@@ -130,6 +143,14 @@ export interface ImageObj {
   w: number;
   h: number;
   path: string;
+  // the part of the picture shown (v0.34), as fractions of it; absent: all
+  crop?: Crop;
+}
+export interface Crop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
 }
 
 // Ruled lines drawn only inside a rectangle of a page (e.g. the blank
@@ -173,6 +194,8 @@ export interface Page {
   strokes: Stroke[];
   texts?: TextBox[];
   images?: ImageObj[];
+  // typed tables (v0.34)
+  tables?: TableObj[];
   // page-level tags and tagged handwriting selections
   tags?: string[];
   clips?: Clip[];

@@ -9,6 +9,7 @@
 // Everything outside the generated block belongs to the user and is kept.
 
 import { Notebook, Page, Stroke, Clip } from "./model";
+import { tableHasText, tableMarkdown } from "./tables";
 
 export const START = "<!-- inkpages:index:start -->";
 export const END = "<!-- inkpages:index:end -->";
@@ -107,6 +108,7 @@ export function hasIndexableContent(nb: Notebook): boolean {
   for (const p of nb.pages) {
     if (p.title || (p.tags && p.tags.length) || (p.links && p.links.length)) return true;
     if (p.clips && p.clips.some((c) => clipActive(c) && clipStrokes(p, c.id).length)) return true;
+    if ((p.tables || []).some(tableHasText)) return true;
     for (const tb of p.texts || []) {
       if (tb.link) return true;
       if ((tb.tags && tb.tags.length) || hashtagsIn(tb.text || "").length) return true;
@@ -125,6 +127,7 @@ export function buildIndexBlock(nb: Notebook, inkName: string): string {
   const pages: string[] = [];
   const tagged: string[] = [];
   const links: string[] = [];
+  const tables: string[] = [];
 
   const pageNo = new Map(nb.pages.map((p, i) => [p.id, i + 1]));
   const linkMd = (target: string) => {
@@ -154,6 +157,10 @@ export function buildIndexBlock(nb: Notebook, inkName: string): string {
       dest.push(line);
       if (c.snapshot && !c.quote) dest.push(`  ![[${c.snapshot}|260]]`);
     }
+    for (const t of p.tables || []) {
+      if (!tableHasText(t)) continue;
+      tables.push(`${pageLink(inkName, p, num)}`, "", ...tableMarkdown(t), "");
+    }
     for (const tb of p.texts || []) {
       if (tb.link) {
         links.push(`- ${pageLink(inkName, p, num)} “${excerpt(tb.text || tb.link, 60)}”${arrow([tb.link])}`);
@@ -172,7 +179,8 @@ export function buildIndexBlock(nb: Notebook, inkName: string): string {
   if (pages.length) L.push("## Pages", ...pages, "");
   if (tagged.length) L.push("## Tagged", ...tagged, "");
   if (links.length) L.push("## Links", ...links, "");
-  if (!pages.length && !tagged.length && !links.length)
+  if (tables.length) L.push("## Tables", "", ...tables);
+  if (!pages.length && !tagged.length && !links.length && !tables.length)
     L.push(`${nb.pages.length} page(s). Tag a page or a selection to list it here.`, "");
   L.push(END);
   return L.join("\n");

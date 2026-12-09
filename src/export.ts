@@ -4,7 +4,18 @@
 // No web worker is involved here, so export works even if live PDF preview
 // has trouble on a given device.
 
-import { PDFDocument, rgb, LineCapStyle, StandardFonts } from "pdf-lib";
+import {
+  PDFDocument,
+  rgb,
+  LineCapStyle,
+  StandardFonts,
+  pushGraphicsState,
+  popGraphicsState,
+  rectangle,
+  clip,
+  endPath,
+} from "pdf-lib";
+import { drawTablePdf, paperOf } from "./tables";
 import { Notebook, Page, PAGE_PT, PX_TO_PT } from "./model";
 import { geometryForPage, areaLines } from "./templates";
 import { penPathRuns, polylinePath, penOpts, pencilFlatColor } from "./ink";
@@ -144,12 +155,34 @@ async function drawPageImages(
         lower.endsWith(".jpg") || lower.endsWith(".jpeg")
           ? await out.embedJpg(bytes)
           : await out.embedPng(bytes);
+      const c = im.crop;
+      if (!c) {
+        page.drawImage(embedded, {
+          x: im.x * scale,
+          y: Hpt - (im.y + im.h) * scale,
+          width: im.w * scale,
+          height: im.h * scale,
+        });
+        continue;
+      }
+      // cropped: the whole picture, placed so the kept part fills the box,
+      // clipped to the box
+      const bx = im.x * scale,
+        by = Hpt - (im.y + im.h) * scale,
+        bw = im.w * scale,
+        bh = im.h * scale;
+      const fw = bw / c.w,
+        fh = bh / c.h;
+      page.pushOperators(pushGraphicsState(), rectangle(bx, by, bw, bh), clip(), endPath());
       page.drawImage(embedded, {
-        x: im.x * scale,
-        y: Hpt - (im.y + im.h) * scale,
-        width: im.w * scale,
-        height: im.h * scale,
+        x: bx - c.x * fw,
+        // PDF y runs up: the picture's bottom is below the box by the part
+        // cut off at the bottom
+        y: by - (1 - c.y - c.h) * fh,
+        width: fw,
+        height: fh,
       });
+      page.pushOperators(popGraphicsState());
     } catch (e) {
       console.error("InkPages export: could not embed image", im.path, e);
     }
@@ -249,6 +282,13 @@ export async function exportNotebookToPdf(
     asAnnots ? addInkAnnots(out, page, p, scale) : drawPageStrokes(page, p, scale);
   const font = await out.embedFont(StandardFonts.TimesRoman);
   const labelFont = await out.embedFont(StandardFonts.Helvetica);
+  // tables: only embedded when a page has one
+  let boldFont: any = null;
+  const tables = async (pg: any, p: Page, scale: number) => {
+    if (!p.tables || !p.tables.length) return;
+    if (!boldFont) boldFont = await out.embedFont(StandardFonts.HelveticaBold);
+    for (const t of p.tables) drawTablePdf(pg, t, scale, labelFont, boldFont, paperOf(p.bgColor));
+  };
 
   let srcDoc: any = null;
   if (sourceBytes) {
@@ -281,6 +321,7 @@ export async function exportNotebookToPdf(
         const scale = copied.getWidth() / p.w;
         drawLinesPdf(copied, areaLines(p), scale);
         await drawPageImages(out, copied, p, scale, readBinary);
+        await tables(copied, p, scale);
         ink(copied, p, scale);
         drawPageTexts(copied, p, scale, font);
         continue;
@@ -298,6 +339,7 @@ export async function exportNotebookToPdf(
     const scale = page.getWidth() / p.w;
     if (p.kind === "template") await drawTemplate(out, page, p, scale, labelFont, readBinary);
     await drawPageImages(out, page, p, scale, readBinary);
+    await tables(page, p, scale);
     ink(page, p, scale);
     drawPageTexts(page, p, scale, font);
   }

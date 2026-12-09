@@ -2150,3 +2150,176 @@
   border-radius: 6px;
   padding: 4px 8px;
 }
+
+/* v0.34: cropped pictures and the crop dialog */
+:root body .ip-img-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+:root body .ip-crop-modal .ip-crop-hint {
+  font-size: 14px;
+  margin-bottom: 10px;
+}
+:root body .ip-crop-stage {
+  position: relative;
+  margin: 0 auto;
+  touch-action: none;
+  user-select: none;
+}
+:root body .ip-crop-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+:root body .ip-crop-shade {
+  position: absolute;
+  background: rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+}
+:root body .ip-crop-frame {
+  position: absolute;
+  border: 3px solid #111;
+  box-sizing: border-box;
+  cursor: move;
+}
+:root body .ip-crop-h {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  background: #fff;
+  border: 3px solid #111;
+  box-sizing: border-box;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+:root body .ip-crop-nw { left: 0; top: 0; }
+:root body .ip-crop-n { left: 50%; top: 0; }
+:root body .ip-crop-ne { left: 100%; top: 0; }
+:root body .ip-crop-e { left: 100%; top: 50%; }
+:root body .ip-crop-se { left: 100%; top: 100%; }
+:root body .ip-crop-s { left: 50%; top: 100%; }
+:root body .ip-crop-sw { left: 0; top: 100%; }
+:root body .ip-crop-w { left: 0; top: 50%; }
+:root body .ip-crop-btns {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+:root body .ip-crop-btns .ip-spacer {
+  flex: 1;
+}
+
+/* v0.34: tables */
+:root body .ip-tableobj {
+  position: absolute;
+  pointer-events: none;
+  font-family: Helvetica, Arial, sans-serif;
+  color: #111111;
+}
+:root body .ip-img-edit .ip-tableobj {
+  pointer-events: auto;
+}
+:root body .ip-tbl {
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 0;
+}
+:root body .ip-tbl td {
+  background: var(--ip-tbl-paper, #ffffff);
+  border: 1.5px solid #111111;
+  padding: 0;
+  vertical-align: top;
+}
+:root body .ip-tbl .ip-tbl-head td {
+  background: #e6e6e6;
+  font-weight: bold;
+}
+:root body .ip-tbl-cell {
+  padding: var(--ip-tbl-pad, 10px);
+  line-height: 1.3;
+  min-height: 1.3em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+:root body .ip-tbl-cell:focus {
+  box-shadow: inset 0 0 0 3px #111111;
+}
+:root body .ip-tbl-bar {
+  display: none;
+  position: absolute;
+  top: -38px;
+  left: 0;
+  gap: 2px;
+  background: #111111;
+  border-radius: 6px;
+  padding: 2px;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: normal;
+}
+:root body .ip-img-edit .ip-tableobj .ip-tbl-bar {
+  display: flex;
+}
+:root body .ip-tbl-bar .ip-th {
+  color: #ffffff;
+  padding: 4px 9px;
+  min-width: 30px;
+  text-align: center;
+  border-radius: 4px;
+  cursor: pointer;
+}
+:root body .ip-tbl-bar .ip-th.ip-active {
+  background: #ffffff;
+  color: #111111;
+}
+:root body .ip-tbl-colrz {
+  display: none;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 18px;
+  margin-left: -9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+:root body .ip-img-edit .ip-tableobj .ip-tbl-colrz {
+  display: block;
+}
+:root body .ip-tbl-colrz::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+}
+:root body .ip-tbl-colrz:hover::after,
+:root body .ip-tbl-colrz:active::after {
+  background: #111111;
+}
+:root body .ip-tblsize-label {
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+:root body .ip-tblsize-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 40px);
+  gap: 4px;
+}
+:root body .ip-tblsize-cell {
+  width: 40px;
+  height: 40px;
+  border: 2px solid #111111;
+  border-radius: 3px;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+:root body .ip-tblsize-cell.ip-on {
+  background: #111111;
+}

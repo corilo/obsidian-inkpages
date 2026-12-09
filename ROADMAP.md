@@ -165,12 +165,17 @@ stay as they are.
   lines / a grid inside it, on this page, all pages or a range. *(v0.22)*
 
 ### Objects & media
-- [ ] **12. Insert images** — from file (and camera where available); move,
-  resize, crop. *(Partly done in v0.8: insert from file, move, resize.
-  Remaining: crop, camera.)*
-- [ ] **13. Audio notes** — record audio attached to a page (playback;
-  timestamp‑to‑ink sync if feasible).
-- [ ] **14. Tables.**
+- [x] **12. Insert images** — from file (and camera where available); move,
+  resize, crop. *(v0.8: insert from file, move, resize. v0.34: crop
+  (non-destructive: the vault file is untouched, re-crop or "Whole picture"
+  any time; same in thumbnails and PDF export) and Insert → Take a photo
+  (camera; saved scaled to 2000 px JPEG).)*
+- ~~**13. Audio notes**~~ — dropped (Dec 2026).
+- [x] **14. Tables.** *(v0.34: Insert → Table… (size grid up to 8 × 8);
+  type in cells, Tab / Shift+Tab, Tab in the last cell adds a row; rows grow
+  with wrapped text; + / − row and column, heading row, move, drag column
+  borders, delete, all undoable; ink goes over it; in thumbnails, the PDF
+  export (as real text) and the index note (Markdown tables).)*
 - [ ] **15. Links & bookmarks** — internal links between pages, page bookmarks.
   *(Links to vault notes/URLs shipped in v0.8. v0.13: link handwriting
   selections, typed words and pages to notes, URLs or other pages, which feeds
@@ -214,7 +219,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.33)
+## Already shipped (v0.1 → v0.34)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -275,6 +280,8 @@ stay as they are.
       # Tag and 🔗 Link for picked PDF words.
       v0.32 continuous scrolling; chapter counter "3/11" by the slider.
       v0.33 ruler / straight-edge; page thumbnails kept between sessions.
+      v0.34 crop pictures; Insert → Take a photo; tables. Audio notes
+      (step 13) dropped.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.
