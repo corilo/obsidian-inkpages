@@ -677,3 +677,10 @@ npm run build   # produces main.js (pdf.js worker included)
 ```
 Then copy `main.js`, `manifest.json`, `styles.css` into your
 plugin folder as above. `npm run dev` watches and rebuilds.
+
+The plugin is deliberately **just these three files**: Obsidian Sync (and
+most sync setups) only carry `main.js`, `manifest.json` and `styles.css`
+of a plugin, so a separate script (a code chunk, `pdf.worker.js`) would be
+missing on your other devices. Everything — the PDF reader and its worker
+included — is bundled into `main.js`, and `npm run build` fails if
+`main.js` would load any file of its own.
