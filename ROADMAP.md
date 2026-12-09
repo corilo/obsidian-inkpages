@@ -176,17 +176,26 @@ stay as they are.
   with wrapped text; + / − row and column, heading row, move, drag column
   borders, delete, all undoable; ink goes over it; in thumbnails, the PDF
   export (as real text) and the index note (Markdown tables).)*
-- [ ] **15. Links & bookmarks** — internal links between pages, page bookmarks.
+- [x] **15. Links & bookmarks** — internal links between pages, page bookmarks.
   *(Links to vault notes/URLs shipped in v0.8. v0.13: link handwriting
   selections, typed words and pages to notes, URLs or other pages, which feeds
-  backlinks/graph through the index note. Remaining: bookmarks.)*
+  backlinks/graph through the index note. v0.35: bookmarks — footer button,
+  ribbon on the page, marks under the slider, Pages → Bookmarks tab,
+  next/previous commands, index note section, PDF outline.)*
 
 ### Text & recognition
-- [ ] **16. Handwriting OCR** — recognize a page or a lasso selection to text;
-  search handwriting across notebooks. (Builds on the existing online
-  recognizer; offline option investigated.)
-- [ ] **17. Text box styling** — bold/italic, alignment, line spacing,
-  background highlight.
+- [x] **16. Handwriting OCR** — recognize a page or a lasso selection to text;
+  search handwriting across notebooks. *(v0.35: online (Google Input Tools,
+  asks first); strokes cut into lines and read a few at a time; lasso → Aa
+  Text (copy / add as text box / replace); page and whole-notebook reading
+  kept with the page and re-read only when its strokes change; optional
+  "Keep handwriting searchable"; Pages → Search tab; index note
+  "Handwriting" section = Obsidian search across notebooks. Offline
+  recognition still open.)*
+- [x] **17. Text box styling** — bold/italic, alignment, line spacing,
+  background highlight. *(v0.35: per box: B, I, Aa → align, spacing,
+  highlight colour, serif/sans; undoable; same in thumbnails and PDF (PDF
+  fonts: Times / Helvetica families; non-Latin characters become "?").)*
 
 ### Canvas & navigation
 - [~] **18. Infinite / expandable canvas** and vertical scroll (continuous)
@@ -219,7 +228,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.34)
+## Already shipped (v0.1 → v0.35)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;
@@ -282,6 +291,8 @@ stay as they are.
       v0.33 ruler / straight-edge; page thumbnails kept between sessions.
       v0.34 crop pictures; Insert → Take a photo; tables. Audio notes
       (step 13) dropped.
+      v0.35 bookmarks (+ PDF outline); handwriting to text + search;
+      text box styling.
 - [x] `.ink` notebooks; custom editor view; e‑ink‑optimized flat UI.
 - [x] Add / insert / duplicate / reorder / **remove** pages.
 - [x] Built‑in templates: blank, lined, narrow, grid, dots, Cornell, music.

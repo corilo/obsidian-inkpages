@@ -4,6 +4,8 @@
 //               a ⋮ menu per page (rename, insert, duplicate, move, delete)
 //   • Outline — the PDF's own table of contents, plus pages you titled
 //   • Tags    — notebook tags and the pages / handwriting carrying each tag
+//   • Bookmarks (v0.35) — bookmarked pages
+//   • Search  (v0.35) — titles, typed text, tables and recognized handwriting
 // Thumbnails are drawn lazily (only those scrolled into view, one at a time)
 // and cached by the view, so a 300-page PDF opens instantly.
 
@@ -31,10 +33,13 @@ export interface PagesPanelHost {
   move(from: number, to: number): void;
   remove(i: number): void;
   openTag(tag: string): void;
+  toggleBookmark(i: number): void;
+  // pages whose text matches (titles, text boxes, tables, handwriting)
+  search?(q: string): { index: number; where: string; snippet: string }[];
   onClosed(): void;
 }
 
-type Tab = "pages" | "outline" | "tags";
+type Tab = "pages" | "outline" | "tags" | "bookmarks" | "search";
 
 export class PagesPanel {
   el: HTMLElement;
@@ -79,6 +84,8 @@ export class PagesPanel {
     tab("pages", "layout-grid", "Pages");
     tab("outline", "list-tree", "Outline");
     tab("tags", "tag", "Tags");
+    tab("bookmarks", "bookmark", "Bookmarks");
+    if (this.host.search) tab("search", "search", "Search");
 
     this.body = this.el.createDiv({ cls: "ip-panel-body" });
   }
@@ -86,6 +93,7 @@ export class PagesPanel {
   isOpen() {
     return this.el.style.display !== "none";
   }
+  private query = "";
   open(tab?: Tab) {
     this.el.style.display = "";
     this.show(tab || this.tab);
@@ -137,6 +145,8 @@ export class PagesPanel {
     this.body.empty();
     if (t === "pages") this.renderPages();
     else if (t === "outline") void this.renderOutline();
+    else if (t === "bookmarks") this.renderBookmarks();
+    else if (t === "search") this.renderSearch();
     else this.renderTags();
   }
   private teardown() {
@@ -184,6 +194,10 @@ export class PagesPanel {
       frame.onclick = () => this.pick(i);
       const foot = cell.createDiv({ cls: "ip-th-foot" });
       foot.createSpan({ cls: "ip-th-num", text: String(i + 1) });
+      if (p.bookmark) {
+        const bm = foot.createSpan({ cls: "ip-th-bm", attr: { "aria-label": "Bookmarked" } });
+        setIcon(bm, "bookmark");
+      }
       if (p.title) foot.createSpan({ cls: "ip-th-title", text: p.title });
       const more = foot.createEl("button", { cls: "ip-th-more" });
       setIcon(more, "more-vertical");
@@ -288,6 +302,13 @@ export class PagesPanel {
           }).open();
         })
     );
+    const bm = !!this.host.pages()[i]?.bookmark;
+    m.addItem((it) =>
+      it
+        .setTitle(bm ? "Remove bookmark" : "Bookmark")
+        .setIcon("bookmark")
+        .onClick(() => this.host.toggleBookmark(i))
+    );
     m.addSeparator();
     m.addItem((it) => it.setTitle("Insert a page after").setIcon("file-plus").onClick(() => this.host.insertAfter(i)));
     m.addItem((it) => it.setTitle("Duplicate").setIcon("copy").onClick(() => this.host.duplicate(i)));
@@ -361,6 +382,94 @@ export class PagesPanel {
     }
     const total = entries.length + titled.length;
     if (total) this.body.createDiv({ cls: "ip-panel-total", text: `Total: ${total}` });
+  }
+
+  // ---- Bookmarks tab ------------------------------------------------------
+  private renderBookmarks() {
+    const pages = this.host.pages();
+    const cur = this.host.current();
+    const list = this.body.createDiv({ cls: "ip-ol" });
+    let n = 0;
+    pages.forEach((p, i) => {
+      if (!p.bookmark) return;
+      n++;
+      const r = list.createDiv({ cls: "ip-bm-row" });
+      if (i === cur) r.addClass("ip-ol-current");
+      const go = r.createEl("button", { cls: "ip-ol-row ip-bm-go" });
+      setIcon(go.createSpan({ cls: "ip-bm-ic" }), "bookmark");
+      go.createSpan({ cls: "ip-ol-title", text: p.title || `Page ${i + 1}` });
+      go.createSpan({ cls: "ip-ol-num", text: String(i + 1) });
+      go.onclick = () => this.pick(i);
+      const x = r.createEl("button", { cls: "ip-bm-del", text: "✕", attr: { "aria-label": `Remove the bookmark of page ${i + 1}` } });
+      x.onclick = () => {
+        this.host.toggleBookmark(i);
+        this.show("bookmarks");
+      };
+    });
+    if (!n)
+      list.createDiv({
+        cls: "ip-ol-empty",
+        text: "No bookmarks yet. Tap the bookmark button at the bottom of a page (or ⋮ → Bookmark in Pages).",
+      });
+    else this.body.createDiv({ cls: "ip-panel-total", text: `Total: ${n}` });
+  }
+
+  // ---- Search tab ---------------------------------------------------------
+  private renderSearch() {
+    const box = this.body.createDiv({ cls: "ip-sr-box" });
+    const inp = box.createEl("input", {
+      cls: "ip-sr-input",
+      attr: { type: "search", placeholder: "Search titles, typed text, tables, handwriting…" },
+    });
+    inp.value = this.query;
+    const out = this.body.createDiv({ cls: "ip-ol" });
+    const run = () => {
+      this.query = inp.value;
+      out.empty();
+      const q = inp.value.trim();
+      if (!q) {
+        out.createDiv({
+          cls: "ip-ol-empty",
+          text: "Handwriting is found once it has been turned into text (⋯ → Handwriting to text).",
+        });
+        return;
+      }
+      const hits = this.host.search!(q);
+      for (const h of hits.slice(0, 300)) {
+        const r = out.createEl("button", { cls: "ip-ol-row ip-sr-row" });
+        const top = r.createDiv({ cls: "ip-sr-top" });
+        top.createSpan({ cls: "ip-sr-where", text: h.where });
+        top.createSpan({ cls: "ip-ol-num", text: String(h.index + 1) });
+        const sn = r.createDiv({ cls: "ip-sr-snip" });
+        // the match in bold
+        const k = h.snippet.toLowerCase().indexOf(q.toLowerCase());
+        if (k >= 0) {
+          sn.appendChild(document.createTextNode(h.snippet.slice(0, k)));
+          sn.createEl("b", { text: h.snippet.slice(k, k + q.length) });
+          sn.appendChild(document.createTextNode(h.snippet.slice(k + q.length)));
+        } else sn.setText(h.snippet);
+        r.onclick = () => this.pick(h.index);
+      }
+      if (!hits.length) out.createDiv({ cls: "ip-ol-empty", text: "Nothing found in this notebook." });
+      else this.body.querySelector(".ip-panel-total")?.remove();
+      if (hits.length) {
+        const t = out.createDiv({ cls: "ip-panel-total", text: `${hits.length} found` });
+        t.dataset.n = String(hits.length);
+      }
+    };
+    let timer = 0;
+    inp.addEventListener("input", () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(run, 250);
+    });
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        window.clearTimeout(timer);
+        run();
+      }
+    });
+    run();
+    window.setTimeout(() => inp.focus(), 30);
   }
 
   // ---- Tags tab -----------------------------------------------------------

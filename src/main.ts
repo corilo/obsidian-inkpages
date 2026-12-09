@@ -86,6 +86,8 @@ interface InkPagesSettings {
   defaultPageSize: PageSize;
   onlineOCR: boolean;
   ocrLang: string;
+  // read pages automatically after writing (keeps handwriting searchable)
+  autoOcr: boolean;
   snapToGrid: boolean;
   // Bible
   bibleEnabled: boolean;
@@ -140,6 +142,7 @@ const DEFAULTS: InkPagesSettings = {
   defaultPageSize: "a4",
   onlineOCR: false,
   ocrLang: "en",
+  autoOcr: false,
   snapToGrid: true,
   bibleEnabled: true,
   bibleDefault: "web",
@@ -287,6 +290,25 @@ export default class InkPagesPlugin extends Plugin {
         return true;
       },
     });
+
+    const viewCmd = (id: string, name: string, run: (v: InkPagesView) => void) =>
+      this.addCommand({
+        id,
+        name,
+        checkCallback: (checking) => {
+          const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+          if (!v) return false;
+          if (!checking) run(v);
+          return true;
+        },
+      });
+    viewCmd("inkpages-bookmark", "Bookmark this page (on/off)", (v) => v.toggleBookmark());
+    viewCmd("inkpages-next-bookmark", "Go to the next bookmarked page", (v) => v.stepBookmark(1));
+    viewCmd("inkpages-prev-bookmark", "Go to the previous bookmarked page", (v) => v.stepBookmark(-1));
+    viewCmd("inkpages-search", "Search this notebook", (v) => v.openSearch());
+    viewCmd("inkpages-page-to-text", "Handwriting to text: this page", (v) => v.pageToText());
+    viewCmd("inkpages-notebook-to-text", "Handwriting to text: whole notebook (makes it searchable)", (v) => v.notebookToText());
+    viewCmd("inkpages-selection-to-text", "Handwriting to text: lasso selection", (v) => v.selectionToTextFlow());
 
     this.addCommand({
       id: "inkpages-ruler",
@@ -941,15 +963,14 @@ class InkPagesSettingTab extends PluginSettingTab {
         );
       });
 
-    containerEl.createEl("h3", { text: "Handwriting recognition (tags & properties)" });
+    containerEl.createEl("h3", { text: "Handwriting recognition" });
 
     new Setting(containerEl)
       .setName("Enable online recognition")
       .setDesc(
-        "Lets the ✍ Tag / ✍ Property tools turn your handwriting into text. " +
-          "When on, the strokes you write in the capture box are sent to " +
-          "Google Input Tools over the network. Off by default — you can always " +
-          "type the text instead."
+        "Turns handwriting into text: Handwriting to text (lasso Aa Text, ⋯ menu, commands) " +
+          "and the ✍ Tag / ✍ Property tools. When on, the pen strokes being read (their points, " +
+          "not a picture) are sent to Google Input Tools over the network. Off by default."
       )
       .addToggle((t) =>
         t.setValue(this.plugin.settings.onlineOCR).onChange(async (v) => {
@@ -968,6 +989,20 @@ class InkPagesSettingTab extends PluginSettingTab {
             this.plugin.settings.ocrLang = v.trim() || "en";
             await this.plugin.saveSettings();
           })
+      );
+
+    new Setting(containerEl)
+      .setName("Keep handwriting searchable")
+      .setDesc(
+        "Read a page again a few seconds after you stop writing on it, so Search and the index " +
+          "note (Obsidian search) always find your handwriting. Needs online recognition; sends " +
+          "every page you write on."
+      )
+      .addToggle((t) =>
+        t.setValue(!!this.plugin.settings.autoOcr).onChange(async (v) => {
+          this.plugin.settings.autoOcr = v;
+          await this.plugin.saveSettings();
+        })
       );
 
     containerEl.createEl("h3", { text: "Tags & index notes" });

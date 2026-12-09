@@ -101,7 +101,24 @@ export interface TextBox {
   link?: string;
   // tags attached to this text box (besides any #hashtags typed in it)
   tags?: string[];
+  // style (v0.35), for the whole box
+  bold?: boolean;
+  italic?: boolean;
+  align?: "left" | "center" | "right";
+  spacing?: number; // line height × font size; missing = 1.32
+  hl?: string; // highlight (background) colour
 }
+
+export const TEXT_SPACING = 1.32;
+// highlight colours for text boxes (drawn see-through, like a marker)
+export const TEXT_HL: { name: string; color: string }[] = [
+  { name: "Yellow", color: "#ffeb3b" },
+  { name: "Green", color: "#a5d6a7" },
+  { name: "Blue", color: "#90caf9" },
+  { name: "Pink", color: "#f8bbd0" },
+  { name: "Grey", color: "#c8c8c8" },
+];
+export const HL_ALPHA = 0.5;
 
 // A tagged selection of handwriting. Its member strokes carry the clip id
 // (Stroke.cid), so the clip follows them when they are moved.
@@ -119,6 +136,15 @@ export interface Clip {
   snapshot?: string;
   // signature of the member strokes when the snapshot was made
   sig?: string;
+}
+
+// Recognized handwriting of a page. `sig` says which strokes it was read
+// from, so a changed page can be read again.
+export interface PageOcr {
+  text: string;
+  sig: string;
+  lang?: string;
+  at: string; // ISO date
 }
 
 // A typed table on a page (page-pixel coordinates). Row heights follow the
@@ -196,6 +222,11 @@ export interface Page {
   images?: ImageObj[];
   // typed tables (v0.34)
   tables?: TableObj[];
+  // bookmarked (v0.35): listed in Pages → Bookmarks, the index note and the
+  // exported PDF's outline
+  bookmark?: boolean;
+  // the handwriting as text (v0.35), from online recognition
+  ocr?: PageOcr;
   // page-level tags and tagged handwriting selections
   tags?: string[];
   clips?: Clip[];

@@ -2323,3 +2323,138 @@
 :root body .ip-tblsize-cell.ip-on {
   background: #111111;
 }
+
+/* v0.35: bookmarks */
+:root body .ip-iconbtn.ip-active .svg-icon {
+  fill: currentColor; /* a filled bookmark on a bookmarked page */
+}
+:root body .ip-ribbon {
+  position: absolute;
+  top: -1px;
+  right: 6%;
+  width: 34px;
+  height: 64px;
+  background: #111111;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
+  z-index: 6;
+  pointer-events: none;
+}
+:root body .ip-scrub-track {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 60px;
+  display: flex;
+  align-items: center;
+}
+:root body .ip-scrub-track .ip-scrub-range {
+  width: 100%;
+}
+:root body .ip-scrub-marks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 7px;
+  pointer-events: none;
+}
+:root body .ip-scrub-mark {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  height: 7px;
+  margin-left: -1.5px;
+  background: #111111;
+}
+:root body.theme-dark .ip-scrub-mark {
+  background: #dddddd;
+}
+:root body .ip-th-bm {
+  display: inline-flex;
+}
+:root body .ip-th-bm .svg-icon {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+:root body .ip-bm-row {
+  display: flex;
+  align-items: stretch;
+}
+:root body .ip-bm-row .ip-bm-go {
+  flex: 1 1 auto;
+}
+:root body .ip-bm-ic .svg-icon {
+  fill: currentColor;
+}
+:root body .ip-bm-del {
+  flex: 0 0 64px;
+  min-height: 64px;
+  height: auto;
+  border-radius: 0;
+  border-bottom: 1px solid #9a9a9a !important;
+  font-size: 18px;
+}
+:root body .ip-bm-row.ip-ol-current .ip-bm-go {
+  font-weight: 700;
+}
+
+/* v0.35: search in the notebook */
+:root body .ip-sr-box {
+  padding: 14px 18px;
+  border-bottom: 1px solid #9a9a9a;
+}
+:root body .ip-sr-input {
+  width: 100%;
+  height: 44px;
+  font-size: 16px;
+}
+:root body .ip-sr-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+:root body .ip-sr-top {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+:root body .ip-sr-snip {
+  font-size: 15px;
+}
+
+/* v0.35: handwriting to text */
+:root body .ip-ocr-note {
+  font-size: 14px;
+  margin-bottom: 8px;
+}
+:root body .ip-ocr-text {
+  width: 100%;
+  font-size: 17px;
+  line-height: 1.4;
+  resize: vertical;
+}
+:root body .ip-ocr-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+:root body .ip-ocr-btns .ip-spacer {
+  flex: 1;
+}
+
+/* v0.35: text box style buttons */
+:root body .ip-text-bar .ip-tb-b {
+  font-weight: 700;
+  font-family: Georgia, serif;
+}
+:root body .ip-text-bar .ip-tb-i {
+  font-style: italic;
+  font-family: Georgia, serif;
+}
+:root body .ip-text-bar .ip-th.ip-active {
+  background: #ffffff;
+  color: #111111;
+}

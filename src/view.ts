@@ -33,6 +33,9 @@ import {
   LinedArea,
   Layer,
   BASE_LAYER,
+  TEXT_SPACING,
+  TEXT_HL,
+  HL_ALPHA,
 } from "./model";
 import { TEMPLATE_LABELS, TEMPLATE_GROUPS, drawPageAreas, linesInRect, drawLines } from "./templates";
 import { TemplateGalleryModal, ApplyScope, PageSetup } from "./templates-modal";
@@ -95,6 +98,7 @@ import { recognizeShape, RecShape } from "./shaperec";
 import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
 import { getThumb, putThumb, pruneThumbs, fingerprint } from "./thumbstore";
 import { CropModal, cropOf, recropBox } from "./crop-modal";
+import { recognizeStrokes, writingStrokes, strokesSig as ocrSig, pageOcrStale, pageHasWriting, OcrResultModal } from "./ocr";
 import { newTable, renderTableEl, drawTableCanvas, TableSizeModal, TableHost, paperOf } from "./tables";
 import {
   Ruler,
@@ -435,6 +439,7 @@ export class InkPagesView extends TextFileView {
   // affect the index note (a plain new stroke doesn't).
   private markDirty(meta = true) {
     if (this.pageRef) this.touchPage(this.pageRef);
+    this.scheduleAutoOcr();
     if (!this.savePending) this.saveSince = performance.now();
     this.savePending = true;
     this.scheduleSave(1500);
@@ -1201,7 +1206,10 @@ export class InkPagesView extends TextFileView {
     const f = root.createDiv({ cls: "ip-footer" });
     this.iconBtn(f, "chevron-left", "Previous page", () => this.step(-1));
     const scrub = f.createDiv({ cls: "ip-scrub" });
-    const range = scrub.createEl("input", { cls: "ip-scrub-range", type: "range" });
+    // the slider, with a small mark under it for every bookmarked page
+    const track = scrub.createDiv({ cls: "ip-scrub-track" });
+    const range = track.createEl("input", { cls: "ip-scrub-range", type: "range" });
+    this.scrubMarksEl = track.createDiv({ cls: "ip-scrub-marks" });
     range.setAttribute("aria-label", "Go to page");
     range.min = "1";
     range.step = "1";
@@ -1218,6 +1226,7 @@ export class InkPagesView extends TextFileView {
 
     f.createDiv({ cls: "ip-sep" });
     this.iconBtn(f, "file-plus", "Add page", (e) => this.addPageMenu(e));
+    this.bookmarkBtn = this.iconBtn(f, "bookmark", "Bookmark this page", () => this.toggleBookmark());
 
     f.createDiv({ cls: "ip-spacer" });
     this.iconBtn(f, "zoom-out", "Zoom out", () => this.zoomBtn(0.8));
@@ -1226,6 +1235,94 @@ export class InkPagesView extends TextFileView {
     this.iconBtn(f, "more-horizontal", "More: page, tags, links, view", (e) => this.footerMore(e));
     this.updateViewButtons();
   }
+  // ---- bookmarks (step 15) -----------------------------------------------------
+  private bookmarkBtn?: HTMLButtonElement;
+  private scrubMarksEl?: HTMLElement;
+  private scrubMarksKey = "";
+  // Bookmark the page (default: the one you are on) or take the bookmark off.
+  toggleBookmark(i = this.current) {
+    const p = this.nb.pages[i];
+    if (!p) return;
+    const set = (on: boolean) => {
+      if (on) p.bookmark = true;
+      else delete p.bookmark;
+      this.updateBookmarkUi();
+      this.panel?.refresh();
+    };
+    const was = !!p.bookmark;
+    set(!was);
+    this.pushUndo({ page: p, undo: () => set(was), do: () => set(!was) });
+    this.markDirty();
+    new Notice(was ? `Bookmark removed (page ${i + 1})` : `Page ${i + 1} bookmarked`);
+  }
+  // Go to the next (dir 1) / previous (-1) bookmarked page, wrapping around.
+  stepBookmark(dir: 1 | -1) {
+    const n = this.nb.pages.length;
+    for (let k = 1; k <= n; k++) {
+      const i = (((this.current + dir * k) % n) + n) % n;
+      if (this.nb.pages[i].bookmark) {
+        if (i !== this.current) this.go(i);
+        return;
+      }
+    }
+    new Notice("No bookmarked pages yet — tap the bookmark button at the bottom.");
+  }
+  // Search this notebook (Pages → Search): page titles, typed text, tables
+  // and recognized handwriting.
+  searchPages(q: string): { index: number; where: string; snippet: string }[] {
+    const needle = q.trim().toLowerCase();
+    if (!needle) return [];
+    const out: { index: number; where: string; snippet: string }[] = [];
+    const snip = (text: string, k: number) => {
+      const a = Math.max(0, k - 40),
+        b = Math.min(text.length, k + needle.length + 60);
+      return (a > 0 ? "…" : "") + text.slice(a, b).replace(/\s+/g, " ") + (b < text.length ? "…" : "");
+    };
+    const look = (i: number, where: string, text: string | undefined) => {
+      if (!text) return;
+      const k = text.toLowerCase().indexOf(needle);
+      if (k >= 0) out.push({ index: i, where, snippet: snip(text, k) });
+    };
+    this.nb.pages.forEach((p, i) => {
+      look(i, "Title", p.title);
+      for (const tb of p.texts || []) look(i, tb.link ? "Link" : "Text", tb.text || tb.link);
+      for (const t of p.tables || []) look(i, "Table", t.cells.map((r) => r.join(" | ")).join("\n"));
+      look(i, "Handwriting", p.ocr?.text);
+      for (const c of p.clips || []) look(i, "Quote", c.quote);
+    });
+    return out;
+  }
+  hasBookmarks() {
+    return this.nb.pages.some((p) => p.bookmark);
+  }
+  private updateBookmarkUi() {
+    const on = !!this.nb.pages[this.current]?.bookmark;
+    if (this.bookmarkBtn) {
+      this.bookmarkBtn.toggleClass("ip-active", on);
+      const t = on ? "Remove this page's bookmark" : "Bookmark this page";
+      this.bookmarkBtn.setAttribute("aria-label", t);
+      this.bookmarkBtn.setAttribute("title", t);
+    }
+    // a ribbon on bookmarked pages on screen
+    for (const sl of this.slots) {
+      let r = sl.wrapper.querySelector<HTMLElement>(":scope > .ip-ribbon");
+      if (sl.page.bookmark && !r) sl.wrapper.createDiv({ cls: "ip-ribbon", attr: { "aria-label": "Bookmarked" } });
+      else if (!sl.page.bookmark && r) r.remove();
+    }
+    // marks under the slider
+    const n = this.nb.pages.length;
+    const marks = this.nb.pages.map((p, i) => (p.bookmark ? i : -1)).filter((i) => i >= 0);
+    const key = n + ":" + marks.join(",");
+    if (this.scrubMarksEl && key !== this.scrubMarksKey) {
+      this.scrubMarksKey = key;
+      this.scrubMarksEl.empty();
+      if (n > 1)
+        for (const i of marks) {
+          const m = this.scrubMarksEl.createDiv({ cls: "ip-scrub-mark" });
+          m.style.left = `calc(8px + ${(i / (n - 1)).toFixed(4)} * (100% - 16px))`;
+        }
+    }
+  }
   private footerMore(evt: MouseEvent) {
     const st = this.plugin.settings;
     const m = new Menu();
@@ -1233,6 +1330,12 @@ export class InkPagesView extends TextFileView {
     m.addItem((i) => i.setTitle("Delete page").setIcon("trash-2").onClick(() => this.deletePage()));
     m.addSeparator();
     m.addItem((i) => i.setTitle("Tag this page").setIcon("hash").onClick(() => void this.tagPageFlow()));
+    m.addItem((i) => i.setTitle("Search this notebook…").setIcon("search").onClick(() => this.openSearch()));
+    m.addItem((i) => i.setTitle("Handwriting to text (this page)…").setIcon("type").onClick(() => this.pageToText()));
+    if (this.hasBookmarks()) {
+      m.addItem((i) => i.setTitle("Bookmarks…").setIcon("bookmark").onClick(() => this.openBookmarks()));
+      m.addItem((i) => i.setTitle("Next bookmark").setIcon("chevrons-right").onClick(() => this.stepBookmark(1)));
+    }
     m.addItem((i) => i.setTitle("Links of this page…").setIcon("link").onClick(() => this.pageLinkMenu(evt)));
     m.addSeparator();
     m.addItem((i) =>
@@ -1294,6 +1397,7 @@ export class InkPagesView extends TextFileView {
       (this.current + 1 === a ? sa : sb).addClass("ip-curpage");
     } else this.pageLabelEl.setText(`${this.current + 1} / ${n}`);
     this.updateChapterLabel();
+    this.updateBookmarkUi();
     if (this.scrubEl) {
       this.scrubEl.max = String(Math.max(1, n));
       this.scrubEl.value = String(this.current + 1);
@@ -4446,6 +4550,9 @@ export class InkPagesView extends TextFileView {
     bar.createEl("button", { text: "Duplicate" }).onclick = () => this.duplicateSelection();
     bar.createEl("button", { text: "# Tag" }).onclick = () => void this.tagSelectionFlow();
     bar.createEl("button", { text: "🔗 Link" }).onclick = () => void this.linkSelectionFlow();
+    const tt = bar.createEl("button", { text: "Aa Text" });
+    tt.setAttribute("aria-label", "Handwriting to text");
+    tt.onclick = () => this.selectionToTextFlow();
     const more = bar.createEl("button", { text: "⋯" });
     more.setAttribute("aria-label", "Selection: copy, cut, colour, order");
     more.onclick = (e) => this.selectionMenu(e);
@@ -5719,23 +5826,33 @@ export class InkPagesView extends TextFileView {
     for (const st of page.strokes) if (strokeVisible(hiddenL, st)) drawStroke(ctx, st);
     ctx.textBaseline = "top";
     for (const tb of page.texts || []) {
-      ctx.fillStyle = tb.color;
-      ctx.font = `${tb.size}px Georgia, serif`;
-      let yy = tb.y;
-      const lh = tb.size * 1.3;
+      ctx.font = `${tb.italic ? "italic " : ""}${tb.bold ? "bold " : ""}${tb.size}px ${tb.serif === false ? "sans-serif" : "Georgia, serif"}`;
+      const lh = tb.size * (tb.spacing || TEXT_SPACING);
+      const lines: string[] = [];
       for (const para of tb.text.split("\n")) {
         let line = "";
         for (const wd of para.split(/\s+/)) {
           const trial = line ? line + " " + wd : wd;
           if (ctx.measureText(trial).width > tb.w && line) {
-            ctx.fillText(line, tb.x, yy);
-            yy += lh;
+            lines.push(line);
             line = wd;
           } else line = trial;
         }
-        if (line) ctx.fillText(line, tb.x, yy);
-        yy += lh;
+        lines.push(line);
       }
+      if (tb.hl) {
+        ctx.globalAlpha = HL_ALPHA;
+        ctx.fillStyle = tb.hl;
+        ctx.fillRect(tb.x, tb.y, tb.w, lines.length * lh);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillStyle = tb.color;
+      lines.forEach((ln, k) => {
+        if (!ln) return;
+        const w = ctx.measureText(ln).width;
+        const dx = tb.align === "right" ? tb.w - w : tb.align === "center" ? (tb.w - w) / 2 : 0;
+        ctx.fillText(ln, tb.x + Math.max(0, dx), tb.y + k * lh + (lh - tb.size) / 2);
+      });
     }
     ctx.restore();
   }
@@ -5816,6 +5933,20 @@ export class InkPagesView extends TextFileView {
     const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
     const dec = bar.createSpan({ cls: "ip-th", text: "A−" });
     const inc = bar.createSpan({ cls: "ip-th", text: "A+" });
+    // style (v0.35): bold, italic, and the rest under Aa
+    const keep = (b: HTMLElement) => b.addEventListener("pointerdown", (e) => e.preventDefault());
+    const boldB = bar.createSpan({ cls: "ip-th ip-tb-b", text: "B", attr: { "aria-label": "Bold" } });
+    const italB = bar.createSpan({ cls: "ip-th ip-tb-i", text: "I", attr: { "aria-label": "Italic" } });
+    const styleB = bar.createSpan({ cls: "ip-th", text: "Aa", attr: { "aria-label": "Text style: alignment, spacing, highlight, font" } });
+    [boldB, italB, styleB].forEach(keep);
+    const syncStyleBtns = () => {
+      boldB.toggleClass("ip-active", !!tb.bold);
+      italB.toggleClass("ip-active", !!tb.italic);
+    };
+    boldB.onclick = () => this.styleTextBox(p, tb, { bold: !tb.bold || undefined });
+    italB.onclick = () => this.styleTextBox(p, tb, { italic: !tb.italic || undefined });
+    styleB.onclick = (e) => this.textStyleMenu(e as MouseEvent, p, tb);
+    syncStyleBtns();
     const tagB = bar.createSpan({ cls: "ip-th", text: "#" });
     tagB.setAttr("aria-label", "Tag this text");
     tagB.onclick = () => void this.tagTextBoxFlow(p, tb);
@@ -5836,8 +5967,7 @@ export class InkPagesView extends TextFileView {
     body.setAttribute("spellcheck", "false");
     body.style.fontSize = tb.size + "px";
     body.style.color = tb.color;
-    body.style.fontFamily =
-      tb.serif === false ? "sans-serif" : "Georgia, 'Times New Roman', serif";
+    applyTextStyle(body, tb);
     body.setText(tb.text);
 
     body.addEventListener("focusin", () => el.addClass("ip-text-active"));
@@ -5864,6 +5994,85 @@ export class InkPagesView extends TextFileView {
     this.attachBoxDrag(move, el, tb, "move");
     const rz = el.createDiv({ cls: "ip-text-resize" });
     this.attachBoxDrag(rz, el, tb, "resize");
+  }
+  // Change a text box's style (one undo step), keeping the caret if typing.
+  private styleTextBox(p: Page, tb: TextBox, patch: Partial<TextBox>) {
+    const keys = Object.keys(patch) as (keyof TextBox)[];
+    const before: any = {};
+    for (const k of keys) before[k] = tb[k];
+    const set = (v: any) => {
+      for (const k of keys) {
+        if (v[k] === undefined) delete (tb as any)[k];
+        else (tb as any)[k] = v[k];
+      }
+      const el = this.textEls.get(tb);
+      const body = el?.querySelector<HTMLElement>(".ip-text-body");
+      if (body) applyTextStyle(body, tb);
+      el?.querySelector(".ip-tb-b")?.toggleClass("ip-active", !!tb.bold);
+      el?.querySelector(".ip-tb-i")?.toggleClass("ip-active", !!tb.italic);
+    };
+    set(patch);
+    this.pushUndo({ page: p, undo: () => set(before), do: () => set(patch) });
+    this.markDirty();
+  }
+  private textStyleMenu(e: MouseEvent, p: Page, tb: TextBox) {
+    const m = new Menu();
+    const al = tb.align || "left";
+    for (const [a, label, icon] of [
+      ["left", "Align left", "align-left"],
+      ["center", "Centre", "align-center"],
+      ["right", "Align right", "align-right"],
+    ] as const)
+      m.addItem((i) =>
+        i
+          .setTitle(label)
+          .setIcon(icon)
+          .setChecked(al === a)
+          .onClick(() => this.styleTextBox(p, tb, { align: a === "left" ? undefined : a }))
+      );
+    m.addSeparator();
+    const sp = tb.spacing || TEXT_SPACING;
+    for (const [v, label] of [
+      [1.0, "Line spacing: tight"],
+      [TEXT_SPACING, "Line spacing: normal"],
+      [1.7, "Line spacing: 1½"],
+      [2.1, "Line spacing: double"],
+    ] as const)
+      m.addItem((i) =>
+        i
+          .setTitle(label)
+          .setChecked(Math.abs(sp - v) < 0.01)
+          .onClick(() => this.styleTextBox(p, tb, { spacing: v === TEXT_SPACING ? undefined : v }))
+      );
+    m.addSeparator();
+    m.addItem((i) =>
+      i
+        .setTitle("No highlight")
+        .setIcon("highlighter")
+        .setChecked(!tb.hl)
+        .onClick(() => this.styleTextBox(p, tb, { hl: undefined }))
+    );
+    for (const h of TEXT_HL)
+      m.addItem((i) =>
+        i
+          .setTitle(`Highlight: ${h.name}`)
+          .setChecked(tb.hl === h.color)
+          .onClick(() => this.styleTextBox(p, tb, { hl: h.color }))
+      );
+    m.addSeparator();
+    m.addItem((i) =>
+      i
+        .setTitle("Serif font")
+        .setChecked(tb.serif !== false)
+        .onClick(() => this.styleTextBox(p, tb, { serif: true }))
+    );
+    m.addItem((i) =>
+      i
+        .setTitle("Sans-serif font")
+        .setChecked(tb.serif === false)
+        .onClick(() => this.styleTextBox(p, tb, { serif: false }))
+    );
+    m.showAtMouseEvent(e);
   }
   private attachBoxDrag(
     handle: HTMLElement,
@@ -6078,6 +6287,193 @@ export class InkPagesView extends TextFileView {
     this.renderTextLayer(p);
     this.markDirty();
   }
+
+  // ---- handwriting to text (step 16) -------------------------------------------
+  // Recognition is online (Google Input Tools): ask before the first use.
+  private ocrAllowed(then: () => void) {
+    if (this.plugin.settings.onlineOCR) return then();
+    new ConfirmModal(
+      this.app,
+      "Turn on handwriting recognition?",
+      "To read handwriting, InkPages sends the pen strokes (their points, not a picture of the page) to Google's " +
+        "handwriting recognizer over the internet. You can turn it off again in Settings → InkPages.",
+      "Turn on",
+      async () => {
+        this.plugin.settings.onlineOCR = true;
+        await this.plugin.saveSettings();
+        then();
+      }
+    ).open();
+  }
+  private ocrLang() {
+    return this.plugin.settings.ocrLang || "en";
+  }
+  private addTextBoxAt(p: Page, x: number, y: number, w: number, text: string) {
+    if (!p.texts) p.texts = [];
+    const box: TextBox = { id: uid(), x: Math.round(x), y: Math.round(y), w: Math.round(w), size: this.textSize, color: this.color, text, serif: true };
+    p.texts.push(box);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        const i = p.texts!.indexOf(box);
+        if (i >= 0) p.texts!.splice(i, 1);
+        this.renderTextLayer(p);
+      },
+      do: () => {
+        p.texts!.push(box);
+        this.renderTextLayer(p);
+      },
+    });
+    this.renderTextLayer(p);
+    this.markDirty();
+    return box;
+  }
+  // Lasso selection → text: copy it, or put it on the page as a text box
+  // (beside the handwriting, or in its place).
+  selectionToTextFlow() {
+    const p = this.pageRef;
+    const strokes = writingStrokes(this.selection);
+    if (!p || !strokes.length) {
+      new Notice("Select some handwriting first (pen strokes).");
+      return;
+    }
+    this.ocrAllowed(async () => {
+      new Notice("Reading the handwriting…");
+      let text = "";
+      try {
+        text = await recognizeStrokes(strokes, this.ocrLang());
+      } catch (e) {
+        new Notice("Could not read it: " + errText(e));
+        return;
+      }
+      if (!text) {
+        new Notice("No text found in the selection.");
+        return;
+      }
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const st of strokes)
+        for (const q of st.points) {
+          x0 = Math.min(x0, q[0]);
+          y0 = Math.min(y0, q[1]);
+          x1 = Math.max(x1, q[0]);
+          y1 = Math.max(y1, q[1]);
+        }
+      const w = Math.max(240, x1 - x0);
+      new OcrResultModal(this.app, "Handwriting to text", text, "Check the text; you can correct it here.", [
+        { label: "Copy", run: (t) => void this.copyText(t, "Text") },
+        {
+          label: "Add as text box",
+          run: (t) => {
+            this.clearSelection();
+            this.addTextBoxAt(p, x0, y1 + 16, w, t);
+          },
+        },
+        {
+          label: "Replace handwriting",
+          cta: true,
+          run: (t) => {
+            this.deleteSelection();
+            this.clearSelection();
+            this.addTextBoxAt(p, x0, y0, w, t);
+          },
+        },
+      ]).open();
+    });
+  }
+  // Read a page's handwriting and keep it with the page (searchable).
+  private async readPage(p: Page): Promise<string> {
+    const text = await recognizeStrokes(p.strokes, this.ocrLang());
+    p.ocr = { text, sig: ocrSig(p.strokes), lang: this.ocrLang(), at: new Date().toISOString() };
+    return text;
+  }
+  pageToText(i = this.current) {
+    const p = this.nb.pages[i];
+    if (!p) return;
+    if (!pageHasWriting(p)) {
+      new Notice("There is no handwriting on this page.");
+      return;
+    }
+    this.ocrAllowed(async () => {
+      let text = p.ocr && !pageOcrStale(p) ? p.ocr.text : null;
+      if (text === null) {
+        new Notice(`Reading page ${i + 1}…`);
+        try {
+          text = await this.readPage(p);
+        } catch (e) {
+          new Notice("Could not read the page: " + errText(e));
+          return;
+        }
+        this.markDirty();
+      }
+      new OcrResultModal(
+        this.app,
+        `Page ${i + 1} as text`,
+        text,
+        "Kept with the page: Search (in Pages) and the index note find it. Correct it here if needed.",
+        [
+          { label: "Copy", run: (t) => void this.copyText(t, "Text") },
+          {
+            label: "Save",
+            cta: true,
+            run: (t) => {
+              if (p.ocr) p.ocr.text = t.trim();
+              this.markDirty();
+            },
+          },
+        ]
+      ).open();
+    });
+  }
+  // Every page whose handwriting changed since it was last read.
+  notebookToText() {
+    const todo = this.nb.pages.filter((p) => pageHasWriting(p) && pageOcrStale(p));
+    if (!todo.length) {
+      new Notice("All handwriting in this notebook is already read.");
+      return;
+    }
+    this.ocrAllowed(async () => {
+      const note = new Notice(`Reading handwriting: 0 / ${todo.length} pages…`, 0);
+      let ok = 0, failed = 0;
+      for (const p of todo) {
+        try {
+          await this.readPage(p);
+          ok++;
+        } catch (_) {
+          failed++;
+          if (failed >= 2 && !ok) break; // offline: stop early
+        }
+        note.setMessage?.(`Reading handwriting: ${ok + failed} / ${todo.length} pages…`);
+      }
+      note.hide?.();
+      this.markDirty();
+      new Notice(failed ? `Read ${ok} page(s); ${failed} failed (offline?).` : `Read ${ok} page(s). Search finds them now.`);
+    });
+  }
+  // Settings → "Keep handwriting searchable": a page is read again a little
+  // while after you stop writing on it.
+  private autoOcrTimer = 0;
+  private autoOcrBusy = false;
+  private scheduleAutoOcr() {
+    const st = this.plugin.settings;
+    if (!st.onlineOCR || !st.autoOcr) return;
+    window.clearTimeout(this.autoOcrTimer);
+    const p = this.pageRef;
+    if (!p) return;
+    this.autoOcrTimer = window.setTimeout(async () => {
+      if (this.autoOcrBusy || this.activePointerId !== null) return this.scheduleAutoOcr();
+      if (!pageHasWriting(p) || !pageOcrStale(p)) return;
+      this.autoOcrBusy = true;
+      try {
+        await this.readPage(p);
+        this.markDirty();
+      } catch (_) {
+        /* offline: try again after the next change */
+      } finally {
+        this.autoOcrBusy = false;
+      }
+    }, this.autoOcrDelay);
+  }
+  autoOcrDelay = 8000;
 
   // ---- images / attachments -------------------------------------------------
   private renderImageLayer(p: Page) {
@@ -7118,6 +7514,18 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- pages panel ----------------------------------------------------------
+  openSearch() {
+    if (!this.panel) return;
+    this.panel.open("search");
+    this.panelOrder = this.nb.pages.map((p) => p.id).join(",");
+    this.pagesBtn?.addClass("ip-active");
+  }
+  private openBookmarks() {
+    if (!this.panel) return;
+    this.panel.open("bookmarks");
+    this.panelOrder = this.nb.pages.map((p) => p.id).join(",");
+    this.pagesBtn?.addClass("ip-active");
+  }
   private openOverview() {
     if (!this.panel) return;
     this.panel.toggle();
@@ -7169,6 +7577,8 @@ export class InkPagesView extends TextFileView {
           () => this.removePageAt(i)
         ).open(),
       openTag: (t: string) => this.openTagSearch(t),
+      toggleBookmark: (i: number) => this.toggleBookmark(i),
+      search: (q: string) => this.searchPages(q),
       onClosed: () => this.pagesBtn?.removeClass("ip-active"),
     };
   }
@@ -7682,4 +8092,22 @@ function isCanvasBlank(c: HTMLCanvasElement): boolean {
   } catch (_) {
     return false;
   }
+}
+
+// A text box's style on screen (same rules as the PDF export and thumbnails).
+function applyTextStyle(body: HTMLElement, tb: TextBox) {
+  body.style.fontSize = tb.size + "px";
+  body.style.color = tb.color;
+  body.style.fontFamily = tb.serif === false ? "sans-serif" : "Georgia, 'Times New Roman', serif";
+  body.style.fontWeight = tb.bold ? "bold" : "";
+  body.style.fontStyle = tb.italic ? "italic" : "";
+  body.style.textAlign = tb.align && tb.align !== "left" ? tb.align : "";
+  body.style.lineHeight = tb.spacing ? String(tb.spacing) : "";
+  body.style.backgroundColor = tb.hl ? hexAlpha(tb.hl, HL_ALPHA) : "";
+}
+function hexAlpha(hex: string, a: number) {
+  let h = hex.replace("#", "");
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  const n = parseInt(h, 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }

@@ -109,6 +109,7 @@ export function hasIndexableContent(nb: Notebook): boolean {
     if (p.title || (p.tags && p.tags.length) || (p.links && p.links.length)) return true;
     if (p.clips && p.clips.some((c) => clipActive(c) && clipStrokes(p, c.id).length)) return true;
     if ((p.tables || []).some(tableHasText)) return true;
+    if (p.bookmark || (p.ocr && p.ocr.text.trim())) return true;
     for (const tb of p.texts || []) {
       if (tb.link) return true;
       if ((tb.tags && tb.tags.length) || hashtagsIn(tb.text || "").length) return true;
@@ -128,6 +129,8 @@ export function buildIndexBlock(nb: Notebook, inkName: string): string {
   const tagged: string[] = [];
   const links: string[] = [];
   const tables: string[] = [];
+  const bookmarks: string[] = [];
+  const hand: string[] = [];
 
   const pageNo = new Map(nb.pages.map((p, i) => [p.id, i + 1]));
   const linkMd = (target: string) => {
@@ -157,6 +160,17 @@ export function buildIndexBlock(nb: Notebook, inkName: string): string {
       dest.push(line);
       if (c.snapshot && !c.quote) dest.push(`  ![[${c.snapshot}|260]]`);
     }
+    if (p.bookmark) bookmarks.push(`- ${pageLink(inkName, p, p.title ? `${num} · ${excerpt(p.title, 80)}` : num)}`);
+    if (p.ocr && p.ocr.text.trim())
+      hand.push(
+        pageLink(inkName, p, p.title ? `${num} · ${excerpt(p.title, 80)}` : num),
+        ...p.ocr.text
+          .trim()
+          .split("\n")
+          .filter((l) => l.trim())
+          .map((l) => "> " + l.trim()),
+        ""
+      );
     for (const t of p.tables || []) {
       if (!tableHasText(t)) continue;
       tables.push(`${pageLink(inkName, p, num)}`, "", ...tableMarkdown(t), "");
@@ -176,11 +190,14 @@ export function buildIndexBlock(nb: Notebook, inkName: string): string {
     }
   });
 
+  if (bookmarks.length) L.push("## Bookmarks", ...bookmarks, "");
   if (pages.length) L.push("## Pages", ...pages, "");
   if (tagged.length) L.push("## Tagged", ...tagged, "");
   if (links.length) L.push("## Links", ...links, "");
   if (tables.length) L.push("## Tables", "", ...tables);
-  if (!pages.length && !tagged.length && !links.length && !tables.length)
+  // recognized handwriting: plain text, so Obsidian search finds it
+  if (hand.length) L.push("## Handwriting", "", ...hand);
+  if (!pages.length && !tagged.length && !links.length && !tables.length && !bookmarks.length && !hand.length)
     L.push(`${nb.pages.length} page(s). Tag a page or a selection to list it here.`, "");
   L.push(END);
   return L.join("\n");

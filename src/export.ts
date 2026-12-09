@@ -14,9 +14,12 @@ import {
   rectangle,
   clip,
   endPath,
+  PDFName,
+  PDFHexString,
+  PDFNull,
 } from "pdf-lib";
 import { drawTablePdf, paperOf } from "./tables";
-import { Notebook, Page, PAGE_PT, PX_TO_PT } from "./model";
+import { Notebook, Page, PAGE_PT, PX_TO_PT, TEXT_SPACING, HL_ALPHA } from "./model";
 import { geometryForPage, areaLines } from "./templates";
 import { penPathRuns, polylinePath, penOpts, pencilFlatColor } from "./ink";
 import { hiddenLayers, strokeVisible } from "./layers";
@@ -113,25 +116,58 @@ function wrapLine(font: any, text: string, size: number, maxW: number): string[]
   return out;
 }
 
-function drawPageTexts(page: any, p: Page, scale: number, font: any) {
+// Text a standard PDF font can draw (Latin letters); others become "?"
+// instead of failing the whole export.
+function safeText(font: any, s: string): string {
+  try {
+    font.widthOfTextAtSize(s, 10);
+    return s;
+  } catch (_) {
+    return Array.from(s)
+      .map((ch) => {
+        try {
+          font.widthOfTextAtSize(ch, 10);
+          return ch;
+        } catch (_) {
+          return "?";
+        }
+      })
+      .join("");
+  }
+}
+
+type FontFor = (serif: boolean, bold: boolean, italic: boolean) => Promise<any>;
+
+async function drawPageTexts(page: any, p: Page, scale: number, fontFor: FontFor) {
   const Hpt = page.getHeight();
   for (const tb of p.texts || []) {
     if (!tb.text) continue;
+    const font = await fontFor(tb.serif !== false, !!tb.bold, !!tb.italic);
     const size = Math.max(4, tb.size * scale);
     const maxW = Math.max(10, tb.w * scale);
-    const lines = wrapLine(font, tb.text, size, maxW);
-    const lineH = size * 1.32;
-    let y = Hpt - tb.y * scale - size;
+    const lines = wrapLine(font, safeText(font, tb.text), size, maxW);
+    const lineH = size * (tb.spacing || TEXT_SPACING);
     const x = tb.x * scale;
+    if (tb.hl) {
+      // the highlight behind the box, as on screen
+      const h = lines.length * lineH;
+      page.drawRectangle({ x, y: Hpt - tb.y * scale - h, width: maxW, height: h, color: hexToRgb(tb.hl), opacity: HL_ALPHA });
+    }
+    // first baseline as before v0.35 (top + size), moved by half of any
+    // extra line spacing (the browser puts half the leading above a line)
+    let y = Hpt - tb.y * scale - size - (lineH - size * TEXT_SPACING) / 2;
     for (const ln of lines) {
-      if (ln)
+      if (ln) {
+        const w = font.widthOfTextAtSize(ln, size);
+        const dx = tb.align === "right" ? maxW - w : tb.align === "center" ? (maxW - w) / 2 : 0;
         page.drawText(ln, {
-          x,
+          x: x + Math.max(0, dx),
           y,
           size,
           font,
           color: hexToRgb(tb.color),
         });
+      }
       y -= lineH;
     }
   }
@@ -282,6 +318,23 @@ export async function exportNotebookToPdf(
     asAnnots ? addInkAnnots(out, page, p, scale) : drawPageStrokes(page, p, scale);
   const font = await out.embedFont(StandardFonts.TimesRoman);
   const labelFont = await out.embedFont(StandardFonts.Helvetica);
+  // text boxes: serif / sans × bold × italic, each embedded when first used
+  const fonts = new Map<string, any>([["s00", font], ["h00", labelFont]]);
+  const fontFor: FontFor = async (serif, bold, italic) => {
+    const k = (serif ? "s" : "h") + (bold ? 1 : 0) + (italic ? 1 : 0);
+    if (!fonts.has(k)) {
+      const S = StandardFonts;
+      const name = serif
+        ? bold
+          ? italic ? S.TimesRomanBoldItalic : S.TimesRomanBold
+          : S.TimesRomanItalic
+        : bold
+          ? italic ? S.HelveticaBoldOblique : S.HelveticaBold
+          : S.HelveticaOblique;
+      fonts.set(k, await out.embedFont(name));
+    }
+    return fonts.get(k);
+  };
   // tables: only embedded when a page has one
   let boldFont: any = null;
   const tables = async (pg: any, p: Page, scale: number) => {
@@ -307,6 +360,13 @@ export async function exportNotebookToPdf(
   // book page by page made every page carry its own copy of the book's fonts
   // (a 400-page novel came out at 165 MB, too big for a tablet to save).
   const ready = await copyAllPdfPages(out, srcDoc, nb.pages);
+  // bookmarked / titled pages → the PDF's outline (bookmarks)
+  const marks: { title: string; page: any }[] = [];
+  const mark = (p: Page, pg: any) => {
+    if (!p.bookmark && !p.title) return;
+    const n = nb.pages.indexOf(p) + 1;
+    marks.push({ title: p.title ? `${p.title} (p. ${n})` : `Page ${n}`, page: pg });
+  };
 
   for (const p of nb.pages) {
     if (p.kind === "pdf" && srcDoc && p.pdfPage) {
@@ -323,7 +383,8 @@ export async function exportNotebookToPdf(
         await drawPageImages(out, copied, p, scale, readBinary);
         await tables(copied, p, scale);
         ink(copied, p, scale);
-        drawPageTexts(copied, p, scale, font);
+        await drawPageTexts(copied, p, scale, fontFor);
+        mark(p, copied);
         continue;
       } catch (e) {
         console.error("InkPages export: failed to copy PDF page", p.pdfPage, e);
@@ -341,8 +402,34 @@ export async function exportNotebookToPdf(
     await drawPageImages(out, page, p, scale, readBinary);
     await tables(page, p, scale);
     ink(page, p, scale);
-    drawPageTexts(page, p, scale, font);
+    await drawPageTexts(page, p, scale, fontFor);
+    mark(p, page);
   }
+  addOutline(out, marks);
 
   return out.save();
+}
+
+// A flat outline (the bookmarks a PDF reader lists) pointing at pages.
+export function addOutline(out: PDFDocument, items: { title: string; page: any }[]) {
+  if (!items.length) return;
+  const ctx = out.context;
+  const rootRef = ctx.nextRef();
+  const refs = items.map(() => ctx.nextRef());
+  items.forEach((it, k) => {
+    const d = ctx.obj({});
+    d.set(PDFName.of("Title"), PDFHexString.fromText(it.title));
+    d.set(PDFName.of("Parent"), rootRef);
+    d.set(PDFName.of("Dest"), ctx.obj([it.page.ref, PDFName.of("XYZ"), PDFNull, PDFNull, PDFNull]));
+    if (k > 0) d.set(PDFName.of("Prev"), refs[k - 1]);
+    if (k < items.length - 1) d.set(PDFName.of("Next"), refs[k + 1]);
+    ctx.assign(refs[k], d);
+  });
+  const root = ctx.obj({});
+  root.set(PDFName.of("Type"), PDFName.of("Outlines"));
+  root.set(PDFName.of("First"), refs[0]);
+  root.set(PDFName.of("Last"), refs[refs.length - 1]);
+  root.set(PDFName.of("Count"), ctx.obj(items.length));
+  ctx.assign(rootRef, root);
+  out.catalog.set(PDFName.of("Outlines"), rootRef);
 }

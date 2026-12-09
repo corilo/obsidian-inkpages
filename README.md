@@ -474,7 +474,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 
 **Pages panel** (tap **Pages** in the rail; **Back** or Pages again closes it)
 - It slides in over the right half, so the page stays visible on the left;
-  ⤢ makes it full width. Three tabs:
+  ⤢ makes it full width. Five tabs:
   - **Pages**: a thumbnail of every page as it really looks: the PDF page,
     the template, your handwriting and text. Only the thumbnails you scroll
     to are drawn, one at a time, and they're kept until the page changes,
@@ -488,6 +488,42 @@ the correctly-named `inkpages/` folder — just unzip it into
     (*Your page titles*), so plain notebooks get an outline too.
   - **Tags**: the notebook's tags, and every tag on a page or on tagged
     handwriting with the pages it's on (tap a number to go there).
+  - **Bookmarks** (v0.35): your bookmarked pages (with their title if they
+    have one). Tap one to go there, **✕** to take the bookmark off.
+  - **Search** (v0.35): finds words in page titles, text boxes, tables,
+    quoted PDF text and **handwriting that was turned into text** (see
+    below). Tap a result to go to its page.
+
+**Bookmarks** (v0.35)
+- Tap the **bookmark** button at the bottom (next to *Add page*) to
+  bookmark the page you're on; tap it again to take the bookmark off. A
+  bookmarked page has a black ribbon at its top corner, a mark under the
+  page slider, and a bookmark on its thumbnail.
+- **⋯ → Bookmarks…** / **Next bookmark**, the Pages panel's **Bookmarks**
+  tab, and the commands *Bookmark this page*, *Go to the next / previous
+  bookmarked page* (give them hotkeys in Settings → Hotkeys).
+- The index note lists them under **Bookmarks**, and the exported PDF gets
+  an **outline** (the bookmarks list of a PDF reader, NeoReader included)
+  with every bookmarked or titled page.
+
+**Handwriting to text** (v0.35)
+- **Select** (lasso) some handwriting → **Aa Text**. InkPages reads it and
+  shows the text to check and correct: **Copy**, **Add as text box** (under
+  the handwriting) or **Replace handwriting** (the strokes become a text box
+  in the same place; undo brings them back).
+- **⋯ → Handwriting to text (this page)…** reads the whole page, line by
+  line, and keeps the text with the page: Pages → **Search** finds it, and
+  the index note shows it under **Handwriting**, so **Obsidian's search finds
+  your handwriting across all notebooks**. Correct it in the same dialog.
+- Command *Handwriting to text: whole notebook* reads every page whose
+  handwriting changed since it was last read. Setting **Keep handwriting
+  searchable** does that by itself a few seconds after you stop writing on
+  a page.
+- Reading is done online by Google's handwriting recognizer (the same one
+  as ✍ Handwrite for tags): the first time, InkPages asks before turning it
+  on. Only pen strokes are sent (their points, not a picture); highlighter
+  strokes and ruler / shape lines are left out. Set the language in
+  Settings → InkPages → *Recognition language*.
 
 **Tags & properties**
 - **Tag a selection of handwriting**: **Select** (lasso) a few words or a
@@ -528,13 +564,22 @@ the correctly-named `inkpages/` folder — just unzip it into
   **backlinks** list the notebook (with the page), and the **graph** connects
   them.
 - Recognition is **off by default**. Flip the *Online handwriting recognition*
-  switch inside the box (or in settings) to use it. Note that it sends the ink you write in the box to
+  switch inside the box (or in settings) to use it (it also powers
+  **Handwriting to text**). Note that it sends the ink you write in the box to
   Google Input Tools. You can always just type instead.
 
 **Text boxes**
 - **Text** (left rail) → tap an empty spot to create a box and type. While the
   Text tool is active, select a box to get its toolbar: **✥** drag to move,
-  **A− / A+** font size, **✕** delete, and the corner dot resizes width.
+  **A− / A+** font size, **B** bold, **I** italic, **Aa** style, **✕**
+  delete, and the corner dot resizes width.
+- **Aa** (v0.35): align left / centre / right, line spacing (tight, normal,
+  1½, double), a see-through **highlight** behind the box (yellow, green,
+  blue, pink, grey) and serif / sans-serif font. Styles apply to the whole
+  box, can be undone, and look the same in thumbnails and the PDF export.
+  (The PDF's built-in fonts have Latin letters only: other characters, such
+  as Greek or emoji, come out as "?" in the PDF instead of stopping the
+  export.)
 - Boxes use the current colour; S/M/L set the text size when the Text tool is
   active. They render in the overview thumbnails and in the exported PDF.
 - (While the Text tool is active, finger pan/zoom is paused — switch to another
