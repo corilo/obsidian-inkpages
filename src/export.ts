@@ -216,6 +216,27 @@ async function drawTemplate(
   }
 }
 
+// PDF page number → its copy, for every PDF page the notebook uses, in one
+// batch. Empty (each page is then copied on its own) if that fails.
+// (A page used twice can't come from the same batch: both copies would share
+// one content stream, and the ink of one would show on the other.)
+export async function copyAllPdfPages(out: PDFDocument, srcDoc: any, pages: Page[]): Promise<Map<number, any>> {
+  const ready = new Map<number, any>();
+  if (!srcDoc) return ready;
+  const n = srcDoc.getPageCount();
+  const want = [
+    ...new Set(pages.filter((p) => p.kind === "pdf" && p.pdfPage && p.pdfPage <= n).map((p) => p.pdfPage!)),
+  ];
+  if (!want.length) return ready;
+  try {
+    const got = await out.copyPages(srcDoc, want.map((i) => i - 1));
+    want.forEach((i, k) => ready.set(i, got[k]));
+  } catch (e) {
+    console.error("InkPages export: copying the PDF's pages together failed; copying one by one", e);
+  }
+  return ready;
+}
+
 export async function exportNotebookToPdf(
   nb: Notebook,
   sourceBytes: ArrayBuffer | null,
@@ -241,10 +262,19 @@ export async function exportNotebookToPdf(
 
   const sizePt = PAGE_PT.a4;
 
+  // Copy all the PDF pages the notebook uses in ONE call: pdf-lib copies a
+  // page's fonts and images again for every copyPages call, so copying a
+  // book page by page made every page carry its own copy of the book's fonts
+  // (a 400-page novel came out at 165 MB, too big for a tablet to save).
+  const ready = await copyAllPdfPages(out, srcDoc, nb.pages);
+
   for (const p of nb.pages) {
     if (p.kind === "pdf" && srcDoc && p.pdfPage) {
       try {
-        const [copied] = await out.copyPages(srcDoc, [p.pdfPage - 1]);
+        // the 2nd use of a PDF page gets a copy of its own
+        let copied = ready.get(p.pdfPage);
+        if (copied) ready.delete(p.pdfPage);
+        else [copied] = await out.copyPages(srcDoc, [p.pdfPage - 1]);
         out.addPage(copied);
         // its annotations are already strokes in the notebook
         if (nb.source?.annotsImported) stripConvertedAnnots(copied);

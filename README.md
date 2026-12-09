@@ -510,6 +510,11 @@ the correctly-named `inkpages/` folder — just unzip it into
   same, but every stroke is a standard PDF *ink annotation*, so NeoReader,
   Acrobat, Xodo… can show, move and erase it. Typed text, pictures and
   templates are still drawn into the page.
+- v0.31.2: exporting a book (a PDF with embedded fonts) made a file many
+  times the size of the book (one copy of the fonts for every page), which
+  a tablet could fail to save, leaving a PDF nothing could open. The export
+  is now about the size of the book plus your ink, and if the file isn't
+  saved completely InkPages says so instead of leaving a broken PDF.
 - **Import ink written on this PDF** / **Import ink from another PDF…** turn
   the PDF's annotations into editable InkPages ink: ink → pen strokes,
   highlights → highlighter, underline / strike-out / rectangles / ellipses /

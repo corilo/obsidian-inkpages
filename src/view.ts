@@ -6954,6 +6954,17 @@ export class InkPagesView extends TextFileView {
         pdfBytes.byteOffset + pdfBytes.byteLength
       ) as ArrayBuffer;
       await this.app.vault.createBinary(outPath, ab);
+      // a write cut short (storage full, sync) leaves a PDF nothing can open
+      const st = await Promise.resolve(this.app.vault.adapter.stat?.(outPath)).catch(() => null);
+      if (st && st.size !== ab.byteLength) {
+        const mb = (n: number) => (n / 1048576).toFixed(1);
+        new Notice(
+          `The PDF wasn't saved completely (${mb(st.size)} of ${mb(ab.byteLength)} MB): ${outPath} won't open. ` +
+            "Is the storage full?",
+          15000
+        );
+        return;
+      }
       new Notice(`Exported → ${outPath}`);
       const f = this.app.vault.getAbstractFileByPath(outPath);
       if (f instanceof TFile) this.app.workspace.getLeaf(true).openFile(f);
