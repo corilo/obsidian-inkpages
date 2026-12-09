@@ -628,6 +628,13 @@ InkPages tells the app where the pages are and which pen you hold, so:
   (otherwise see-through) layer until you have rested the pen for about 2 s
   and InkPages says its ink is drawn (4 s at most); the copy also goes as
   soon as the page scrolls, zooms or turns, or you erase.
+- app 0.6.1 (with InkPages 0.31.4): the quick line no longer goes off in
+  the middle of a stroke when you write for a while without pausing.
+  InkPages kept quiet while the pen was down, and after 2.5 s of silence
+  the app thought Obsidian had gone. Now InkPages says "still here" once a
+  second while you write (without moving the area), the app never switches
+  off while the pen is down, and its copy of your strokes is only redrawn
+  between strokes.
 - **Quick line missing on part of the page?** In the notebook, bottom bar
   **⋯ → Show where instant ink works** (or the command *InkPages Pen: show
   where instant ink works*) outlines, for a few seconds, the area InkPages

@@ -47,7 +47,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.6.0"
+        const val VERSION = "0.6.1"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -77,7 +77,7 @@ class PenService : Service() {
     private var server: HelperServer? = null
     private var opened = false
     private var lastKey = ""
-    private var lastStateAt = 0L
+    @Volatile private var lastStateAt = 0L
     // user tweaks sent by InkPages (Settings → InkPages Pen)
     private var quietMs = 2500L
     private var refreshMs = 600
@@ -378,6 +378,8 @@ class PenService : Service() {
             // the timer of the previous stroke: if the next one has already
             // started, switching the quick line off now would cut it short
             if (penIsDown) return
+            // our copy of the finished strokes goes up as BOOX's own goes
+            main.post { flushKept() }
             // let the app's own (finished) stroke show through again
             th?.setRawDrawingRenderEnabled(false)
             super.onPenUpRefresh(r)
@@ -409,7 +411,9 @@ class PenService : Service() {
             c.drawPath(path, inkPaint)
         }
         inkShown = true
-        postKept()
+        // shown at the pen-up refresh (repainting this window while BOOX
+        // draws the next stroke could wipe that stroke off the screen)
+        keptDirty = true
     }
 
     private fun postKept() {
@@ -428,17 +432,28 @@ class PenService : Service() {
         if (!inkShown) return
         inkShown = false
         inkBmp?.eraseColor(Color.TRANSPARENT)
+        if (penIsDown) keptDirty = true else postKept()
+    }
+    private var keptDirty = false
+    private fun flushKept() {
+        if (!keptDirty || penIsDown) return
+        keptDirty = false
         postKept()
     }
 
     private val watchdog = object : Runnable {
         override fun run() {
+            // (in case BOOX's pen-up refresh didn't come)
+            if (keptDirty && !penIsDown && SystemClock.uptimeMillis() - lastPenUpAt > 1500) flushKept()
             if (inkShown && !penIsDown) {
                 val idle = SystemClock.uptimeMillis() - lastPenUpAt
                 val drawn = pluginInkAt >= lastPenUpWall - 100
                 if ((idle > 2000 && drawn) || idle > 4000) clearKept()
             }
-            if (drawingOn && SystemClock.uptimeMillis() - lastStateAt > quietMs) {
+            // (never in the middle of a stroke: InkPages holds its messages
+            // while the pen is down, so a long stretch of writing looked
+            // like Obsidian had gone, and the quick line went off mid-stroke)
+            if (drawingOn && !penIsDown && SystemClock.uptimeMillis() - lastStateAt > quietMs) {
                 setDrawing(false)
                 clearKept()
                 why = "InkPages went quiet (Obsidian closed or in the background)"
@@ -471,6 +486,8 @@ class PenService : Service() {
     // InkPages: "the pen went down at t (wall-clock ms): writing or erasing?"
     // BOOX's reader is usually first; give it a moment if it isn't.
     private fun penAnswer(body: String): String {
+        // InkPages asks about every stroke: it is there and writing
+        lastStateAt = SystemClock.uptimeMillis()
         val t = try { JSONObject(body).optLong("t", 0) } catch (_: Exception) { 0L }
         val near = { at: Long -> at != 0L && abs(at - t) <= 400 }
         val until = SystemClock.uptimeMillis() + 150

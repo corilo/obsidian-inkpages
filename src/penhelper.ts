@@ -125,6 +125,7 @@ export class PenHelper {
   private timer: number | null = null;
   private inflight = false;
   private lastBody = "";
+  private lastCore = ""; // lastBody without the pen-down position
   private lastSentAt = 0;
   private lastOkAt = 0;
   private failures = 0;
@@ -165,6 +166,7 @@ export class PenHelper {
     // tell the helper right away (it would also time out by itself)
     if (this.lastBody && this.connected) void this.post(JSON.stringify({ v: 1, active: false, why: "closed" }));
     this.lastBody = "";
+    this.lastCore = "";
   }
 
   // A pen touched down at this viewport point: lets the helper line its
@@ -178,11 +180,22 @@ export class PenHelper {
   }
 
   private async tick(force = false) {
-    if (this.inflight || this.busy()) return;
+    if (this.inflight) return;
+    if (this.busy()) {
+      // Mid-stroke the regions must not change, but the app still needs to
+      // hear from us: it switches itself off after `quiet` ms of silence, and
+      // when writing without pauses that silence came mid-stroke (the quick
+      // line vanished until the pen was lifted). Repeat the last state as it
+      // was (no pen-down position: that one was already sent).
+      if (this.lastCore && performance.now() - this.lastSentAt >= 1000) {
+        this.lastSentAt = performance.now();
+        await this.post(this.lastCore);
+      }
+      return;
+    }
     const st = this.getState();
-    const body = JSON.stringify(
-      st ? { v: 1, ...st, down: this.pendingDown ?? undefined } : { v: 1, active: false, why: "no notebook on screen" }
-    );
+    const core = st ? { v: 1, ...st } : { v: 1, active: false, why: "no notebook on screen" };
+    const body = JSON.stringify(st ? { ...core, down: this.pendingDown ?? undefined } : core);
     const now = performance.now();
     const changed = body !== this.lastBody;
     // back off while the helper isn't there (app not installed / stopped)
@@ -190,6 +203,7 @@ export class PenHelper {
     if (!force && !changed && now - this.lastSentAt < every) return;
     this.pendingDown = null;
     this.lastBody = body;
+    this.lastCore = JSON.stringify(core);
     this.lastSentAt = now;
     await this.post(body);
   }
