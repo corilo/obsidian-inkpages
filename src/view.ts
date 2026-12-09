@@ -5282,6 +5282,9 @@ export class InkPagesView extends TextFileView {
   }
   // (Re)render a clip's PNG snapshot when its strokes changed.
   private async ensureClipSnapshot(p: Page, c: Clip): Promise<boolean> {
+    // PDF text: the index note quotes the words (a picture of the highlight
+    // alone, without the PDF under it, would show nothing useful)
+    if (c.quote) return false;
     const strokes = clipStrokes(p, c.id);
     if (!strokes.length) return false;
     const sig = strokesSig(strokes);
@@ -6339,6 +6342,8 @@ export class InkPagesView extends TextFileView {
       this.clearWordSel(true);
     });
     btn("Highlight", "Highlight it", () => this.highlightWordSel());
+    btn("# Tag", "Tag these words", () => void this.clipWordSel("tag"));
+    btn("🔗 Link", "Link these words to a note", () => void this.clipWordSel("link"));
     btn("✕", "Close", () => this.clearWordSel(true));
     this.placeWordBar();
   }
@@ -6374,42 +6379,125 @@ export class InkPagesView extends TextFileView {
   private highlightWordSel() {
     const ws = this.wordSel;
     const p = this.pageRef;
-    if (!ws || !p || ws.page !== p) return;
+    if (!ws || !p || ws.page !== p || !this.wordSelWritable(p)) return;
+    this.markWords(p, ws);
+    this.clearWordSel();
+    this.redrawInk(p);
+    this.drawSelChrome();
+    this.markDirty();
+  }
+  private wordSelWritable(p: Page): boolean {
     if (p.layers && p.layers.length > 1) {
       const l = this.activeLayer(p);
       if (l.locked || l.hidden) {
         new Notice(`"${l.name}" is ${l.locked ? "locked" : "hidden"}. Pick another layer, or ${l.locked ? "unlock" : "show"} it, in Layers.`);
-        return;
+        return false;
       }
     }
+    return true;
+  }
+  // The highlight strokes over these words: lines already highlighted (with
+  // Highlight, a moment ago) are reused; the rest are added, as one undo step.
+  private markWords(p: Page, ws: { words: PdfWord[]; a: number; b: number }): Stroke[] {
     const st = this.plugin.settings;
     const mark = this.presets.find((x) => x.id === st.lastMarkPreset && x.tool === "highlighter") ?? this.presets.find((x) => x.tool === "highlighter");
     const color = mark?.color ?? "#fbc02d";
+    const all: Stroke[] = [];
     const added: Stroke[] = [];
     for (const b of lineBoxes(ws.words, ws.a, ws.b)) {
       const h = b[3] - b[1] + 4;
       const ym = (b[1] + b[3]) / 2;
       const xa = b[0] + h / 2 - 2;
       const xb = Math.max(xa, b[2] - h / 2 + 2);
+      const had = p.strokes.find(
+        (s) =>
+          s.tool === "highlighter" &&
+          s.kind === "poly" &&
+          s.points.length === 2 &&
+          Math.abs(s.points[0][1] - ym) < 2 &&
+          Math.abs(s.points[0][0] - xa) < 2 &&
+          Math.abs(s.points[1][0] - xb) < 2
+      );
+      if (had) {
+        all.push(had);
+        continue;
+      }
       const s: Stroke = { tool: "highlighter", kind: "poly", color, size: h, points: [[xa, ym, 0.5], [xb, ym, 0.5]] };
       if (p.layers && p.layers.length > 1) {
         const l = this.activeLayer(p);
         if (l.id !== BASE_LAYER) s.layer = l.id;
       }
       added.push(s);
+      all.push(s);
     }
     for (const s of added) insertStroke(p, s);
-    this.pushUndo({
-      page: p,
-      undo: () => {
-        p.strokes = p.strokes.filter((s) => !added.includes(s));
-      },
-      do: () => added.forEach((s) => insertStroke(p, s)),
-    });
-    this.clearWordSel();
+    if (added.length)
+      this.pushUndo({
+        page: p,
+        undo: () => {
+          p.strokes = p.strokes.filter((s) => !added.includes(s));
+        },
+        do: () => added.forEach((s) => insertStroke(p, s)),
+      });
+    return all;
+  }
+  // Tag or link the selected words of the PDF: they are highlighted and
+  // become a tagged / linked selection, like handwriting (chip on the page,
+  // listed in the index note with the words quoted).
+  private async clipWordSel(what: "tag" | "link") {
+    const ws = this.wordSel;
+    const p = this.pageRef;
+    if (!ws || !p || ws.page !== p || !this.wordSelWritable(p)) return;
+    const quote = this.selectedPdfText();
+    if (!quote) return;
+    const short = quote.length > 40 ? quote.slice(0, 39) + "…" : quote;
+    let tags: string[] = [];
+    let note: string | undefined;
+    let target: string | null = null;
+    if (what === "tag") {
+      const r = await editTags(this.app, this.plugin, {
+        title: `Tag “${short}”`,
+        tags: [],
+        withNote: true,
+        suggestions: this.notebookTags(),
+        removable: false,
+      });
+      if (!r || !r.tags.length) return;
+      tags = r.tags;
+      note = r.note;
+    } else {
+      target = await this.pickLink(`Link “${short}” to…`);
+      if (!target) return;
+    }
+    if (this.pageRef !== p || !this.nb.pages.includes(p)) return;
+    const strokes = this.markWords(p, ws);
+    // the same words tagged / linked before: add to that selection
+    const shared = (strokes[0]?.cid || []).find(
+      (id) => strokes.every((s) => s.cid?.includes(id)) && clipStrokes(p, id).length === strokes.length
+    );
+    let c = shared ? (p.clips || []).find((x) => x.id === shared) : undefined;
+    if (!c) {
+      c = { id: uid(), tags: [], quote, created: new Date().toISOString() };
+      (p.clips ?? (p.clips = [])).push(c);
+      for (const s of strokes) (s.cid ?? (s.cid = [])).push(c.id);
+    }
+    if (tags.length) c.tags = [...new Set([...c.tags, ...tags])];
+    if (note) c.note = c.note ? c.note + "\n" + note : note;
+    if (target) {
+      const ls = c.links ?? (c.links = []);
+      if (!ls.includes(target)) ls.push(target);
+    }
+    new Notice(
+      target
+        ? `Linked “${short}” to ${this.linkText(target)} — tap 🔗 above it to open.`
+        : `Tagged “${short}” ${tags.map((t) => "#" + t).join(" ")} — listed in the index note.`
+    );
+    if (this.wordSel === ws) this.clearWordSel();
     this.redrawInk(p);
     this.drawSelChrome();
+    this.renderClipLayer(p);
     this.markDirty();
+    await this.syncIndexNow();
   }
 
   // ---- lined areas -------------------------------------------------------------

@@ -37,8 +37,11 @@ tablet), in the spirit of BOOX Notes:
   empty layer). The bar above the words has **Define** (the meaning, from
   the Free Dictionary API / Wiktionary: online, and only the word is sent),
   **Copy**, and **Highlight** (a marker stroke over the words, on the
-  current layer, one undo step). Works on PDFs that contain text; scanned
-  pages have none to pick.
+  current layer, one undo step), **# Tag** and **🔗 Link** (v0.31.3: the
+  words are highlighted and become a tagged / linked selection, like
+  handwriting: a chip on the page, and a line in the index note that
+  quotes the words, with your note; the same words again add to it).
+  Works on PDFs that contain text; scanned pages have none to pick.
 - **Pages to the next chapter** (v0.31) — on a PDF with a table of
   contents, under the page number: “3 pages to next chapter” (or to the
   end, in the last chapter). Tap it to open the outline. Pages you added

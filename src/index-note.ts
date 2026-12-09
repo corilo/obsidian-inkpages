@@ -148,10 +148,11 @@ export function buildIndexBlock(nb: Notebook, inkName: string): string {
     for (const c of p.clips || []) {
       if (!clipActive(c) || !clipStrokes(p, c.id).length) continue;
       let line = `- ${clipLink(inkName, c, num)}${c.tags.length ? " " + tagStr(c.tags) : ""}${arrow(c.links)}`;
+      if (c.quote) line += ` “${excerpt(c.quote, 240)}”`;
       if (c.note) line += ` · ${excerpt(c.note)}`;
       const dest = c.tags.length ? tagged : links;
       dest.push(line);
-      if (c.snapshot) dest.push(`  ![[${c.snapshot}|260]]`);
+      if (c.snapshot && !c.quote) dest.push(`  ![[${c.snapshot}|260]]`);
     }
     for (const tb of p.texts || []) {
       if (tb.link) {

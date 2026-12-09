@@ -111,6 +111,9 @@ export interface Clip {
   // link targets: note link text, "https://…", or "#p=<page id>"
   links?: string[];
   note?: string;
+  // the PDF's own words, when the selection is text of the PDF (highlighted
+  // by the clip's strokes): shown in the index note instead of a snapshot
+  quote?: string;
   created: string; // ISO date
   // vault path of the PNG snapshot shown in the index note
   snapshot?: string;
