@@ -51,6 +51,9 @@ interface InkPagesSettings {
   // a quick sideways finger swipe turns the page (when not zoomed in)
   swipePages: boolean;
   shapeHold: boolean;
+  scrollPages: boolean;
+  // the page each notebook was last on (v0.30): path -> page id + index
+  lastPages: Record<string, { id: string; i: number }>;
   // holding the pen's side button (or using its eraser end) erases
   penButtonErases: boolean;
   // eraser: "stroke" (touch strokes), "lasso" (draw a loop), "box" (rectangle)
@@ -111,6 +114,8 @@ const DEFAULTS: InkPagesSettings = {
   railSide: "left",
   swipePages: true,
   shapeHold: true,
+  scrollPages: true,
+  lastPages: {},
   penButtonErases: true,
   eraserMode: "stroke",
   spreadView: false,
@@ -230,6 +235,12 @@ export default class InkPagesPlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on("rename", async (file, oldPath) => {
         if (!(file instanceof TFile) || file.extension !== "ink") return;
+        const lp = this.settings.lastPages;
+        if (lp && lp[oldPath]) {
+          lp[file.path] = lp[oldPath];
+          delete lp[oldPath];
+          this.saveLastPagesSoon();
+        }
         const oldMd = oldPath.replace(/\.ink$/i, ".md");
         const newMd = file.path.replace(/\.ink$/i, ".md");
         const md = this.app.vault.getAbstractFileByPath(oldMd);
@@ -364,6 +375,31 @@ export default class InkPagesPlugin extends Plugin {
   }
   async saveSettings() {
     await this.saveData(this.settings);
+  }
+
+  // ---- last page per notebook --------------------------------------------------
+  // Kept in the plugin's data, not in the notebook: turning a page must not
+  // rewrite (and sync) the notebook file.
+  private lastPagesTimer: number | null = null;
+  lastPageOf(path: string): { id: string; i: number } | null {
+    return this.settings.lastPages?.[path] ?? null;
+  }
+  rememberPage(path: string, id: string, i: number) {
+    const lp = (this.settings.lastPages ||= {});
+    const cur = lp[path];
+    if (cur && cur.id === id && cur.i === i) return;
+    delete lp[path]; // re-insert: the most recent ones are last
+    lp[path] = { id, i };
+    const keys = Object.keys(lp);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete lp[k];
+    this.saveLastPagesSoon();
+  }
+  private saveLastPagesSoon() {
+    if (this.lastPagesTimer !== null) window.clearTimeout(this.lastPagesTimer);
+    this.lastPagesTimer = window.setTimeout(() => {
+      this.lastPagesTimer = null;
+      void this.saveSettings();
+    }, 2000);
   }
 
   // ---- notebook creation ----------------------------------------------------
@@ -601,6 +637,19 @@ class InkPagesSettingTab extends PluginSettingTab {
       .addToggle((t) =>
         t.setValue(this.plugin.settings.swipePages).onChange(async (v) => {
           this.plugin.settings.swipePages = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Scroll past a page to turn it")
+      .setDesc(
+        "Scrolling (finger or mouse wheel) well past the bottom of a page opens the next page at its top; " +
+          "past the top, the previous page at its bottom. Always on with scroll lock."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.scrollPages).onChange(async (v) => {
+          this.plugin.settings.scrollPages = v;
           await this.plugin.saveSettings();
         })
       );

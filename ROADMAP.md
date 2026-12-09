@@ -183,6 +183,8 @@ stay as they are.
   true continuous multi‑page scrolling.)*
 
 ### Documents & export
+  *(v0.30: scrolling past the end of a page turns to the next / previous
+  page in any mode; notebooks reopen on their last page.)*
 - [ ] **19. Export options** — PNG per page, plain‑text export, export a single
   page or a selection, OS share sheet.
 - [ ] **20. Split view** — PDF (or reference) beside the note.
@@ -202,7 +204,7 @@ stay as they are.
 
 ---
 
-## Already shipped (v0.1 → v0.29)
+## Already shipped (v0.1 → v0.30)
 - [x] v0.6 custom ruling + template gallery; v0.7–0.9 BOOX‑style layout,
       low‑latency pen, device PDF import, Insert menu (links, images, date);
       v0.10 pen presets; v0.11 more templates + your own templates;

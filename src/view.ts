@@ -232,6 +232,9 @@ export class InkPagesView extends TextFileView {
   private outlineCache: { path: string; items: OutlineEntry[] } | null = null;
   private refitNext = true;
   private wheelT: number | null = null;
+  // where the page was when this scroll began (finger or wheel), to tell a
+  // scroll past the page's end from a pan; null after a pinch
+  private scrollFromY: number | null = null;
   private resizeObs?: ResizeObserver;
   // ---- eraser ----
   private eraseColor: string | null = null; // only erase strokes of this colour
@@ -364,6 +367,16 @@ export class InkPagesView extends TextFileView {
     this.selTexts = [];
     if (clear || this.current >= this.nb.pages.length || this.current < 0)
       this.current = 0;
+    // another notebook: back to the page it was last on (a link's #page wins,
+    // it is applied after the first render)
+    if (clear && this.file) {
+      const last = this.plugin.lastPageOf?.(this.file.path);
+      if (last) {
+        let i = this.nb.pages.findIndex((pg) => pg.id === last.id);
+        if (i < 0) i = Math.min(last.i, this.nb.pages.length - 1);
+        if (i > 0) this.current = i;
+      }
+    }
     if (clear) {
       this.refitNext = true; // another notebook: start fitted
       this.dropThumbs();
@@ -1008,7 +1021,7 @@ export class InkPagesView extends TextFileView {
     this.layersBtn.createDiv({ cls: "ip-sidebtn-badge" });
     side.createDiv({ cls: "ip-side-sep" });
     this.sideBtn(side, "plus-circle", "Insert", (e) => this.insertMenu(e));
-    this.sideBtn(side, "layout-grid", "Paper", () => this.openTemplateGallery());
+    this.sideBtn(side, "layout-grid", "Paper", (e) => this.openTemplateGallery(e));
     this.pagesBtn = this.sideBtn(side, "layout-dashboard", "Pages", () => this.openOverview());
   }
 
@@ -1215,6 +1228,8 @@ export class InkPagesView extends TextFileView {
   }
 
   private updatePageLabel() {
+    const cp = this.nb.pages[this.current];
+    if (cp && this.file) this.plugin.rememberPage?.(this.file.path, cp.id, this.current);
     if (!this.pageLabelEl) return;
     const n = this.nb.pages.length;
     if (this.slots.length > 1) {
@@ -1472,10 +1487,12 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- template gallery -----------------------------------------------------
-  private openTemplateGallery() {
+  private openTemplateGallery(evt?: MouseEvent) {
     const p = this.nb.pages[this.current];
-    if (!p || p.kind !== "template") {
-      new Notice("Templates apply to template pages, not imported PDF pages.");
+    if (!p) return;
+    if (p.kind !== "template") {
+      // a PDF page keeps its own background: Paper offers lines on top of it
+      this.pdfPaperMenu(evt);
       return;
     }
     new TemplateGalleryModal(this.app, {
@@ -2187,7 +2204,10 @@ export class InkPagesView extends TextFileView {
   // the top or bottom turns to the previous / next page; otherwise snap back
   // so the page edge sits at the screen edge.
   private settleScroll() {
-    if (!this.plugin.settings.scrollLock) return;
+    const lock = !!this.plugin.settings.scrollLock;
+    const moved = this.scrollFromY === null ? 0 : this.pan.y - this.scrollFromY;
+    this.scrollFromY = null;
+    if (!lock && this.plugin.settings.scrollPages === false) return;
     const { h } = this.stageSize();
     const H = this.contentHeight();
     const top = this.pan.y;
@@ -2197,18 +2217,22 @@ export class InkPagesView extends TextFileView {
       ? this.current - (this.current % 2) + 2 >= this.nb.pages.length
       : this.current >= this.nb.pages.length - 1;
     const first = multi ? this.current < 2 : this.current === 0;
+    // panning freely, only a scroll in that direction turns the page
+    const upOk = lock || moved > 40;
+    const downOk = lock || moved < -40;
     // the next page keeps the zoom and horizontal position (a continuous roll)
-    if (top > h * 0.28 && !first) {
+    if (top > h * 0.28 && !first && upOk) {
       this.scrollToEnd = true; // show the bottom of the previous page
       this.keepView = { scale: this.scale, x: this.pan.x };
       this.step(-1);
       return;
     }
-    if (bottom < h * 0.72 && !last) {
+    if (bottom < h * 0.72 && !last && downOk) {
       this.keepView = { scale: this.scale, x: this.pan.x };
       this.step(1);
       return;
     }
+    if (!lock) return;
     if (H <= h - 24) this.pan.y = 12;
     else if (top > 12) this.pan.y = 12;
     else if (bottom < h - 12) this.pan.y = h - 12 - H;
@@ -2222,13 +2246,15 @@ export class InkPagesView extends TextFileView {
       return;
     }
     const k = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? r.height : 1;
+    if (this.scrollFromY === null) this.scrollFromY = this.pan.y;
     if (!this.plugin.settings.scrollLock) this.pan.x -= (e.shiftKey ? e.deltaY : e.deltaX) * k;
     if (!e.shiftKey) this.pan.y -= e.deltaY * k;
     this.applyTransform();
-    if (this.plugin.settings.scrollLock) {
-      if (this.wheelT) window.clearTimeout(this.wheelT);
-      this.wheelT = window.setTimeout(() => this.settleScroll(), 220);
-    }
+    if (this.wheelT) window.clearTimeout(this.wheelT);
+    this.wheelT = window.setTimeout(() => {
+      this.wheelT = null;
+      this.settleScroll();
+    }, 220);
   }
 
   // Shown when a PDF page can't be drawn. Big and centred (small grey corner
@@ -2835,6 +2861,7 @@ export class InkPagesView extends TextFileView {
     this.touch.set(e.pointerId, sp);
     if (this.touch.size >= 2) {
       if (this.swipe) this.swipe.ok = false;
+      this.scrollFromY = null; // a pinch, not a scroll
       if (this.touchDrawId != null) {
         // abort an in-progress finger stroke in favour of the pinch
         this.cur = [];
@@ -2852,6 +2879,7 @@ export class InkPagesView extends TextFileView {
     } else {
       this.panPrev = sp;
       this.gesturePrev = null;
+      this.scrollFromY = this.pan.y;
       this.swipe = { x: e.clientX, y: e.clientY, t: performance.now(), px: this.pan.x, py: this.pan.y, ok: true };
     }
   }
@@ -5985,6 +6013,33 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- lined areas -------------------------------------------------------------
+  // Paper on a PDF page: lines over part of the page, or all of it.
+  private pdfPaperMenu(evt?: MouseEvent) {
+    const m = new Menu();
+    m.addItem((i) =>
+      i.setTitle("Lines on part of the page… (drag a box)").setIcon("align-justify").onClick(() => this.startAreaPick())
+    );
+    m.addItem((i) => i.setTitle("Lines on the whole page…").setIcon("rows-3").onClick(() => this.linesWholePage()));
+    const pa = this.pageRef?.areas?.length || 0;
+    const allA = this.nb.pages.reduce((n, p) => n + (p.areas?.length || 0), 0);
+    if (pa)
+      m.addItem((i) =>
+        i.setTitle(`Remove lines on this page (${pa})`).setIcon("eraser").onClick(() => this.removeAreas(false))
+      );
+    if (allA > pa)
+      m.addItem((i) =>
+        i.setTitle(`Remove lines on all pages (${allA})`).setIcon("eraser").onClick(() => this.removeAreas(true))
+      );
+    if (evt) m.showAtMouseEvent(evt);
+    else m.showAtPosition({ x: 80, y: 200 });
+  }
+  private linesWholePage() {
+    const p = this.pageRef;
+    if (!p) return;
+    this.clearSelection();
+    this.areaPick = { a: [0, 0], b: [p.w, p.h] };
+    this.finishAreaPick();
+  }
   private startAreaPick() {
     this.clearSelection();
     if (this.tool === "text") this.setTool("pen");

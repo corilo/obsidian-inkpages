@@ -22,7 +22,8 @@ tablet), in the spirit of BOOX Notes:
   before v0.20 keep their exact spacing until you change their ruling.)
   Apply it to this page, all pages, or set it as the default for new pages.
 - **Lined areas on any page, PDF pages included** (v0.22) — *Insert → Lined
-  area…*, drag a box over the part of the page that needs room to write
+  area…* (v0.30: on a PDF page, also **Paper** on the left rail → *Lines on
+  part of the page…* or *Lines on the whole page…*), drag a box over the part of the page that needs room to write
   (a margin, the space under a question), and choose how many lines, an
   optional grid, style and colour, with a live preview. Add it to this page,
   all pages, or a page range; it is drawn under your ink, shows in
@@ -539,6 +540,14 @@ either way.
 - **Swipe to turn pages**: a quick sideways finger swipe turns the page
   while it fits the width; zoomed in, a swipe pans (Settings: *Swipe to
   turn pages*).
+- **Scroll past a page to turn it** (v0.30): scrolling down (finger or
+  mouse wheel) well past the bottom of a page opens the next page at its
+  top; scrolling up past the top opens the previous page at its bottom
+  (Settings: *Scroll past a page to turn it*; always on with scroll lock).
+- **Back where you left off** (v0.30): every notebook — PDF notes included —
+  reopens on the page you were last on (a link to a page still opens that
+  page). Remembered in the plugin's data, so turning pages doesn't change
+  or sync the notebook file.
 - **Tool rail on the right** for left-handed writing (Settings: *Tool rail
   side*).
 
