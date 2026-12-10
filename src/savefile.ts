@@ -8,12 +8,12 @@ import { App, Notice, Platform, TFile, normalizePath } from "obsidian";
 // returned (a big one can also stall or crash the app). Checking the size
 // right away saw 1 MB of 84 MB, and writing again then raced the first
 // write. So on phones and tablets a big file is written in pieces to a
-// hidden temporary file next to it, InkPages waits until all of it is on
-// disk (the size stops growing at the full size), and only then gives it
-// its real name: a half-written PDF never shows up in the vault.
+// hidden temporary file next to it, InkPages reads it back to make sure all
+// of it is on disk, and only then gives it its real name: a half-written PDF
+// never shows up in the vault. On BOOX, Obsidian's appendBinary returned
+// but added nothing; then the pieces go through Android's file plugin.
 
 const PIECE = 512 * 1024;
-const BIG = 4 * 1024 * 1024;
 
 export interface SaveResult {
   size: number; // on disk (-1: can't tell)
@@ -70,6 +70,65 @@ async function findFile(app: App, path: string): Promise<TFile | null> {
   return null;
 }
 
+// Android's own file plugin (Capacitor, which Obsidian's mobile app is built
+// on), for when Obsidian's appendBinary doesn't add anything (seen on BOOX).
+type CapFs = {
+  writeFile(o: { path: string; data: string }): Promise<unknown>;
+  appendFile(o: { path: string; data: string }): Promise<unknown>;
+};
+function capFs(): CapFs | null {
+  const c = (window as unknown as { Capacitor?: { Plugins?: { Filesystem?: CapFs } } }).Capacitor;
+  const f = c?.Plugins?.Filesystem;
+  return f && typeof f.writeFile === "function" && typeof f.appendFile === "function" ? f : null;
+}
+// file:///storage/emulated/0/Documents/<vault>/<path>
+export function fullUri(ad: Adapter, path: string): string | null {
+  const a = ad as unknown as { getFullPath?: (p: string) => unknown; getFullRealPath?: (p: string) => unknown };
+  for (const g of [a.getFullRealPath, a.getFullPath]) {
+    try {
+      const v = typeof g === "function" ? g.call(ad, path) : null;
+      if (typeof v === "string" && v.startsWith("/")) return "file://" + v;
+      if (typeof v === "string" && v.startsWith("file:")) return v;
+    } catch (_) {
+      /* next */
+    }
+  }
+  try {
+    const r = ad.getResourcePath(path);
+    const m = /_capacitor_file_(\/[^?#]*)/.exec(r || "");
+    if (m) return "file://" + decodeURIComponent(m[1]);
+  } catch (_) {
+    /* none */
+  }
+  return null;
+}
+function b64(ab: ArrayBuffer): string {
+  const u = new Uint8Array(ab);
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, Array.from(u.subarray(i, i + 0x8000)));
+  return btoa(s);
+}
+
+// What is really on the disk: the size Obsidian reports can lag (or be
+// stale), so read the file back and compare it with what was meant.
+async function check(ad: Adapter, path: string, ab: ArrayBuffer, onSize?: (n: number) => void): Promise<number> {
+  const total = ab.byteLength;
+  await settle(ad, path, total, onSize, 4000, 120000);
+  let got: ArrayBuffer;
+  try {
+    got = await ad.readBinary(path);
+  } catch (_) {
+    return Math.max(0, await sizeOf(ad, path));
+  }
+  if (got.byteLength !== total) return got.byteLength;
+  // same length: spot-check the bytes (one per 64 KB, and the end)
+  const a = new Uint8Array(ab),
+    b = new Uint8Array(got);
+  for (let i = 0; i < total; i += 65536) if (a[i] !== b[i]) return -2;
+  for (let i = Math.max(0, total - 256); i < total; i++) if (a[i] !== b[i]) return -2;
+  return total;
+}
+
 export async function writeBinaryChecked(
   app: App,
   path: string,
@@ -81,40 +140,64 @@ export async function writeBinaryChecked(
   const canAppend = typeof ad.appendBinary === "function";
 
   // desktop, or a small file: one write, then make sure it's all there
-  if (!Platform.isMobile || total <= BIG || !canAppend) {
+  if (!Platform.isMobile || total <= PIECE) {
     const file = await app.vault.createBinary(path, ab);
     const s = await settle(ad, path, total);
-    return {
-      size: s,
-      file,
-      why:
-        s >= 0 && s !== total
-          ? canAppend
-            ? "the system stopped writing"
-            : "this Obsidian can't save big files in pieces (update Obsidian to 1.12.3 or later)"
-          : undefined,
-    };
+    return { size: s, file, why: s >= 0 && s !== total ? "the system stopped writing" : undefined };
   }
 
   const slash = path.lastIndexOf("/");
   const dir = slash >= 0 ? path.slice(0, slash + 1) : "";
   const tmp = normalizePath(`${dir}.inkpages-saving-${Date.now().toString(36)}.tmp`);
-  const note = new Notice(`Saving ${what}… 0 of ${mb(total)}`, 0);
-  const show = (n: number, phase = "Saving") => note.setMessage(`${phase} ${what}… ${mb(n)} of ${mb(total)}`);
+  const note = new Notice(`Saving ${what}…`, 0);
+  const show = (n: number, phase: string) => note.setMessage(`${phase} ${what}… ${mb(n)} of ${mb(total)}`);
+  const tried: string[] = [];
+  const said = (n: number) => (n === -2 ? "wrong bytes" : mb(n));
+  let len = -1;
   try {
-    await ad.writeBinary(tmp, ab.slice(0, PIECE));
-    for (let o = PIECE; o < total; o += PIECE) {
-      await ad.appendBinary!(tmp, ab.slice(o, Math.min(o + PIECE, total)));
-      if ((o / PIECE) % 8 === 0) show(o);
+    // 1. Obsidian: the first piece, then add the others
+    if (canAppend) {
+      await ad.writeBinary(tmp, ab.slice(0, PIECE));
+      for (let o = PIECE; o < total; o += PIECE) {
+        await ad.appendBinary!(tmp, ab.slice(o, Math.min(o + PIECE, total)));
+        if ((o / PIECE) % 8 === 0) show(o, "Saving");
+      }
+      len = await check(ad, tmp, ab, (n) => show(n, "Checking"));
+      tried.push(`Obsidian ${said(len)}`);
     }
-    // the last pieces may still be on their way to the disk
-    const s = await settle(ad, tmp, total, (n) => show(n, "Finishing"));
-    if (s >= 0 && s !== total) {
+    // 2. Android's file plugin, piece by piece
+    if (len !== total) {
+      const fs = capFs();
+      const uri = fullUri(ad, tmp);
+      if (!fs || !uri) tried.push(`Android ${fs ? "no path" : "not available"}`);
+      else {
+        try {
+          await fs.writeFile({ path: uri, data: b64(ab.slice(0, PIECE)) });
+          for (let o = PIECE; o < total; o += PIECE) {
+            await fs.appendFile({ path: uri, data: b64(ab.slice(o, Math.min(o + PIECE, total))) });
+            if ((o / PIECE) % 8 === 0) show(o, "Saving (another way)");
+          }
+          len = await check(ad, tmp, ab, (n) => show(n, "Checking"));
+          tried.push(`Android ${said(len)}`);
+        } catch (e) {
+          tried.push(`Android failed: ${e instanceof Error ? e.message : String(e)}`.slice(0, 120));
+        }
+      }
+    }
+    // 3. an old Obsidian with nothing else: one big write
+    if (len !== total && !canAppend) {
+      await ad.writeBinary(tmp, ab);
+      len = await check(ad, tmp, ab, (n) => show(n, "Checking"));
+      tried.push(`one write ${said(len)}`);
+    }
+    if (len !== total) {
       await ad.remove(tmp).catch(() => {});
       return {
-        size: s,
+        size: Math.max(0, len),
         file: null,
-        why: s > total ? "the system wrote some pieces twice" : "the system stopped writing",
+        why:
+          tried.join("; ") +
+          (canAppend ? "" : " — updating Obsidian (1.12.3 or later) may help"),
       };
     }
     if (await ad.exists(path)) await ad.remove(path);

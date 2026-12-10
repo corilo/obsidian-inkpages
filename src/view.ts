@@ -8025,7 +8025,9 @@ export class InkPagesView extends TextFileView {
         new Notice(
           `The PDF wasn't saved completely (${mb(saved.size)} of ${mb(ab.byteLength)}: ${saved.why ?? "unknown"}). ` +
             (saved.file ? `${outPath} won't open. ` : "Nothing was left in the vault. ") +
-            "Try again; if it keeps happening, check the free storage.",
+            (Platform.isMobile
+              ? "Meanwhile, Export in Obsidian on your computer works with the same notebook."
+              : "Try again; if it keeps happening, check the free storage."),
           20000
         );
         return;
