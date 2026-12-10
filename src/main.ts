@@ -192,7 +192,9 @@ export default class InkPagesPlugin extends Plugin {
       const active = () => this.app.workspace.getActiveViewOfType(InkPagesView);
       this.penHelper = new PenHelper(
         () => active()?.helperState() ?? null,
-        () => !!active()?.isDrawingNow()
+        () => !!active()?.isDrawingNow(),
+        undefined,
+        (list) => active()?.appErases(list) ?? []
       );
       this.penHelper.start();
     } else if (!want && this.penHelper) {
@@ -913,6 +915,7 @@ class InkPagesSettingTab extends PluginSettingTab {
             r
               ? `InkPages Pen ${r.version ?? ""} is running` +
                   (r.cal ? ` (screen offset ${r.cal[0]}, ${r.cal[1]} px).` : ".") +
+                  (r.button ? ` Pen button: ${r.button}.` : "") +
                   " Open a notebook and write."
               : `No answer from the InkPages Pen app (${h.lastError || "not running"}). ` +
                   "Open the app once on the tablet; if it is open, restart Obsidian.",

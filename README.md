@@ -843,6 +843,18 @@ InkPages tells the app where the pages are and which pen you hold, so:
   pages without drawing anything, so it can still tell InkPages that the
   button was pressed and switch back to the pen. With an older app, the
   button switches to the eraser but not back.
+- app 0.6.6 (with InkPages 0.37.4): **the pen side button erases on BOOX**.
+  Three things were in the way: (1) the app told BOOX's pen reader once, at
+  start, to treat the side button as an eraser, but every time the quick
+  line switches on or off BOOX forgets that (reported by the Notable app's
+  developers on a Note Air 4C), so it is now said again after every switch;
+  (2) some BOOX firmware reports a button stroke as an ordinary stroke with
+  a flag set, which the app ignored (it now counts, once ordinary strokes
+  have shown the flag off); (3) BOOX can keep a button stroke to itself, so
+  Obsidian never sees the pen: the app now sends each button stroke's path
+  to InkPages, which erases along it (within about a second; never twice).
+  The app's screen shows a **Pen button** line (what BOOX reported, and
+  how), and Settings → InkPages Pen → *Test* includes it.
 - app 0.6.4 / InkPages 0.35.6: the quick line no longer stays off on part
   of the page (for example the right half) while the finished stroke still
   appears. InkPages keeps the quick line off things drawn over the page
@@ -896,6 +908,10 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Fixes in v0.37.4 (with InkPages Pen 0.6.6)
+- **The pen side button erases on BOOX** (hold, or switch to the eraser) —
+  see *app 0.6.6* under the InkPages Pen app. Install the new app as well.
 
 ### Fixes in v0.37.3
 - **The page now reaches the keyboard on BOOX.** Measured on a Tab Ultra C:
@@ -953,8 +969,11 @@ screen shows what it is using.
   - *Off*: InkPages leaves the button alone.
 
   On a BOOX, InkPages sees the button through the InkPages Pen app (switching
-  back needs app 0.6.5). If nothing happens, check that BOOX's own settings
-  don't give the side button another job.
+  back needs app 0.6.5; erasing reliably needs app 0.6.6). If nothing
+  happens, open the InkPages Pen app and look at its **Pen button** line:
+  "not seen yet" after pressing the button while writing means BOOX didn't
+  tell the app; check that BOOX's own settings don't give the side button
+  another job.
 - **Keep each PDF notebook in its own folder** (v0.36, on) — see *PDF
   notebooks: one folder each*.
 - Default page size (A4 / Letter), default template, default pen width.

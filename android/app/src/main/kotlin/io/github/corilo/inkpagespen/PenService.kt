@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.6.5"
+        const val VERSION = "0.6.6"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -60,6 +60,7 @@ class PenService : Service() {
         @Volatile var offsetText = "not learned yet"
         @Volatile var lookText = "—"
         @Volatile var areaText = "—"
+        @Volatile var buttonText = "not pressed yet"
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, PenService::class.java))
@@ -127,6 +128,15 @@ class PenService : Service() {
     @Volatile private var lastWriteAt = 0L
     @Volatile private var lastEraseAt = 0L
     @Volatile private var erasingNow = false
+    // 0.6.6: the button's erase strokes, sent to InkPages as paths (Obsidian's
+    // CSS px) so it can erase along them even if its WebView never saw the
+    // pen (BOOX may keep a button stroke to itself)
+    private val button = ButtonTrack()
+    @Volatile private var strokeErases = false
+    private val erasePts = ArrayList<Float>() // view px, guarded by itself
+    private var eraseT0 = 0L
+    private var eraseSeq = 0L
+    private val eraseRecs = ArrayList<JSONObject>() // guarded by itself
 
     // ---- keeping the quick line on screen (0.6.0) ----------------------------
     // After each stroke BOOX hands the screen back to Obsidian (pen-up
@@ -284,9 +294,9 @@ class PenService : Service() {
             helper.setLimitRect(listOf(Rect(0, 0, 1, 1)), listOf())
             helper.openRawDrawing()
             helper.setPenUpRefreshTimeMs(refreshMs)
-            helper.enableSideBtnErase(true)
             helper.setRawDrawingEnabled(false)
             helper.setRawInputReaderEnable(false)
+            armButton(helper)
         } catch (e: Exception) {
             Log.e(TAG, "could not start BOOX raw drawing", e)
             why = "BOOX pen API failed: ${e.message}"
@@ -317,6 +327,19 @@ class PenService : Service() {
         describe()
     }
 
+    // The side button erases only while BOOX is told so, and switching its
+    // drawing on or off resets that (found by the Notable app on a Note Air
+    // 4C: "Every setRawDrawingEnabled call resets the firmware's eraser
+    // channel"). 0.6.5 said it once, at start, then switched drawing on and
+    // off all the time: the button did nothing. Say it after every switch.
+    private fun armButton(h: TouchHelper? = th) {
+        try {
+            h?.enableSideBtnErase(true)
+        } catch (e: Throwable) {
+            Log.w(TAG, "enableSideBtnErase failed", e)
+        }
+    }
+
     private var drawingOn = false
     // InkPages' eraser is on and the pen button switches back: BOOX's reader
     // stays on to tell a button press, but draws nothing
@@ -332,6 +355,7 @@ class PenService : Service() {
             } else if (!drawingOn) {
                 h.setRawInputReaderEnable(false)
             }
+            armButton(h)
             listening = on
         } catch (e: Exception) {
             Log.w(TAG, "listen failed", e)
@@ -349,6 +373,7 @@ class PenService : Service() {
                 h.setRawDrawingEnabled(false)
                 h.setRawInputReaderEnable(false)
             }
+            armButton(h)
             drawingOn = on
             drawingNow = on
             drawingSinceWall = if (on) System.currentTimeMillis() else 0L
@@ -360,7 +385,14 @@ class PenService : Service() {
     private val callback = object : RawInputCallback() {
         override fun onBeginRawDrawing(b: Boolean, p: TouchPoint?) {
             penIsDown = true
-            lastWriteAt = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            if (button.drawingBegins(b, now)) {
+                // some firmware: a button stroke comes as drawing, flagged
+                beginErase(p, now)
+                return
+            }
+            strokeErases = false
+            lastWriteAt = now
             if (p != null) {
                 rawDownX = p.x + viewLoc[0]
                 rawDownY = p.y + viewLoc[1]
@@ -372,14 +404,21 @@ class PenService : Service() {
             if (drawingOn && h != null && !h.isRawDrawingRenderEnabled) h.setRawDrawingRenderEnabled(true)
         }
         override fun onEndRawDrawing(b: Boolean, p: TouchPoint?) {
+            if (strokeErases) endErase(p)
             penIsDown = false
             lastPenUpAt = SystemClock.uptimeMillis()
             lastPenUpWall = System.currentTimeMillis()
         }
-        override fun onRawDrawingTouchPointMoveReceived(p: TouchPoint?) {}
+        override fun onRawDrawingTouchPointMoveReceived(p: TouchPoint?) {
+            if (strokeErases) addErasePoint(p)
+        }
         override fun onRawDrawingTouchPointListReceived(l: TouchPointList?) {
             val pts = l?.points ?: return
             if (pts.isEmpty()) return
+            if (strokeErases) {
+                fillErase(pts)
+                return // an erase: not ink to keep on screen
+            }
             val xy = FloatArray(pts.size * 2)
             pts.forEachIndexed { i, t ->
                 xy[2 * i] = t.x
@@ -388,23 +427,24 @@ class PenService : Service() {
             main.post { keepStroke(xy) }
         }
         override fun onBeginRawErasing(b: Boolean, p: TouchPoint?) {
-            erasingNow = true
-            main.post { clearKept() } // what's kept may be erased now
-            lastEraseAt = System.currentTimeMillis()
-            // a pen-down all the same (for learning the screen position)
-            if (p != null) {
-                rawDownX = p.x + viewLoc[0]
-                rawDownY = p.y + viewLoc[1]
-                rawDownAt = lastEraseAt
-            }
+            val now = System.currentTimeMillis()
+            button.erasingBegins(now)
+            beginErase(p, now)
         }
         override fun onEndRawErasing(b: Boolean, p: TouchPoint?) {
-            erasingNow = false
+            endErase(p)
         }
-        override fun onRawErasingTouchPointMoveReceived(p: TouchPoint?) {}
-        override fun onRawErasingTouchPointListReceived(l: TouchPointList?) {}
+        override fun onRawErasingTouchPointMoveReceived(p: TouchPoint?) {
+            addErasePoint(p)
+        }
+        override fun onRawErasingTouchPointListReceived(l: TouchPointList?) {
+            fillErase(l?.points ?: return)
+        }
         override fun onPenActive(p: TouchPoint?) {
-            if (drawingOn) th?.setRawDrawingEnabled(true)
+            if (drawingOn) {
+                th?.setRawDrawingEnabled(true)
+                armButton()
+            }
         }
         override fun onPenUpRefresh(r: RectF?) {
             // the timer of the previous stroke: if the next one has already
@@ -420,6 +460,78 @@ class PenService : Service() {
             th?.setRawDrawingRenderEnabled(false)
             super.onPenUpRefresh(r)
         }
+    }
+
+    // ---- the button's erase strokes ------------------------------------------
+    private fun beginErase(p: TouchPoint?, now: Long) {
+        erasingNow = true
+        strokeErases = true
+        main.post { clearKept() } // what's kept may be erased now
+        lastEraseAt = now
+        eraseT0 = now
+        synchronized(erasePts) { erasePts.clear() }
+        addErasePoint(p)
+        // a pen-down all the same (for learning the screen position)
+        if (p != null) {
+            rawDownX = p.x + viewLoc[0]
+            rawDownY = p.y + viewLoc[1]
+            rawDownAt = now
+        }
+        buttonText = button.summary(now)
+    }
+    private fun addErasePoint(p: TouchPoint?) {
+        if (p == null) return
+        synchronized(erasePts) {
+            if (erasePts.size < 4000) {
+                erasePts.add(p.x)
+                erasePts.add(p.y)
+            }
+        }
+    }
+    // the whole path, when the firmware sent few or no move events
+    private fun fillErase(pts: List<TouchPoint>) {
+        synchronized(erasePts) {
+            if (erasePts.size / 2 >= pts.size) return
+            erasePts.clear()
+            for (t in pts.take(2000)) {
+                erasePts.add(t.x)
+                erasePts.add(t.y)
+            }
+        }
+    }
+    private fun endErase(p: TouchPoint?) {
+        if (!strokeErases) return
+        addErasePoint(p)
+        strokeErases = false
+        erasingNow = false
+        val now = System.currentTimeMillis()
+        // view px → screen px → Obsidian's CSS px (as InkPages measures them)
+        val css = JSONArray()
+        synchronized(erasePts) {
+            var i = 0
+            while (i + 1 < erasePts.size) {
+                css.put(Math.round((erasePts[i] + viewLoc[0] - offX) / k * 10) / 10.0)
+                css.put(Math.round((erasePts[i + 1] + viewLoc[1] - offY) / k * 10) / 10.0)
+                i += 2
+            }
+            erasePts.clear()
+        }
+        val rec = JSONObject().put("id", ++eraseSeq).put("t0", eraseT0).put("t1", now).put("pts", css)
+        synchronized(eraseRecs) {
+            eraseRecs.add(rec)
+            while (eraseRecs.size > 20) eraseRecs.removeAt(0)
+        }
+        buttonText = button.summary(now)
+    }
+    // the last 20 s of erase strokes, for InkPages (it skips what it has done)
+    private fun recentErases(): JSONArray {
+        val now = System.currentTimeMillis()
+        val a = JSONArray()
+        synchronized(eraseRecs) {
+            eraseRecs.removeAll { now - it.optLong("t1") > 20000 }
+            for (r in eraseRecs) a.put(r)
+        }
+        return a
     }
 
     private fun keepStroke(xy: FloatArray) {
@@ -542,6 +654,9 @@ class PenService : Service() {
             .put("version", VERSION)
             .put("drawing", drawingOn)
             .put("listening", listening)
+            .put("erasingNow", erasingNow)
+            .put("erases", recentErases())
+            .put("button", buttonText)
             .put("why", why)
             .put("cal", JSONArray().put(offX).put(offY).put(k))
             .put("area", if (drawingOn) areaCss ?: JSONArray() else JSONArray())
@@ -652,6 +767,7 @@ class PenService : Service() {
             lastKey = key
             lastRects = rects
             if (drawingOn) h.setRawDrawingEnabled(true)
+            armButton(h)
             describe()
         }
         areaCss = cssArea()

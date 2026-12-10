@@ -92,6 +92,18 @@ export interface HelperReply {
   // answer to /pen (app 0.5.0+)
   known?: boolean; // its pen reader saw that pen-down
   erasing?: boolean; // ... with the side button held / the eraser end
+  // (app 0.6.6+) the pen button's erase strokes of the last 20 s, as paths in
+  // Obsidian's CSS px; and whether one is under way now
+  erasingNow?: boolean;
+  erases?: AppErase[];
+  button?: string; // what the app saw of the button (for the status line)
+}
+
+export interface AppErase {
+  id: number;
+  t0: number; // wall-clock ms, pen down
+  t1: number; // pen up
+  pts: number[]; // x, y, x, y… (CSS px, viewport)
 }
 
 type Transport = (path: string, body: string | null) => Promise<HelperReply>;
@@ -150,7 +162,9 @@ export class PenHelper {
     // true while a stroke is being written: the regions must not change then
     private busy: () => boolean = () => false,
     // test hook
-    transports?: Transport[]
+    transports?: Transport[],
+    // the app's erase strokes not handled yet; returns the ones it took
+    private onErases: (list: AppErase[]) => AppErase[] = () => []
   ) {
     this.candidates = transports ?? [viaRequestUrl, viaFetch];
   }
@@ -219,8 +233,10 @@ export class PenHelper {
     const body = JSON.stringify(st ? { ...core, down: this.pendingDown ?? undefined } : core);
     const now = performance.now();
     const changed = body !== this.lastBody;
-    // back off while the helper isn't there (app not installed / stopped)
-    const every = this.failures > 3 ? 5000 : 1000;
+    // back off while the helper isn't there (app not installed / stopped);
+    // ask often while (and just after) the pen button erases
+    if (this.reply?.erasingNow) this.fastUntil = now + 1500;
+    const every = this.failures > 3 ? 5000 : now < this.fastUntil ? 250 : 1000;
     if (!force && !changed && now - this.lastSentAt < every) return;
     this.pendingDown = null;
     this.lastBody = body;
@@ -239,6 +255,7 @@ export class PenHelper {
           this.transport = t;
           this.reply = r;
           this.lastOkAt = performance.now();
+          this.takeErases(r);
           this.failures = 0;
           this.lastError = "";
           return r;
@@ -253,6 +270,18 @@ export class PenHelper {
     } finally {
       this.inflight = false;
     }
+  }
+
+  private fastUntil = 0;
+  private doneErases = new Set<string>();
+  private takeErases(r: HelperReply) {
+    const list = Array.isArray(r.erases) ? r.erases : [];
+    const key = (e: AppErase) => `${e.t0}:${e.id}`;
+    const fresh = list.filter((e) => e && Array.isArray(e.pts) && !this.doneErases.has(key(e)));
+    if (fresh.length) this.fastUntil = performance.now() + 1500;
+    if (!fresh.length) return;
+    for (const e of this.onErases(fresh)) this.doneErases.add(key(e));
+    if (this.doneErases.size > 200) this.doneErases = new Set([...this.doneErases].slice(-100));
   }
 
   // The pen went down at `wallMs`: did the app's BOOX pen reader see it as

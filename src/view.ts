@@ -134,7 +134,7 @@ import {
   newLayer,
   tidyLayers,
 } from "./layers";
-import { HelperState, Box, boxOf, clip, roundBox, HELPER_SHADES, helperLookOf, wallOf } from "./penhelper";
+import { HelperState, Box, boxOf, clip, roundBox, HELPER_SHADES, helperLookOf, wallOf, AppErase } from "./penhelper";
 import { openBibleInsert } from "./bible/modal";
 import type InkPagesPlugin from "./main";
 
@@ -3559,8 +3559,67 @@ export class InkPagesView extends TextFileView {
     if (e.pointerType === "pen") {
       this.lastPenEv = e;
       this.penSeq++;
+      const p = this.pageRef;
+      this.btnDowns.push({ wall: wallOf(e.timeStamp), erase: held, page: p, before: p ? p.strokes.length : 0 });
+      if (this.btnDowns.length > 12) this.btnDowns.shift();
       if (!held) this.askAppAboutButton(e);
     }
+  }
+  // Recent pen-downs the WebView saw, and whether each was taken as a button
+  // erase: an erase stroke the app reports for one of these was done here.
+  private btnDowns: { wall: number; erase: boolean; page: Page | null; before: number }[] = [];
+  private btnDownAt(wall: number) {
+    let best: (typeof this.btnDowns)[number] | null = null;
+    for (const d of this.btnDowns)
+      if (Math.abs(d.wall - wall) <= 400 && (!best || Math.abs(d.wall - wall) < Math.abs(best.wall - wall))) best = d;
+    return best;
+  }
+  // The InkPages Pen app (0.6.6+) reports each pen-button erase stroke as a
+  // path. BOOX may keep such a stroke to itself (the WebView never sees the
+  // pen), so erase along the path here, unless it was already done above.
+  appErases(list: AppErase[]): AppErase[] {
+    const taken: AppErase[] = [];
+    const now = Date.now();
+    for (const rec of list) {
+      if (this.activePointerId !== null) break; // the pen is on the page: after it lifts
+      taken.push(rec);
+      if (now - rec.t1 > 8000 || this.btnMode() === "off") continue; // too old / not wanted
+      const d = this.btnDownAt(rec.t0);
+      if (d?.erase) continue; // the WebView saw it and it was erased already
+      this.applyAppErase(rec, d);
+    }
+    return taken;
+  }
+  private applyAppErase(rec: AppErase, d: (typeof this.btnDowns)[number] | null) {
+    const toggle = this.btnMode() === "toggle";
+    const tool = this.tool;
+    if (tool !== "pen" && tool !== "highlighter" && !(toggle && tool === "eraser")) return;
+    if (d) d.erase = true;
+    const p = d?.page ?? null;
+    if (toggle && tool === "eraser") {
+      // a press with the eraser on: back to the pen; undo what that touch erased
+      if (p && p.strokes.length < d!.before && this.undoStack.length) {
+        this.undo();
+        this.redoStack.pop();
+      }
+      this.toggleEraser();
+      return;
+    }
+    if (p && p === this.pageRef && p.strokes.length === d!.before + 1) {
+      // the WebView drew it as ink: take that back and erase along it
+      this.eraseLateStroke(p, p.strokes[p.strokes.length - 1], d!.before);
+    } else this.eraseAlongClient(rec.pts);
+    if (toggle) this.toggleEraser();
+  }
+  private eraseAlongClient(flat: number[]) {
+    const xy: number[][] = [];
+    for (let i = 0; i + 1 < flat.length; i += 2) xy.push([flat[i], flat[i + 1]]);
+    let sl: Slot | null = null;
+    for (const q of xy) if ((sl = this.slotAtClient(q[0], q[1]))) break;
+    if (!sl) return;
+    if (sl.page !== this.pageRef) this.activateSlot(sl);
+    const slot = sl;
+    this.eraseAlongPage(slot.page, xy.map(([x, y]) => [...this.toSlotPage(slot, x, y), 0.5]));
   }
   // On BOOX the WebView doesn't report the pen's side button / eraser end,
   // but the InkPages Pen app's pen reader does: ask it about this pen-down
@@ -3587,6 +3646,8 @@ export class InkPagesView extends TextFileView {
         this.drawFreeLive();
       }
       if (!r.erasing || this.btnMode() === "off") return;
+      const d = this.btnDownAt(wall);
+      if (d) d.erase = true;
       if (toggle) return this.appPressed(p, id, before, e);
       if (this.activePointerId === id && this.drawing && !this.btnErase) {
         this.switchMidGesture(this.lastPenEv || e, true);
@@ -3602,7 +3663,11 @@ export class InkPagesView extends TextFileView {
     for (let k = 0; k < 2 && p.strokes.length > before && this.undoStack.length; k++) this.undo();
     if (p.strokes.length > before) return; // something else happened meanwhile
     this.redoStack = [];
-    const pts = s.points;
+    this.eraseAlongPage(p, s.points);
+  }
+  // Erase along a path on page p (the active page), as one eraser swipe.
+  private eraseAlongPage(p: Page, pts: number[][]) {
+    if (p !== this.pageRef || !pts.length) return;
     const prev = this.tool;
     this.tool = "eraser";
     this.drawing = true;
