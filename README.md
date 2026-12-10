@@ -612,8 +612,10 @@ the correctly-named `inkpages/` folder — just unzip it into
   delete, and the corner dot resizes width.
 - **Deleting a text box** (v0.37.1): tap **✕** on its toolbar (fixed: it
   used to do nothing), or **Aa → Delete text box**, or rub it with the
-  **eraser**. A box you leave empty disappears by itself. Undo brings a
-  deleted box back.
+  **eraser**. An empty box is tidied away when you make the next box, pick
+  another tool or turn the page (v0.37.2: no longer the moment it loses
+  focus, which on BOOX made a new box vanish as the keyboard opened). Undo
+  brings a deleted box back.
 - **Aa** (v0.35): align left / centre / right, line spacing (tight, normal,
   1½, double), a see-through **highlight** behind the box (yellow, green,
   blue, pink, grey) and serif / sans-serif font. Styles apply to the whole
@@ -894,6 +896,15 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Fixes in v0.37.2
+- **New text boxes stay put** on BOOX (in v0.37.1 they vanished unless you
+  tapped twice very fast).
+- **No blank band above the keyboard** after tapping from one text box to
+  another: the keyboard-closed screen height was sometimes learned while
+  the keyboard was still up, and the keyboard was then taken off twice.
+- Settings → **Show keyboard measurements**: if the keyboard still leaves a
+  gap or covers the page, turn this on and send a photo while typing.
 
 ### Fixes in v0.36
 - **Back in a notebook, you are where you left it**: the same page, the same

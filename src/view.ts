@@ -626,8 +626,7 @@ export class InkPagesView extends TextFileView {
   // keyboard-sized blank band above it. Either way: while we are typing and
   // the visible area has shrunk, pin the editor to exactly the visible area
   // above the keyboard; put it back when the keyboard goes away.
-  private kbBase = 0; // visible height with the keyboard closed
-  private kbBaseW = 0;
+  private kbBase = 0; // visible height with the keyboard closed (this width)
   private kbPinned = false;
   private installKeyboardViewportFix() {
     if (!Platform.isMobile) return;
@@ -655,23 +654,30 @@ export class InkPagesView extends TextFileView {
       }
       return k > 60 ? k : 0;
     };
+    // The keyboard-closed height for each window width (portrait, landscape,
+    // split screen). It only ever grows: learning it again from scratch on a
+    // width change once caught the keyboard still half open (tap out of a
+    // text box, the keyboard nudges the width as it closes) and from then on
+    // the keyboard was taken off twice: a keyboard-sized blank band.
+    const baseFor = (w: number) => this.kbBases.find((b) => Math.abs(b.w - w) <= 40);
     const apply = () => {
-      if (Math.abs(vv.width - this.kbBaseW) > 2 && !editing()) {
-        // rotated / resized: learn the keyboard-closed height again (not
-        // while typing: some keyboards nudge the width as they open)
-        this.kbBaseW = vv.width;
-        this.kbBase = 0;
-      }
-      const base = this.kbBase || vv.height;
-      // where the keyboard starts: the visible area's bottom, or what the app reports
+      let rec = baseFor(vv.width);
+      if (!rec) this.kbBases.push((rec = { w: vv.width, h: vv.height }));
+      if (!editing() && vv.height > rec.h) rec.h = vv.height;
+      const base = rec.h;
+      this.kbBase = base;
       const vvBottom = vv.offsetTop + vv.height;
       const kh = kbReported();
-      const kbTop = Math.min(vvBottom, kh ? base - kh : Infinity);
-      const kbOpen = editing() && this.kbBase > 0 && (vv.height < this.kbBase - 100 || kh > 0);
-      this.kbDebug = { vv: Math.round(vv.height), base: Math.round(this.kbBase), kh: Math.round(kh), top: Math.round(kbTop), open: kbOpen };
+      // Window shrank for the keyboard: it starts right at the visible bottom
+      // (whatever the app also reserves). Window unchanged: use the height
+      // the app reports.
+      const shrunk = vv.height < base - 100;
+      const kbTop = shrunk ? vvBottom : kh ? Math.min(vvBottom, base - kh) : vvBottom;
+      const kbOpen = editing() && (shrunk || kh > 0);
+      this.kbDebug = { vv: Math.round(vv.height), w: Math.round(vv.width), base: Math.round(base), kh: Math.round(kh), ev: Math.round(this.kbEventH), top: Math.round(kbTop), shrunk, open: kbOpen, ih: window.innerHeight, dpr: window.devicePixelRatio };
+      this.showKbDebug();
       if (!kbOpen) {
         unpin();
-        if (!editing()) this.kbBase = Math.max(this.kbBase, vv.height);
         return;
       }
       // where the editor starts, measured while it is still in the normal layout
@@ -727,9 +733,24 @@ export class InkPagesView extends TextFileView {
     vv.addEventListener("scroll", apply);
     root.addEventListener("focusin", later);
     root.addEventListener("focusout", later);
-    this.kbBaseW = vv.width;
-    this.kbBase = vv.height;
+    if (!baseFor(vv.width)) this.kbBases.push({ w: vv.width, h: vv.height });
     apply();
+  }
+  private kbBases: { w: number; h: number }[] = [];
+  // Settings → "Show keyboard measurements": a line at the top of the screen
+  // with what the keyboard fix sees (to send in when it misbehaves).
+  private kbDebugEl: HTMLElement | null = null;
+  private showKbDebug() {
+    if (!this.plugin.settings.kbDebug) {
+      this.kbDebugEl?.remove();
+      this.kbDebugEl = null;
+      return;
+    }
+    if (!this.kbDebugEl || !this.kbDebugEl.isConnected)
+      this.kbDebugEl = document.body.createDiv({ cls: "ip-kb-debug" });
+    const r = this.contentEl.getBoundingClientRect();
+    const d = { ...this.kbDebug, rootTop: Math.round(r.top), rootBot: Math.round(r.bottom), pinned: this.kbPinned };
+    this.kbDebugEl.setText(Object.entries(d).map(([k, v]) => `${k} ${v}`).join(" · "));
   }
   private kbFocusHandler?: () => void;
   private kbEventH = 0;
@@ -737,6 +758,8 @@ export class InkPagesView extends TextFileView {
   private kbShow?: (e: Event) => void;
   private kbHide?: () => void;
   private removeKeyboardViewportFix() {
+    this.kbDebugEl?.remove();
+    this.kbDebugEl = null;
     if (this.kbShow) for (const n of ["keyboardWillShow", "keyboardDidShow"]) window.removeEventListener(n, this.kbShow);
     if (this.kbHide) for (const n of ["keyboardWillHide", "keyboardDidHide"]) window.removeEventListener(n, this.kbHide);
     this.kbShow = this.kbHide = undefined;
@@ -1325,6 +1348,7 @@ export class InkPagesView extends TextFileView {
     this.renderPresets();
   }
   private setTool(t: EditorTool) {
+    if (t !== "text" && this.tool === "text") this.sweepEmptyTexts();
     this.tool = t;
     if (t !== "pen" && t !== "highlighter") this.closePresetPop();
     this.clearSelection();
@@ -2287,6 +2311,7 @@ export class InkPagesView extends TextFileView {
     // await the PDF, this one quietly stops (prevents half-built pages when the
     // file load and the view open race each other).
     const gen = ++this.renderGen;
+    if (this.tool === "text") this.sweepEmptyTexts(true);
     this.fastClearNow();
     this.stageEl.empty();
     this.resetDrawState();
@@ -6520,20 +6545,6 @@ export class InkPagesView extends TextFileView {
       this.markDirty();
     });
     body.addEventListener("focusout", () => this.renderClipLayer(p));
-    // an empty box (a stray tap with the Text tool) goes away when you leave it
-    body.addEventListener("focusout", () =>
-      setTimeout(() => {
-        if (!el.isConnected || el.contains(document.activeElement) || (tb.text || "").trim()) return;
-        if (!(p.texts || []).includes(tb)) return;
-        const made = this.textMade.get(tb);
-        if (made && this.undoStack[this.undoStack.length - 1] === made) {
-          this.undoStack.pop();
-          p.texts!.splice(p.texts!.indexOf(tb), 1);
-          this.renderTextLayer(p);
-          this.markDirty();
-        } else this.deleteTextBox(p, tb);
-      }, 0)
-    );
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
 
     dec.onclick = () => {
@@ -6678,6 +6689,7 @@ export class InkPagesView extends TextFileView {
   private createTextBoxAt(x: number, y: number) {
     const p = this.pageRef;
     if (!p) return;
+    this.sweepEmptyTexts();
     if (!p.texts) p.texts = [];
     const pw = p.w || PAGE_PX.a4.w;
     const w = Math.min(Math.round(pw * 0.6), 760);
@@ -6713,6 +6725,39 @@ export class InkPagesView extends TextFileView {
       ) as HTMLElement | null;
       el?.focus();
     }, 0);
+  }
+  // Empty text boxes (a stray tap with the Text tool) are tidied away when
+  // you make another box, pick another tool or change page, never on a mere
+  // focus change (BOOX drops focus for a moment as its keyboard opens).
+  // keepFocused: a re-render (which a keyboard opening can cause) keeps the
+  // box being typed in
+  private sweepEmptyTexts(keepFocused = false) {
+    const focused = keepFocused ? document.activeElement : null;
+    const gone = new Set<UndoCmd>();
+    for (const p of this.nb.pages) {
+      const texts = p.texts;
+      if (!texts?.length) continue;
+      let hit = false;
+      for (let i = texts.length - 1; i >= 0; i--) {
+        const tb = texts[i];
+        if (tb.link || (tb.text || "").trim()) continue;
+        const el = this.textEls.get(tb);
+        if (el && focused && el.contains(focused)) continue;
+        texts.splice(i, 1);
+        const made = this.textMade.get(tb);
+        if (made) gone.add(made);
+        hit = true;
+      }
+      if (hit) {
+        this.refreshTexts(p);
+        this.markDirty();
+      }
+    }
+    if (gone.size) {
+      // the steps that made them have nothing left to undo
+      this.undoStack = this.undoStack.filter((c) => !gone.has(c));
+      this.redoStack = this.redoStack.filter((c) => !gone.has(c));
+    }
   }
   private deleteTextBox(p: Page, tb: TextBox) {
     const i = (p.texts || []).indexOf(tb);

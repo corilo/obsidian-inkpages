@@ -70,6 +70,8 @@ interface InkPagesSettings {
   eraserMode: "stroke" | "partial" | "lasso" | "box";
   // partial eraser radius, in A4 page pixels
   eraserSize?: number;
+  // show what the soft-keyboard fix measures (troubleshooting)
+  kbDebug?: boolean;
   // two pages side by side when the screen is in landscape
   spreadView: boolean;
   deskColor: "auto" | "light" | "medium" | "dark";
@@ -1039,6 +1041,19 @@ class InkPagesSettingTab extends PluginSettingTab {
             this.plugin.settings.penPanel = v as "popup" | "sheet";
             await this.plugin.saveSettings();
           })
+      );
+
+    new Setting(containerEl)
+      .setName("Show keyboard measurements")
+      .setDesc(
+        "Troubleshooting: while on, a line at the top of the screen shows how InkPages sizes the page " +
+          "around the on-screen keyboard. If the keyboard leaves a gap or covers the page, take a photo of it while typing."
+      )
+      .addToggle((t) =>
+        t.setValue(!!this.plugin.settings.kbDebug).onChange(async (v) => {
+          this.plugin.settings.kbDebug = v;
+          await this.plugin.saveSettings();
+        })
       );
 
     new Setting(containerEl)
