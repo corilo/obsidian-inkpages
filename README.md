@@ -67,7 +67,10 @@ your pen.
 BOOX, the [InkPages Pen app](android/README.md).
 
 📖 **Guide:** [corilo.github.io/obsidian-inkpages](https://corilo.github.io/obsidian-inkpages/)
-· ☕ **Support InkPages:** [donate with PayPal](https://paypal.me/YuriCorilo)
+
+> ❤️ **Help support the development and maintenance of InkPages by donating.** InkPages is free and open source, and every new
+> feature, fix and BOOX device test is done in spare time. A donation of any
+> size keeps it going: **[donate with PayPal](https://paypal.me/YuriCorilo)**.
 
 ## Contents
 
@@ -107,7 +110,7 @@ BOOX, the [InkPages Pen app](android/README.md).
 - [Build from source](#build-from-source)
 
 Full guide, nicer to read: **[InkPages docs](https://corilo.github.io/obsidian-inkpages/)**.
-Like InkPages? **[Support it with a donation](#support-inkpages)**.
+❤️ Help support the development and maintenance of InkPages by donating: **[paypal.me/YuriCorilo](https://paypal.me/YuriCorilo)**.
 
 ## Features
 
@@ -1196,10 +1199,14 @@ screen shows what it is using.
 
 ## Support InkPages
 
-InkPages is free and open source, built in spare time. If it helps your
-notes, you can support its development with a donation:
+❤️ **Help support the development and maintenance of InkPages by donating.**
 
-**[paypal.me/YuriCorilo](https://paypal.me/YuriCorilo)**
+InkPages is free and open source, built in spare time. Donations pay for
+the time that goes into new features, bug fixes, keeping up with new
+Obsidian releases, and testing on BOOX and other tablets. If InkPages
+helps your notes, please consider giving what it is worth to you:
+
+**[Donate with PayPal: paypal.me/YuriCorilo](https://paypal.me/YuriCorilo)**
 
 The same link is behind GitHub's **Sponsor** button on this repository and
 Obsidian's **Donate** button on the plugin (Settings → Community plugins).
