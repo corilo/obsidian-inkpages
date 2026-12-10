@@ -2733,7 +2733,7 @@
   background: var(--background-primary, #fff);
 }
 .ip-send-opt.is-on .ip-send-opt-t::before {
-  content: "✓ ";
+  content: "\2713  ";
 }
 .ip-send-opt-t {
   font-weight: 600;

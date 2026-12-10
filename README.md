@@ -16,6 +16,8 @@ complete note-taking app for the pen *and* the keyboard that runs inside
 Obsidian, on e-readers and every drawing tablet, with ink that keeps up with
 your pen.
 
+<p align="center"><img src="docs/img/notebook.webp" alt="A handwritten biology page in InkPages: ruled paper, blue and black ink, a highlighter, a tagged and linked selection, a typed text box and notebook tags and properties in the header" width="820"></p>
+
 ## Why InkPages
 
 - **Built into Obsidian's tag, link and property systems.** Tag a scribble
@@ -50,6 +52,17 @@ your pen.
   JSON) plus an ordinary Markdown index note, so Obsidian Sync, iCloud,
   Syncthing or git carry it like any other note.
 
+### See it
+
+| | |
+|:---:|:---:|
+| <img src="docs/img/embed-in-note.webp" alt="A handwritten page embedded in a Markdown note, next to the notebook" width="400"> | <img src="docs/img/pdf-notes.webp" alt="A PDF textbook page with highlights, an underline and handwritten margin notes" width="400"> |
+| **Handwriting inside a Markdown note**, redrawn live | **PDFs**: highlight, underline, write in the margin |
+| <img src="docs/img/lasso.webp" alt="A lasso selection with the Delete, Duplicate, Tag, Link and Text bar" width="400"> | <img src="docs/img/link-suggest.webp" alt="Typing [[Pho in a text box on the page shows note suggestions" width="400"> |
+| **Lasso**: tag, link, move, turn into text | **`[[` and `#` suggestions** while typing on the page |
+| <img src="docs/img/send-to-note.webp" alt="The Send to a note dialog: picture and text, picture or text; today's daily note or another note" width="400"> | <img src="docs/img/pages-panel.webp" alt="The pages panel with thumbnails of six pages on ruled, grid, Cornell, dotted and to-do templates" width="400"> |
+| **Send a selection** to the daily note or any note | **Pages panel**, outline, tags, bookmarks and search |
+
 **Get it:** [install the plugin](#install-manual) (three files) and, on
 BOOX, the [InkPages Pen app](android/README.md).
 
@@ -59,6 +72,7 @@ BOOX, the [InkPages Pen app](android/README.md).
 ## Contents
 
 - [Why InkPages](#why-inkpages)
+  - [See it](#see-it)
 - [Features](#features)
 - [How notebooks live in your vault](#how-notebooks-live-in-your-vault)
   - [PDF notebooks: one folder each (v0.36)](#pdf-notebooks-one-folder-each-v036)
@@ -324,6 +338,8 @@ the correctly-named `inkpages/` folder — just unzip it into
 - If a PDF page can't be drawn, the page shows the reason in large text
   instead of staying blank. Please send that message if it happens.
 
+<p align="center"><img src="docs/img/pdf-notes.webp" alt="A PDF page with highlights, an underline and handwritten margin notes" width="720"></p>
+
 ### Screen layout (BOOX Notes style)
 - **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
   Text · **Layers** (the badge shows which layer you're on when a page has
@@ -335,6 +351,9 @@ the correctly-named `inkpages/` folder — just unzip it into
   text box, Bible verse, tag, property, date stamp.
 
 ### Page templates
+
+<p align="center"><img src="docs/img/templates.webp" alt="The page template gallery: lines and grids, planners, study layouts and your own templates" width="620"></p>
+
 - **Paper** (left rail) opens the template gallery with a live preview:
   - *Lines & grids*: ruled wide/medium/narrow, grid small/large, dot grid,
     graph paper (2 mm), isometric, semi‑log, music, blank, plus the custom
@@ -591,6 +610,9 @@ the correctly-named `inkpages/` folder — just unzip it into
   typed.
 
 ### Shapes & selection
+
+<p align="center"><img src="docs/img/lasso.webp" alt="A lasso selection with handles and the selection bar" width="620"></p>
+
 - **Shapes** → line / rectangle / ellipse / arrow, then drag. Endpoints snap
   to the template grid and lines/arrows snap to 45° (toggle in settings).
 - **Select** → draw a loop around strokes. Drag inside to move, a corner to
@@ -705,6 +727,9 @@ the correctly-named `inkpages/` folder — just unzip it into
   them.
 
 ### Handwriting inside your Markdown notes (v0.38)
+
+<p align="center"><img src="docs/img/embed-in-note.webp" alt="A Markdown note showing a handwritten page from the notebook open beside it" width="760"></p>
+
 - **Show a page in any note**: bottom bar **⋯** → *Links of this page…* →
   *Copy embed of this page* (or *Insert → Copy embed of this page*), then
   paste it into a note. It looks like `![[Biology.ink#p=…]]`.
@@ -728,11 +753,15 @@ the correctly-named `inkpages/` folder — just unzip it into
   for that property (Settings → Properties): `4` as a number, `a, b` as a
   list, `25/12/2026` or `today` as a date, `yes` as a checkbox. A property
   with no type yet saves numbers and `true` / `false` as themselves.
+<p align="center"><img src="docs/img/link-suggest.webp" alt="Note suggestions after typing [[ in a text box on the page" width="620"></p>
+
 - **`[[` and `#` while typing on the page**: in a text box or a table
   cell, type `[[` for your notes (most recent first, then by name as you
   type), `[[Note#` for that note's headings, or `#` for the tags in your
   vault, most used first. Arrow keys and Enter or Tab pick one, or tap it;
   Esc closes. A name that isn't a note yet is offered as a new note.
+<p align="center"><img src="docs/img/send-to-note.webp" alt="The Send to a note dialog" width="620"></p>
+
 - **Send handwriting to a note**: lasso → **⋯** → **Send to a note…**.
   Choose what the note gets (**Picture and text**, **Picture**, or
   **Text**) and where (**Today's daily note**, made from your Daily notes

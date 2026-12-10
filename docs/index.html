@@ -44,6 +44,11 @@
   .cta { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 8px; }
   .btn { display: inline-block; padding: 10px 16px; border: 2px solid var(--ink); color: var(--ink); text-decoration: none; font-weight: 600; border-radius: 4px; min-height: 48px; line-height: 24px; }
   .btn.primary { background: var(--ink); color: var(--paper); }
+  .shot { margin: 18px 0 22px; }
+  .shot img { width: 100%; height: auto; display: block; border: 1px solid var(--line); border-radius: 4px; }
+  .shot figcaption { color: var(--muted); font-size: 14px; margin-top: 6px; }
+  .shots2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 18px 0 22px; }
+  .shots2 .shot { margin: 0; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin: 18px 0; }
   .card { border: 1px solid var(--line); padding: 14px 16px; border-radius: 4px; }
   .card h3 { margin: 0 0 6px; font-size: 18px; }
@@ -135,6 +140,8 @@
     <a class="btn" href="https://paypal.me/YuriCorilo">♥ Donate</a>
   </div>
 
+  <figure class="shot"><a href="img/notebook.webp"><img src="img/notebook.webp" alt="A handwritten biology page in InkPages: ruled paper, blue and black ink, a highlighter, a tagged and linked selection, a typed text box, and notebook tags and properties in the header" loading="eager"></a><figcaption>Handwriting and typing on one page. The dotted selection is tagged #exam and linked to a note; the chips at the top are the page's and notebook's tags and properties.</figcaption></figure>
+
   <!-- ===================================================================== -->
   <h2 id="why">Why InkPages</h2>
   <div class="cards">
@@ -223,6 +230,7 @@ Romans/                 ← a PDF you write on gets a folder of its own
 
   <h3 id="embeds">Handwritten pages inside Markdown notes <span class="tag">v0.38</span></h3>
   <p>Put a page, or just one selection, inside any note. The picture follows the notebook: write on the page and the note redraws a moment after it saves. Tap it to open the notebook there. It works in Reading view and Live Preview.</p>
+  <figure class="shot"><a href="img/embed-in-note.webp"><img src="img/embed-in-note.webp" alt="A Markdown note showing a handwritten page from the notebook open beside it" loading="lazy"></a><figcaption>Left: a Markdown note with <code>![[Lecture notes.ink#p=…]]</code>. Right: the same page in the notebook.</figcaption></figure>
   <table>
     <tr><th>Write this</th><th>The note shows</th></tr>
     <tr><td><code>![[Biology.ink]]</code></td><td>The notebook, with ‹ › to flip through its pages</td></tr>
@@ -234,6 +242,10 @@ Romans/                 ← a PDF you write on gets a folder of its own
   <p>You don't need to type ids: <em>⋯ → Links of this page… → Copy embed of this page</em>, or a selection's chip → <em>Copy embed of this selection</em>, then paste.</p>
 
   <h3 id="roundtrip">Round trips between notes and notebooks <span class="tag">v0.39</span></h3>
+  <div class="shots2">
+  <figure class="shot"><a href="img/link-suggest.webp"><img src="img/link-suggest.webp" alt="Note suggestions after typing [[ in a text box on the page" loading="lazy"></a><figcaption>Type <code>[[</code> or <code>#</code> in a text box: your notes and tags.</figcaption></figure>
+  <figure class="shot"><a href="img/send-to-note.webp"><img src="img/send-to-note.webp" alt="The Send to a note dialog: picture and text, picture or text; today's daily note or another note" loading="lazy"></a><figcaption>Lasso → ⋯ → Send to a note.</figcaption></figure>
+  </div>
   <table>
     <tr><th>You want to…</th><th>Do this</th></tr>
     <tr><td>Put handwriting into a note</td><td>Lasso → <strong>⋯</strong> → <strong>Send to a note…</strong>. Pick <em>Picture and text</em>, <em>Picture</em> or <em>Text</em>, then <em>Today's daily note</em> or <em>Choose a note…</em>. It is added at the end with a link back to the exact spot, and the selection gets a 🔗 to the note.</td></tr>
@@ -257,6 +269,7 @@ Romans/                 ← a PDF you write on gets a folder of its own
     <li><strong>Pen side button:</strong> hold it to erase and let go to get your pen back, or set it to switch to the eraser and back with one press. Pens with an eraser end work too. On BOOX this goes through the InkPages Pen app.</li>
   </ul>
   <h3 id="select">Lasso, shapes, ruler</h3>
+  <figure class="shot"><a href="img/lasso.webp"><img src="img/lasso.webp" alt="A lasso selection with handles and the Delete, Duplicate, Tag, Link and Text bar" loading="lazy"></a><figcaption>A lasso selection: drag to move, corners to resize, the circle to rotate.</figcaption></figure>
   <ul>
     <li><strong>Lasso:</strong> loop around ink and text boxes to move, resize (side handles stretch one way), rotate (snaps to 15°), duplicate, delete, tag, link, recolour, bring to front, copy, cut and paste onto any page of any notebook.</li>
     <li><strong>Clean shapes:</strong> draw a line, box, circle, triangle or arrow and rest the pen a moment: it becomes a clean shape. Undo once brings your hand-drawn one back.</li>
@@ -276,6 +289,7 @@ Romans/                 ← a PDF you write on gets a folder of its own
 
   <!-- ===================================================================== -->
   <h2 id="pdfs">PDFs</h2>
+  <figure class="shot"><a href="img/pdf-notes.webp"><img src="img/pdf-notes.webp" alt="A PDF textbook page with highlights, an underline and handwritten margin notes" loading="lazy"></a><figcaption>Highlight, underline and write in the margin of any PDF.</figcaption></figure>
   <ul>
     <li>Import from the device or annotate a vault PDF: one notebook page per PDF page, plus any pages you add in between. Each PDF gets a folder with its notebook and exports; moving or renaming the PDF is safe.</li>
     <li><strong>Printed text:</strong> press and hold a word (finger, or pen in Select) to pick words → <strong>Define</strong>, <strong>Copy</strong>, <strong>Highlight</strong>, <strong># Tag</strong>, <strong>🔗 Link</strong>.</li>
@@ -286,6 +300,10 @@ Romans/                 ← a PDF you write on gets a folder of its own
 
   <!-- ===================================================================== -->
   <h2 id="pages">Pages, templates, navigation</h2>
+  <div class="shots2">
+  <figure class="shot"><a href="img/pages-panel.webp"><img src="img/pages-panel.webp" alt="The pages panel with thumbnails of six pages on ruled, grid, Cornell, dotted and to-do templates" loading="lazy"></a><figcaption>The pages panel: thumbnails, outline, tags, bookmarks and search.</figcaption></figure>
+  <figure class="shot"><a href="img/templates.webp"><img src="img/templates.webp" alt="The page template gallery: lines and grids, planners, study layouts and your own templates" loading="lazy"></a><figcaption>The template gallery.</figcaption></figure>
+  </div>
   <ul>
     <li><strong>Templates:</strong> lined, narrow, grid, dots, Cornell, music, to-do, daily / weekly / monthly planners, handwriting practice, isometric, graph, storyboard, or your own picture or PDF page.</li>
     <li><strong>Ruling designer:</strong> choose how many lines a page has, vertical lines or a square grid, margins, style, colour and a red margin rule, with a live preview. Apply it to this page, all pages, or as the default.</li>
