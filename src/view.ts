@@ -105,6 +105,7 @@ import { SplitPane, SplitHost } from "./splitpane";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
 import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
+import { lazyRaw, pageJson } from "./lazy";
 import { getThumb, putThumb, pruneThumbs, fingerprint } from "./thumbstore";
 import { CropModal, cropOf, recropBox } from "./crop-modal";
 import { recognizeStrokes, writingStrokes, strokesSig as ocrSig, pageOcrStale, pageHasWriting, OcrResultModal } from "./ocr";
@@ -158,6 +159,21 @@ interface UndoCmd {
   page: Page;
   do: () => void;
   undo: () => void;
+  // S3: only strokes inside this area (page px) change: undo / redo repaint
+  // just that, not the whole page (seconds on a 10,000-stroke page)
+  area?: Rect | null;
+}
+
+// The rectangle around a set of strokes, or null for none.
+// A page with more pen samples than this draws in slices (about 1,500
+// strokes of handwriting).
+const HEAVY_POINTS = 60000;
+type ViewType = InkPagesView;
+
+function strokesBounds(list: Iterable<Stroke>): Rect | null {
+  let r: Rect | null = null;
+  for (const s of list) r = r ? unionRect(r, strokeBounds(s)) : strokeBounds(s);
+  return r;
 }
 
 type HandleId = "rot" | "tl" | "tr" | "br" | "bl" | "t" | "r" | "b" | "l";
@@ -452,9 +468,13 @@ export class InkPagesView extends TextFileView {
 
   // ---- TextFileView plumbing ------------------------------------------------
   getViewData(): string {
-    return serializeNotebook(this.nb);
+    // an autosave prepares the text in slices first (see flushSave)
+    return this.prepared ?? serializeNotebook(this.nb);
   }
+  private prepared: string | null = null;
+  private dataRev = 0; // bumped by every change (markDirty)
   setViewData(data: string, clear: boolean): void {
+    this.dropInkCache(); // keyed by the old page objects
     this.nb = parseNotebook(data);
     this.applyPreset(this.activePresetObj(), false);
     // Obsidian calls this again when the file changes on disk (sync, another
@@ -503,6 +523,7 @@ export class InkPagesView extends TextFileView {
   // goes to the background or the notebook closes). `meta` = the change may
   // affect the index note (a plain new stroke doesn't).
   private markDirty(meta = true) {
+    this.dataRev++;
     if (!this.inkUnchanged) this.inkRev++;
     if (this.pageRef) this.touchPage(this.pageRef);
     this.scheduleAutoOcr();
@@ -529,22 +550,68 @@ export class InkPagesView extends TextFileView {
       // keep deferring while you write, but never for more than ~20 s
       if (busy && performance.now() - this.saveSince < 20000) return this.scheduleSave(800);
       if (this.activePointerId !== null) return this.scheduleSave(300); // not mid-stroke
-      void this.flushSave();
+      void this.flushSave(false);
     }, ms);
   }
-  private async flushSave() {
+  // `urgent` (leaving Obsidian, closing, a feature that needs the file now):
+  // write it in one go. The autosave instead turns the notebook into text in
+  // slices of ~12 ms, so a big notebook never freezes the page (S3: 45 MB took
+  // 1.4 s in one block on a slow tablet). If anything changes meanwhile it
+  // starts again later; the notebook only counts as saved once written.
+  private async flushSave(urgent = true) {
     if (this.saveTimer) {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
     if (!this.savePending) return;
+    if (!urgent) {
+      const rev = this.dataRev;
+      const data = await this.serializeSliced(rev);
+      // changed meanwhile (a new save is scheduled), or an urgent save won
+      if (data === null || !this.savePending || this.dataRev !== rev) return;
+      this.prepared = data;
+    }
     this.savePending = false;
     try {
       await this.save();
     } catch (e) {
       this.savePending = true;
       console.error("InkPages: save failed", e);
+    } finally {
+      this.prepared = null;
     }
+  }
+  // JSON.stringify(this.nb), character for character, built a page (and on a
+  // heavy page, a few hundred strokes) at a time with breaks in between.
+  // Null if the notebook changed in a break.
+  private async serializeSliced(rev: number): Promise<string | null> {
+    const nb = this.nb;
+    let t0 = performance.now();
+    const gone = () => this.dataRev !== rev || this.nb !== nb || !this.savePending;
+    const pause = async () => {
+      if (performance.now() - t0 < 12) return false;
+      await new Promise((r) => window.setTimeout(r, 0));
+      t0 = performance.now();
+      return gone();
+    };
+    const MARK = "\u0000ip\u0000";
+    const hole = JSON.stringify(MARK);
+    const parts: string[] = [];
+    for (const p of nb.pages) {
+      if (lazyRaw(p) !== undefined) parts.push(pageJson(p)); // never opened: its own text
+      else if (p.strokes.length > 600) {
+        const bits: string[] = [];
+        for (let i = 0; i < p.strokes.length; i += 300) {
+          const j = JSON.stringify(p.strokes.slice(i, i + 300));
+          bits.push(j.slice(1, -1));
+          if (await pause()) return null;
+        }
+        const shell = JSON.stringify({ ...p, strokes: MARK });
+        parts.push(shell.replace(hole, () => "[" + bits.filter((b) => b).join(",") + "]"));
+      } else parts.push(JSON.stringify(p));
+      if (await pause()) return null;
+    }
+    return JSON.stringify({ ...nb, pages: MARK }).replace(hole, () => "[" + parts.join(",") + "]");
   }
 
   // The shade around the page (settings: Background around the page).
@@ -1822,6 +1889,7 @@ export class InkPagesView extends TextFileView {
     el.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.scale})`;
     // lets CSS keep the page edge a constant width on screen at any zoom
     el.style.setProperty("--ip-k", String(this.scale || 1));
+    this.scheduleSharp();
     if (this.continuousActive()) this.scheduleColumnCheck();
     // a finger pan/zoom while the pen is down moves the page: re-measure
     if (this.strokeRect && this.liveCanvas)
@@ -2381,8 +2449,17 @@ export class InkPagesView extends TextFileView {
   // Give the page canvases' memory back now instead of whenever the
   // garbage collector gets to it.
   private releaseCanvases() {
-    for (const sl of this.slots) for (const c of [sl.bg, sl.ink, sl.live]) c.width = c.height = 0;
+    for (const sl of this.slots) {
+      for (const c of [sl.bg, sl.ink, sl.live]) c.width = c.height = 0;
+      if (sl.sharp) for (const c of [sl.sharp.c, sl.sharp.bg]) if (c) c.width = c.height = 0;
+    }
     if (this.scratch) this.scratch.width = this.scratch.height = 0;
+    this.dropInkCache();
+  }
+  private dropInkCache() {
+    for (const v of this.inkCache.values()) v.c.width = v.c.height = 0;
+    this.inkCache.clear();
+    this.inkJob = null;
   }
   private async ensureSourceDoc(): Promise<any | null> {
     if (!this.nb.source) return null;
@@ -2455,6 +2532,10 @@ export class InkPagesView extends TextFileView {
     const gen = ++this.renderGen;
     if (this.tool === "text") this.sweepEmptyTexts(true);
     this.fastClearNow();
+    for (const sl of this.slots) {
+      this.sharpDrop(sl); // up to ~24 MB: give it back now
+      this.inkCacheKeep(sl);
+    }
     this.stageEl.empty();
     this.resetDrawState();
     if (!this.nb.pages[this.current]) return;
@@ -2477,6 +2558,7 @@ export class InkPagesView extends TextFileView {
     this.updateLayerBadge();
     if (this.layersEl) this.renderLayers();
     this.schedulePrerender();
+    this.scheduleSharp(60);
   }
   // ---- page-turn cache (P3) ---------------------------------------------------
   // Rendering a PDF page is the slow part of turning a page. Rendered PDF
@@ -3186,13 +3268,127 @@ export class InkPagesView extends TextFileView {
   private redrawInk(p: Page) {
     if (!this.ink) return;
     if (!this.drawing) this.fastClearNow();
-    const ctx = this.ink.getContext("2d")!;
-    ctx.clearRect(0, 0, this.ink.width, this.ink.height);
+    this.inkJob = null; // a full redraw replaces one in progress
+    const ink = this.ink;
+    const ctx = ink.getContext("2d")!;
     const hidden = hiddenLayers(p);
-    for (const s of p.strokes) if (strokeVisible(hidden, s)) drawStroke(ctx, s);
-    this.renderClipLayer(p);
     this.redrawCount.full++;
+    // a heavy page seen a moment ago: its pixels, if nothing changed since
+    if (this.inkFromCache(p, ink)) {
+      this.sharpRedraw(p, null);
+      this.renderClipLayer(p);
+      return;
+    }
+    ctx.clearRect(0, 0, ink.width, ink.height);
+    const list = p.strokes.filter((s) => strokeVisible(hidden, s));
+    let pts = 0;
+    for (const s of list) pts += s.points.length;
+    if (pts < HEAVY_POINTS) {
+      for (const s of list) drawStroke(ctx, s);
+      this.sharpRedraw(p, null);
+      this.renderClipLayer(p);
+      return;
+    }
+    // S3: a heavy page draws in slices of ~12 ms a frame, oldest first, so the
+    // page (and its PDF) shows at once and nothing freezes. Anything that
+    // draws on the page first finishes the rest (finishInkJob), so strokes
+    // are always in order.
+    const sl = this.activeSlot();
+    if (sl?.sharp) {
+      const c = sl.sharp.c;
+      c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
+    }
+    const job = { page: p, ink, list, i: 0, slot: sl };
+    this.inkJob = job;
+    this.renderClipLayer(p);
+    // How much to draw a frame: queuing the commands is quick, the canvas
+    // does the real work when the frame paints, so the slice is sized from
+    // how long frames actually take (aim: ~40 ms, still responsive).
+    let budget = 1200; // pen samples a frame
+    let last = performance.now();
+    const step = () => {
+      if (this.inkJob !== job) return;
+      if (!ink.isConnected) return void (this.inkJob = null);
+      const now = performance.now();
+      const gap = now - last;
+      last = now;
+      budget = Math.max(400, Math.min(40000, budget * Math.min(2, Math.max(0.3, 40 / Math.max(1, gap)))));
+      this.runInkJob(job, Infinity, budget);
+      if (job.i < list.length) window.requestAnimationFrame(step);
+    };
+    this.runInkJob(job, Infinity, budget);
+    if (job.i < list.length) window.requestAnimationFrame(step);
   }
+  private inkJob: { page: Page; ink: HTMLCanvasElement; list: Stroke[]; i: number; slot?: Slot } | null = null;
+  // Draw the job's next strokes for up to `ms` (Infinity: all of them).
+  private runInkJob(job: NonNullable<ViewType["inkJob"]>, ms: number, maxPts = Infinity) {
+    const t0 = performance.now();
+    let pts = 0;
+    const ctx = job.ink.getContext("2d")!;
+    const sh = job.slot?.sharp;
+    const sctx = sh ? sh.c.getContext("2d")! : null;
+    if (sctx && sh) {
+      const r = sh.r;
+      sctx.save();
+      sctx.setTransform(sh.c.width / (r[2] - r[0]), 0, 0, sh.c.height / (r[3] - r[1]), (-r[0] * sh.c.width) / (r[2] - r[0]), (-r[1] * sh.c.height) / (r[3] - r[1]));
+    }
+    while (job.i < job.list.length) {
+      const s = job.list[job.i++];
+      drawStroke(ctx, s);
+      if (sctx && sh && rectsOverlap(strokeBounds(s), sh.r)) drawStroke(sctx, s);
+      pts += s.points.length;
+      if (pts >= maxPts) break;
+      if ((job.i & 15) === 0 && performance.now() - t0 > ms) break;
+    }
+    if (sctx) sctx.restore();
+    if (job.i >= job.list.length && this.inkJob === job) this.inkJob = null;
+  }
+  // Before anything else draws on the page: draw what is left, now.
+  private finishInkJob() {
+    const job = this.inkJob;
+    if (!job) return;
+    if (job.ink.isConnected) this.runInkJob(job, Infinity);
+    this.inkJob = null;
+  }
+  // ---- recently left heavy pages (S3) ----
+  // Turning back to a heavy page reuses its pixels instead of drawing every
+  // stroke again. Kept only while the page is unchanged since.
+  private inkCache = new Map<Page, { c: HTMLCanvasElement; rev: number; n: number; last: Stroke | undefined; hidden: string }>();
+  private inkCacheKey(p: Page) {
+    const h = hiddenLayers(p);
+    return { rev: this.pageRev.get(p) || 0, n: p.strokes.length, last: p.strokes[p.strokes.length - 1], hidden: h ? [...h].sort().join(",") : "" };
+  }
+  private inkCacheKeep(sl: Slot) {
+    const p = sl.page;
+    if (this.inkJob?.ink === sl.ink || !sl.ink.width) return;
+    let pts = 0;
+    for (const s of p.strokes) pts += s.points.length;
+    if (pts < HEAVY_POINTS) return;
+    this.inkCache.delete(p);
+    this.inkCache.set(p, { c: sl.ink, ...this.inkCacheKey(p) });
+    const max = Platform.isMobile ? 2 : 4; // ~9 MB each
+    for (const [k, v] of this.inkCache) {
+      if (this.inkCache.size <= max) break;
+      v.c.width = v.c.height = 0;
+      this.inkCache.delete(k);
+    }
+  }
+  private inkFromCache(p: Page, ink: HTMLCanvasElement): boolean {
+    const hit = this.inkCache.get(p);
+    if (!hit) return false;
+    this.inkCache.delete(p);
+    const k = this.inkCacheKey(p);
+    const ok = hit.rev === k.rev && hit.n === k.n && hit.last === k.last && hit.hidden === k.hidden && hit.c.width === ink.width && hit.c.height === ink.height;
+    if (ok) {
+      const ctx = ink.getContext("2d")!;
+      ctx.clearRect(0, 0, ink.width, ink.height);
+      ctx.drawImage(hit.c, 0, 0);
+      this.inkCacheHits++;
+    }
+    hit.c.width = hit.c.height = 0;
+    return ok;
+  }
+  private inkCacheHits = 0;
   // Repaint only `r` (page px): clear it and redraw, in order, the strokes
   // that overlap it, clipped to it. Same pixels as a full redraw, because
   // every stroke that can touch the area is redrawn in the same order (the
@@ -3200,6 +3396,7 @@ export class InkPagesView extends TextFileView {
   // `skip` are left out (a lifted selection).
   private redrawInkRect(p: Page, r: Rect | null, skip?: Set<Stroke>, clips = false) {
     if (!this.ink || !r) return;
+    this.finishInkJob();
     if (!this.drawing) this.fastClearNow();
     const W = this.ink.width,
       H = this.ink.height;
@@ -3234,6 +3431,7 @@ export class InkPagesView extends TextFileView {
     const ctx = this.ink.getContext("2d")!;
     ctx.clearRect(x0, y0, w, h);
     ctx.drawImage(sc, x0, y0, w, h, x0, y0, w, h);
+    this.sharpRedraw(p, area, skip);
     if (clips) this.renderClipLayer(p);
     this.redrawCount.part++;
   }
@@ -3247,6 +3445,251 @@ export class InkPagesView extends TextFileView {
   private liveCtx() {
     this.liveTouched = true;
     return this.liveCanvas!.getContext("2d")!;
+  }
+
+  // ---- sharp ink when zoomed (S2) ----------------------------------------------
+  // The page canvases are page-sized (1240 px wide for A4) and CSS-scaled, so
+  // zoomed in, or on a high-density screen, the ink is enlarged and soft. Once
+  // the view is still, the part of each page that is on screen (plus a margin
+  // for small pans) is drawn again on a canvas of its own at screen
+  // resolution, and the page canvas is hidden under it with a clip-path (it
+  // still shows anywhere outside, so a pan never uncovers missing ink). Every
+  // change to the ink goes through redrawInk / redrawInkRect / commitStroke,
+  // which update this layer too, so the two never disagree.
+  private sharpT: number | null = null;
+  private sharpCount = 0; // renders, for tests
+  private scheduleSharp(delay = 180) {
+    if (this.sharpT !== null) window.clearTimeout(this.sharpT);
+    this.sharpT = window.setTimeout(() => {
+      this.sharpT = null;
+      this.updateSharp();
+    }, delay);
+  }
+  // most device pixels all sharp layers together may hold (~24 MB at 6 Mpx)
+  private sharpBudget() {
+    return Platform.isMobile ? 6e6 : 12e6;
+  }
+  private updateSharp() {
+    if (!this.stageEl?.isConnected) return;
+    // never while writing or during a gesture: the pen comes first
+    if (this.drawing || this.activePointerId !== null || this.touch.size > 0) return this.scheduleSharp(300);
+    const dpr = window.devicePixelRatio || 1;
+    const on = this.plugin.settings.sharpZoom !== false;
+    const st = this.stageEl.getBoundingClientRect();
+    const mx = st.width * 0.15,
+      my = st.height * 0.15;
+    const zoomed = this.scale > this.fitScale() * 1.1;
+    const want: [Slot, Rect, number][] = [];
+    let area = 0;
+    for (const sl of this.slots) {
+      const W = sl.ink.width,
+        H = sl.ink.height;
+      const wr = sl.wrapper.getBoundingClientRect();
+      if (!W || !H || !wr.width) continue;
+      const k0 = (wr.width / W) * dpr; // device pixels per page pixel
+      const x0 = Math.max(st.left - mx, wr.left),
+        y0 = Math.max(st.top - my, wr.top),
+        x1 = Math.min(st.right + mx, wr.right),
+        y1 = Math.min(st.bottom + my, wr.bottom);
+      // only zoomed in past fit: at fit the page is close to its own size,
+      // and a second full-page layer would double the drawing and memory
+      if (!on || !zoomed || k0 <= 1.15 || x1 <= x0 || y1 <= y0) continue;
+      const f = W / wr.width;
+      const r: Rect = [
+        Math.max(0, Math.floor((x0 - wr.left) * f)),
+        Math.max(0, Math.floor((y0 - wr.top) * f)),
+        Math.min(W, Math.ceil((x1 - wr.left) * f)),
+        Math.min(H, Math.ceil((y1 - wr.top) * f)),
+      ];
+      want.push([sl, r, k0]);
+      // ink, and the background (PDF or template) under it
+      area += (r[2] - r[0]) * (r[3] - r[1]) * k0 * k0 * (this.sharpBgKind(sl) ? 2 : 1);
+    }
+    // over budget: lower the resolution of all of them alike
+    const cut = area > this.sharpBudget() ? Math.sqrt(this.sharpBudget() / area) : 1;
+    const keep = new Set<Slot>();
+    for (const [sl, r, k0] of want) {
+      const k = Math.min(4, k0 * cut);
+      if (k <= 1.15) continue;
+      keep.add(sl);
+      const cur = sl.sharp;
+      // already covers what is on screen, at about this resolution
+      if (cur && Math.abs(cur.k - k) / k < 0.04 && rectInside(this.sharpCore(sl, r), cur.r)) continue;
+      this.sharpBuild(sl, r, k);
+    }
+    for (const sl of this.slots) if (sl.sharp && !keep.has(sl)) this.sharpDrop(sl);
+  }
+  // the part of `r` without its pan margin: what must be covered right now
+  private sharpCore(sl: Slot, r: Rect): Rect {
+    const st = this.stageEl.getBoundingClientRect();
+    const wr = sl.wrapper.getBoundingClientRect();
+    const f = sl.ink.width / wr.width;
+    return [
+      Math.max(r[0], Math.floor((st.left - wr.left) * f)),
+      Math.max(r[1], Math.floor((st.top - wr.top) * f)),
+      Math.min(r[2], Math.ceil((st.right - wr.left) * f)),
+      Math.min(r[3], Math.ceil((st.bottom - wr.top) * f)),
+    ];
+  }
+  private sharpBuild(sl: Slot, r: Rect, k: number) {
+    if (this.inkJob?.slot === sl) this.finishInkJob();
+    const c = sl.sharp?.c ?? sl.wrapper.createEl("canvas", { cls: "ip-sharp" });
+    // after the page canvas, before the live one: same place in the stack
+    if (c.nextSibling !== sl.live) sl.wrapper.insertBefore(c, sl.live);
+    const w = r[2] - r[0],
+      h = r[3] - r[1];
+    c.width = Math.max(1, Math.round(w * k));
+    c.height = Math.max(1, Math.round(h * k));
+    c.style.left = r[0] + "px";
+    c.style.top = r[1] + "px";
+    c.style.width = w + "px";
+    c.style.height = h + "px";
+    const gen = (sl.sharp?.gen ?? 0) + 1;
+    sl.sharp = { c, r, k, bg: sl.sharp?.bg, gen };
+    this.sharpPaint(sl, sl.page, null);
+    void this.sharpBackground(sl, r, k, gen);
+    // hide the soft page canvas only where the sharp one is
+    sl.ink.style.clipPath = this.holeClip(sl, r);
+    this.sharpCount++;
+  }
+  private holeClip(sl: Slot, r: Rect) {
+    const W = sl.ink.width,
+      H = sl.ink.height;
+    return (
+      `polygon(evenodd, 0 0, ${W}px 0, ${W}px ${H}px, 0 ${H}px, 0 0, ` +
+      `${r[0]}px ${r[1]}px, ${r[2]}px ${r[1]}px, ${r[2]}px ${r[3]}px, ${r[0]}px ${r[3]}px, ${r[0]}px ${r[1]}px)`
+    );
+  }
+  // What the page's background is drawn from, if it can be drawn sharper:
+  // the PDF page, or a ruled / dotted / grid template (pictures stay as is).
+  private sharpBgKind(sl: Slot): "pdf" | "tpl" | null {
+    const p = sl.page;
+    if (p.kind === "pdf") return p.pdfPage && this.sourceDoc ? "pdf" : null;
+    return p.template === "image" ? null : "tpl";
+  }
+  // The background under the sharp ink, at the same resolution. A PDF region
+  // renders in the background (pdf.js is async): until it is done the page's
+  // own background shows, then it is swapped in, in one go.
+  private async sharpBackground(sl: Slot, r: Rect, k: number, gen: number) {
+    const kind = this.sharpBgKind(sl);
+    const live = () => sl.sharp?.gen === gen && sl.wrapper.isConnected;
+    if (!kind) {
+      if (sl.sharp?.bg) {
+        sl.sharp.bg.remove();
+        sl.sharp.bg = undefined;
+      }
+      sl.bg.style.clipPath = "";
+      return;
+    }
+    const next = document.createElement("canvas");
+    next.className = "ip-sharp ip-sharp-bg";
+    const w = r[2] - r[0],
+      h = r[3] - r[1];
+    try {
+      if (kind === "pdf") {
+        const { renderPdfRegion } = await import("./pdfjs");
+        await withTimeout(
+          renderPdfRegion(this.sourceDoc, sl.page.pdfPage!, next, sl.bg.width, r, k, this.pdfAnnotsShown()),
+          20000,
+          "sharp PDF region timed out"
+        );
+        if (!live()) return void (next.width = next.height = 0);
+        const ctx = next.getContext("2d")!;
+        ctx.setTransform(next.width / w, 0, 0, next.height / h, -r[0] * (next.width / w), -r[1] * (next.height / h));
+        drawPageAreas(ctx, sl.page);
+      } else {
+        next.width = Math.max(1, Math.round(w * k));
+        next.height = Math.max(1, Math.round(h * k));
+        const ctx = next.getContext("2d")!;
+        ctx.setTransform(next.width / w, 0, 0, next.height / h, -r[0] * (next.width / w), -r[1] * (next.height / h));
+        drawPageBackground(ctx, sl.page);
+      }
+    } catch (e) {
+      console.warn("InkPages: sharp background skipped", e);
+      return; // the page's own background stays
+    }
+    if (!live()) return void (next.width = next.height = 0);
+    next.style.left = r[0] + "px";
+    next.style.top = r[1] + "px";
+    next.style.width = w + "px";
+    next.style.height = h + "px";
+    // right above the page background, under pictures and ink
+    sl.bg.after(next);
+    const old = sl.sharp!.bg;
+    sl.sharp!.bg = next;
+    sl.bg.style.clipPath = this.holeClip(sl, r);
+    if (old) {
+      old.width = old.height = 0;
+      old.remove();
+    }
+    this.sharpBgCount++;
+  }
+  private sharpBgCount = 0;
+  private sharpDrop(sl: Slot) {
+    if (!sl.sharp) return;
+    for (const c of [sl.sharp.c, sl.sharp.bg]) {
+      if (!c) continue;
+      c.width = c.height = 0;
+      c.remove();
+    }
+    sl.sharp = undefined;
+    sl.ink.style.clipPath = "";
+    sl.bg.style.clipPath = "";
+  }
+  // Draw the strokes over `area` (page px; null = all of it) on a slot's
+  // sharp layer, clipped to the area, leaving out `skip`.
+  private sharpPaint(sl: Slot, p: Page, area: Rect | null, skip?: Set<Stroke>) {
+    const sh = sl.sharp;
+    if (!sh) return;
+    const r = sh.r;
+    const a: Rect = area
+      ? [Math.max(r[0], area[0]), Math.max(r[1], area[1]), Math.min(r[2], area[2]), Math.min(r[3], area[3])]
+      : r;
+    if (a[2] <= a[0] || a[3] <= a[1]) return;
+    const ctx = sh.c.getContext("2d")!;
+    const sx = sh.c.width / (r[2] - r[0]),
+      sy = sh.c.height / (r[3] - r[1]);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // whole device pixels, so the edge of a repaint can't show
+    const dx0 = Math.floor((a[0] - r[0]) * sx),
+      dy0 = Math.floor((a[1] - r[1]) * sy),
+      dx1 = Math.ceil((a[2] - r[0]) * sx),
+      dy1 = Math.ceil((a[3] - r[1]) * sy);
+    ctx.clearRect(dx0, dy0, dx1 - dx0, dy1 - dy0);
+    if (area) {
+      ctx.beginPath();
+      ctx.rect(dx0, dy0, dx1 - dx0, dy1 - dy0);
+      ctx.clip();
+    }
+    ctx.setTransform(sx, 0, 0, sy, -r[0] * sx, -r[1] * sy);
+    const pad = 1 / Math.min(sx, sy);
+    const box: Rect = [a[0] - pad, a[1] - pad, a[2] + pad, a[3] + pad];
+    const hidden = hiddenLayers(p);
+    for (const s of p.strokes) {
+      if (skip && skip.has(s)) continue;
+      if (strokeVisible(hidden, s) && rectsOverlap(strokeBounds(s), box)) drawStroke(ctx, s);
+    }
+    ctx.restore();
+  }
+  private activeSlot(): Slot | undefined {
+    return this.slots.find((x) => x.ink === this.ink);
+  }
+  private sharpRedraw(p: Page, area: Rect | null, skip?: Set<Stroke>) {
+    const sl = this.activeSlot();
+    if (sl?.sharp) this.sharpPaint(sl, p, area, skip);
+  }
+  private sharpStroke(s: Stroke) {
+    const sh = this.activeSlot()?.sharp;
+    if (!sh || !rectsOverlap(strokeBounds(s), sh.r)) return;
+    const ctx = sh.c.getContext("2d")!;
+    const r = sh.r;
+    const sx = sh.c.width / (r[2] - r[0]),
+      sy = sh.c.height / (r[3] - r[1]);
+    ctx.save();
+    ctx.setTransform(sx, 0, 0, sy, -r[0] * sx, -r[1] * sy);
+    drawStroke(ctx, s);
+    ctx.restore();
   }
 
   // ---- low-latency ink layer --------------------------------------------------
@@ -4094,6 +4537,7 @@ export class InkPagesView extends TextFileView {
   applyLayoutSettings() {
     this.rootEl?.toggleClass("ip-rail-right", this.plugin.settings.railSide === "right");
     this.updateChapterLabel();
+    this.scheduleSharp(0);
   }
 
   // ---- pen / mouse / finger-draw tool logic ---------------------------------
@@ -4356,7 +4800,12 @@ export class InkPagesView extends TextFileView {
     if (!before) return;
     const after = p.strokes.slice();
     const set = (list: Stroke[]) => p.strokes.splice(0, p.strokes.length, ...list);
-    this.pushUndo({ page: p, undo: () => set(before), do: () => set(after) });
+    // the pieces cut and the strokes they came from
+    const a = new Set(after);
+    const changed = before.filter((x) => !a.has(x));
+    const b = new Set(before);
+    for (const x of after) if (!b.has(x)) changed.push(x);
+    this.pushUndo({ page: p, undo: () => set(before), do: () => set(after), area: strokesBounds(changed) });
     this.markDirty();
   }
 
@@ -4409,6 +4858,7 @@ export class InkPagesView extends TextFileView {
           const i = p.strokes.indexOf(r.stroke);
           if (i >= 0) p.strokes.splice(i, 1);
         }),
+      area: strokesBounds(list.map((r) => r.stroke)),
     });
     this.markDirty();
   }
@@ -4823,7 +5273,12 @@ export class InkPagesView extends TextFileView {
     };
     swap(rough, clean);
     if (this.pageRef === p && this.ink) this.redrawInkRect(p, unionRect(strokeBounds(rough), strokeBounds(clean)));
-    this.pushUndo({ page: p, undo: () => swap(clean, rough), do: () => swap(rough, clean) });
+    this.pushUndo({
+      page: p,
+      undo: () => swap(clean, rough),
+      do: () => swap(rough, clean),
+      area: unionRect(strokeBounds(rough), strokeBounds(clean)),
+    });
     this.markDirty(false);
   }
   private showStats() {
@@ -4877,8 +5332,11 @@ export class InkPagesView extends TextFileView {
     const at = insertStroke(p, stroke);
     if (this.ink) {
       // on top of everything: just draw it; under a higher layer: repaint there
-      if (at === p.strokes.length - 1) drawStroke(this.ink.getContext("2d")!, stroke);
-      else this.redrawInkRect(p, strokeBounds(stroke));
+      this.finishInkJob();
+      if (at === p.strokes.length - 1) {
+        drawStroke(this.ink.getContext("2d")!, stroke);
+        this.sharpStroke(stroke);
+      } else this.redrawInkRect(p, strokeBounds(stroke));
     }
     this.pushUndo({
       page: p,
@@ -4887,6 +5345,7 @@ export class InkPagesView extends TextFileView {
         if (i >= 0) p.strokes.splice(i, 1);
       },
       do: () => insertStroke(p, stroke),
+      area: strokeBounds(stroke),
     });
     this.inkUnchanged = true;
     try {
@@ -5773,7 +6232,10 @@ export class InkPagesView extends TextFileView {
     if (idx >= 0 && idx !== this.current) {
       this.current = idx;
       void this.renderPage();
-    } else if (idx >= 0) this.redrawInk(c.page);
+    } else if (idx >= 0) {
+      if (c.area) this.redrawInkRect(c.page, c.area, undefined, true);
+      else this.redrawInk(c.page);
+    }
     this.updateLayerBadge();
     if (this.layersEl) this.renderLayers();
     this.markDirty();
@@ -9067,6 +9529,10 @@ class PdfInkPickModal extends FuzzySuggestModal<TFile> {
 }
 
 // Fuzzy picker for choosing a note to link to.
+function rectInside(a: Rect, b: Rect) {
+  return a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+}
+
 interface Slot {
   index: number;
   page: Page;
@@ -9078,6 +9544,8 @@ interface Slot {
   imageLayer: HTMLElement;
   textLayer: HTMLElement;
   clipLayer: HTMLElement;
+  // S2: the part of the page on screen, drawn at screen resolution when zoomed
+  sharp?: { c: HTMLCanvasElement; r: Rect; k: number; bg?: HTMLCanvasElement; gen: number };
 }
 
 class ConfirmModal extends Modal {

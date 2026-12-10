@@ -151,6 +151,34 @@ export async function renderPdfPage(
   return { width, height, pdfWidth: base.width, pdfHeight: base.height };
 }
 
+// Render only part of a page: `r` (x0, y0, x1, y1) in the pixels of a page
+// rendered `pageW` wide, at `k` canvas pixels per page pixel. For sharp PDF
+// text when zoomed in: the whole page at that resolution would be huge.
+export async function renderPdfRegion(
+  doc: any,
+  pageNumber: number,
+  canvas: HTMLCanvasElement,
+  pageW: number,
+  r: [number, number, number, number],
+  k: number,
+  annotations = true
+): Promise<void> {
+  const page = await doc.getPage(pageNumber);
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: (pageW / base.width) * k });
+  canvas.width = Math.max(1, Math.round((r[2] - r[0]) * k));
+  canvas.height = Math.max(1, Math.round((r[3] - r[1]) * k));
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({
+    canvasContext: ctx,
+    viewport,
+    transform: [1, 0, 0, 1, -r[0] * k, -r[1] * k],
+    annotationMode: annotations ? pdfjs.AnnotationMode.ENABLE : pdfjs.AnnotationMode.DISABLE,
+  }).promise;
+}
+
 export async function getPageSize(
   doc: any,
   pageNumber: number

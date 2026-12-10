@@ -531,6 +531,40 @@ the correctly-named `inkpages/` folder — just unzip it into
     strokes ride on the live layer while you drag and the page is touched up
     once when you lift the pen; the result is pixel-for-pixel the same as a
     full redraw.
+  - **Sharp ink when zoomed** (v0.40, *Settings → Sharp ink when zoomed*,
+    on). The page is drawn 1240 px wide (A4) and enlarged when you zoom,
+    which made ink, ruling and PDF text a little soft. Now, once the page
+    stops moving, the part on screen is drawn again at the screen's own
+    resolution: ink, the ruled / grid / dotted template, and on PDF pages
+    the PDF itself (only that part, so even small print is crisp). Only
+    when zoomed in past fit, never while the pen is down, and within a
+    memory budget (lower resolution beyond it). Off: one less redraw, and
+    one less e-ink refresh, after each zoom.
+  - **Very large notebooks** (v0.40). Measured with the CPU slowed 4× (about
+    an e-ink tablet) on a 600-page PDF notebook with 55,000 strokes (45 MB),
+    one page holding 10,000 strokes:
+    | | before | v0.40 |
+    |---|---|---|
+    | open the notebook | 1.8 s | 0.9 s |
+    | open the 10,000-stroke page | 3.2 s, frozen | shows in 0.45 s, the ink fills in over the next frames without freezing |
+    | undo a stroke there | 2.5 s | 0.08 s |
+    | turn back to that page | 3.2 s | 0.04 s |
+    | write the file (nothing changed) | 1.4 s | 0.12 s |
+    | longest freeze during an autosave | 1.4 s | 0.12 s |
+
+    How: a big file (4 MB or more) opens with each page's strokes left as
+    text until the page is used, and pages never opened are written back
+    from that text, unchanged; if one page's strokes are damaged, that page
+    shows empty and the rest opens, and saving writes the damaged text
+    back rather than losing it. A heavy page draws in slices sized to the
+    screen's frame time (a stroke you start meanwhile waits for the rest,
+    so strokes stay in order). The last few heavy pages you left are kept
+    as pictures while unchanged (2 on a phone or tablet, 4 on a computer).
+    Undo and redo of strokes, erasing and shape clean-up repaint only the
+    area that changed. The autosave builds the file text in slices of
+    ~12 ms and starts again if you change something meanwhile; saving when
+    Obsidian goes to the background or the notebook closes is still done in
+    one go.
   - Honest limit: BOOX's own Notes app draws through a Boox system API
     straight to the e-ink controller. Apps inside a WebView, like Obsidian,
     can't use it, so some extra delay remains.
@@ -1185,6 +1219,7 @@ screen shows what it is using.
   "not seen yet" after pressing the button while writing means BOOX didn't
   tell the app; check that BOOX's own settings don't give the side button
   another job.
+- **Sharp ink when zoomed** (v0.40, on) — see *What InkPages does for speed*.
 - **Live pictures in index notes** (v0.39, off) and **Notebook for pages
   made in notes** (v0.39, empty = one per note): see *Notes and notebooks,
   both ways*.

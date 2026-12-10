@@ -1,6 +1,13 @@
 // Data model for an InkPages notebook (stored as a .ink JSON file in the vault).
 
 import type { PenType } from "./ink";
+import {
+  LAZY_MIN_CHARS,
+  hasLazyPages,
+  lazyRaw,
+  notebookJson,
+  parseLazy,
+} from "./lazy";
 export type Tool = "pen" | "highlighter" | "eraser";
 export type PenTool = "pen" | "highlighter";
 export type TemplateId =
@@ -308,13 +315,19 @@ export const PAGE_SIZE_LABELS: Record<PageSize, string> = {
 // Page pixels -> PDF points (150 px per inch, 72 pt per inch).
 export const PX_TO_PT = 72 / 150;
 
-export function pageDims(size: PageSize, orientation: Orientation = "portrait") {
+export function pageDims(
+  size: PageSize,
+  orientation: Orientation = "portrait",
+) {
   const d = PAGE_PX[size] || PAGE_PX.a4;
   return orientation === "landscape" ? { w: d.h, h: d.w } : { w: d.w, h: d.h };
 }
 
 // Which preset (if any) a page's dimensions match.
-export function detectSize(w: number, h: number): { size: PageSize; orientation: Orientation } | null {
+export function detectSize(
+  w: number,
+  h: number,
+): { size: PageSize; orientation: Orientation } | null {
   for (const k of Object.keys(PAGE_PX) as PageSize[]) {
     const d = PAGE_PX[k];
     if (d.w === w && d.h === h) return { size: k, orientation: "portrait" };
@@ -330,16 +343,14 @@ export const PAGE_PT = {
 };
 
 export function uid(): string {
-  return (
-    Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8)
-  );
+  return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
 }
 
 export function newTemplatePage(
   template: TemplateId,
   size: PageSize,
   rule?: RuleSpec,
-  opts?: { orientation?: Orientation; bgColor?: string }
+  opts?: { orientation?: Orientation; bgColor?: string },
 ): Page {
   const dim = pageDims(size, opts?.orientation);
   return {
@@ -356,10 +367,7 @@ export function newTemplatePage(
   };
 }
 
-export function emptyNotebook(
-  size: PageSize,
-  template: TemplateId
-): Notebook {
+export function emptyNotebook(size: PageSize, template: TemplateId): Notebook {
   return {
     version: 2,
     pageSize: size,
@@ -373,7 +381,9 @@ export function parseNotebook(data: string): Notebook {
     return emptyNotebook("a4", "lined");
   }
   try {
-    const nb = JSON.parse(data) as Notebook;
+    // a big file: pages' strokes are read when first used (see lazy.ts)
+    const nb = ((data.length >= LAZY_MIN_CHARS && parseLazy(data)) ||
+      JSON.parse(data)) as Notebook;
     if (!nb.pages) nb.pages = [];
     if (!nb.pageSize) nb.pageSize = "a4";
     if (!nb.defaultTemplate) nb.defaultTemplate = "lined";
@@ -382,15 +392,17 @@ export function parseNotebook(data: string): Notebook {
     if (!nb.props) nb.props = {};
     if (!nb.favorites) nb.favorites = [];
     for (const p of nb.pages) {
-      if (!p.strokes) p.strokes = [];
-      // older files stored full-precision floats: round them once (0.1 px,
-      // pressure 0.01) — files get ~2–3x smaller and saves faster
-      for (const s of p.strokes)
-        for (const pt of s.points) {
-          pt[0] = Math.round(pt[0] * 10) / 10;
-          pt[1] = Math.round(pt[1] * 10) / 10;
-          if (pt.length > 2) pt[2] = Math.round(pt[2] * 100) / 100;
-        }
+      if (lazyRaw(p) === undefined) {
+        if (!p.strokes) p.strokes = [];
+        // older files stored full-precision floats: round them once (0.1 px,
+        // pressure 0.01) — files get ~2–3x smaller and saves faster
+        for (const s of p.strokes)
+          for (const pt of s.points) {
+            pt[0] = Math.round(pt[0] * 10) / 10;
+            pt[1] = Math.round(pt[1] * 10) / 10;
+            if (pt.length > 2) pt[2] = Math.round(pt[2] * 100) / 100;
+          }
+      }
       if (!p.texts) p.texts = [];
       if (!p.images) p.images = [];
       if (!p.id) p.id = uid();
@@ -403,5 +415,6 @@ export function parseNotebook(data: string): Notebook {
 }
 
 export function serializeNotebook(nb: Notebook): string {
-  return JSON.stringify(nb);
+  // pages never opened are written back from the file's own text
+  return hasLazyPages(nb) ? notebookJson(nb) : JSON.stringify(nb);
 }

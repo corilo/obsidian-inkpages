@@ -86,6 +86,7 @@ interface InkPagesSettings {
   continuous: boolean;
   // draw live ink on a screen-sized low-latency layer
   fastInk: boolean;
+  sharpZoom?: boolean;
   // show pen latency numbers in the bottom bar
   showInputStats: boolean;
   // draw a short guessed line ahead of the pen to hide display lag
@@ -928,6 +929,21 @@ class InkPagesSettingTab extends PluginSettingTab {
         t.setValue(this.plugin.settings.fastInk !== false).onChange(async (v) => {
           this.plugin.settings.fastInk = v;
           await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Sharp ink when zoomed")
+      .setDesc(
+        "When you zoom in (or on a high-density screen), redraw the ink on screen at full screen " +
+          "resolution once the page stops moving. Off: the page is enlarged as is, which is a " +
+          "little softer but saves one redraw (and one e-ink refresh) after each zoom."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.sharpZoom !== false).onChange(async (v) => {
+          this.plugin.settings.sharpZoom = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshLayout();
         })
       );
 

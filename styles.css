@@ -297,6 +297,15 @@
   z-index: 2;
   pointer-events: none;
 }
+:root body .ip-sharp {
+  /* S2: the on-screen part of the ink at screen resolution (placed in JS) */
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+:root body .ip-sharp.ip-sharp-bg {
+  z-index: 1; /* with the page background: under pictures and ink */
+}
 :root body .ip-fastink {
   /* Low-latency stroke layer. Positioned in JS (fixed, over the page only).
      It lives on document.body, not inside .ip-stage: that element is

@@ -67,11 +67,33 @@ Make the feel on real hardware measurable, then fast everywhere.
 - [ ] **S1. Measure on real BOOX devices** (P1 below) in every refresh mode
   (Regal / Smooth / Speed / Fast / Ultrafast / X), with and without the
   InkPages Pen app; publish the numbers in the docs.
-- [ ] **S2. Sharp ink when zoomed** — draw the page canvas at screen
+- [x] **S2. Sharp ink when zoomed** — draw the page canvas at screen
   resolution when zoomed in (P6 below: today it is 1240 px wide and scaled
   up, so committed ink is a little softer at high zoom).
-- [ ] **S3. Very large notebooks** — 500+ page PDFs and 10,000‑stroke pages:
+  *(v0.40: once the view is still, the on-screen part of each page (plus a
+  15% margin for small pans) is drawn again at device resolution: ink, the
+  template, and on PDF pages the PDF region itself (pdf.js with a
+  transform). The 1240 px canvases stay underneath, hidden only under the
+  sharp rectangle by a clip-path, so a pan never uncovers blank ink. Every
+  ink change goes through the three paths that already existed (full
+  redraw, area redraw, stroke commit), which update both, pixel-identical to
+  a fresh render. Only zoomed in past fit (at fit on a BOOX it would double
+  drawing and memory), never mid-stroke, 6 Mpx budget on mobile / 12 on
+  desktop. Setting "Sharp ink when zoomed", on.)*
+- [x] **S3. Very large notebooks** — 500+ page PDFs and 10,000‑stroke pages:
   open time, memory, save time; load pages lazily from the `.ink` file.
+  *(v0.40, measured at 4× CPU slowdown on a 45 MB, 600-page notebook with a
+  10,000-stroke page: open 1.8 → 0.9 s; that page 3.2 s frozen → shown in
+  0.45 s and filled in over frames; undo there 2.5 → 0.08 s; back to it
+  3.2 → 0.04 s; writing the file 1.4 → 0.12 s; longest autosave freeze
+  1.4 → 0.12 s. Lazy pages for files ≥ 4 MB (strokes kept as text until
+  read; unopened pages written back verbatim; one scan with whole point
+  arrays skipped by a regex; any odd shape falls back to JSON.parse).
+  Heavy pages (≥ 60,000 samples) draw in frame-sized slices; the last 2–4
+  heavy pages left are kept as pixels while unchanged; undo entries for
+  strokes carry their area; autosave serializes in ~12 ms slices and
+  restarts on a change. Not done: points as typed arrays (memory, GC) —
+  would change every stroke consumer; not needed at these numbers.)*
 - [ ] **S4. Pen button on more devices** — confirm the side-button eraser
   on several BOOX models and firmware, Samsung S Pen, Wacom and Surface
   pens; fix what the InkPages Pen app's *Pen button* line reports.
