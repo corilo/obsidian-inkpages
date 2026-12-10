@@ -67,7 +67,9 @@ interface InkPagesSettings {
   // pen settings: a pop-up under the tapped pen, or a panel along the bottom (tablet)
   penPanel?: "popup" | "sheet";
   // eraser: "stroke" (touch strokes), "lasso" (draw a loop), "box" (rectangle)
-  eraserMode: "stroke" | "lasso" | "box";
+  eraserMode: "stroke" | "partial" | "lasso" | "box";
+  // partial eraser radius, in A4 page pixels
+  eraserSize?: number;
   // two pages side by side when the screen is in landscape
   spreadView: boolean;
   deskColor: "auto" | "light" | "medium" | "dark";
@@ -489,7 +491,7 @@ export default class InkPagesPlugin extends Plugin {
     this.settings.customColors = (Array.isArray(this.settings.customColors) ? this.settings.customColors : [])
       .filter((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
       .slice(0, 8);
-    if (!["stroke", "lasso", "box"].includes(this.settings.eraserMode)) this.settings.eraserMode = "stroke";
+    if (!["stroke", "partial", "lasso", "box"].includes(this.settings.eraserMode)) this.settings.eraserMode = "stroke";
     if (!this.settings.presets.some((p) => p.id === this.settings.activePreset))
       this.settings.activePreset = this.settings.presets[0].id;
   }

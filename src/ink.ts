@@ -390,6 +390,64 @@ export function strokeHit(
   return false;
 }
 
+// Partial eraser: cut the part of a stroke inside the circle (cx, cy, r).
+// Returns null when the circle misses the stroke, otherwise the pieces left
+// over (possibly none). Segments crossing the circle are cut exactly at its
+// edge, with the extra values (pressure, ...) interpolated.
+export function cutStroke(s: Stroke, cx: number, cy: number, r: number): number[][][] | null {
+  const pts = s.points;
+  if (!pts.length) return null;
+  const r2 = r * r;
+  const inside = (q: number[]) => (q[0] - cx) * (q[0] - cx) + (q[1] - cy) * (q[1] - cy) < r2;
+  if (pts.length === 1) return inside(pts[0]) ? [] : null;
+  const lerp = (a: number[], b: number[], t: number) => a.map((v, k) => v + ((b[k] ?? v) - v) * t);
+  const out: number[][][] = [];
+  let cur: number[][] | null = inside(pts[0]) ? null : [pts[0]];
+  let hit = !cur;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const fx = a[0] - cx;
+    const fy = a[1] - cy;
+    const A = dx * dx + dy * dy;
+    let t0 = 2;
+    let t1 = 2;
+    if (A > 1e-9) {
+      const B = 2 * (fx * dx + fy * dy);
+      const C = fx * fx + fy * fy - r2;
+      const disc = B * B - 4 * A * C;
+      if (disc > 0) {
+        const sq = Math.sqrt(disc);
+        t0 = (-B - sq) / (2 * A);
+        t1 = (-B + sq) / (2 * A);
+      }
+    } else if (inside(b)) (t0 = -1), (t1 = 2);
+    if (t0 >= 1 || t1 <= 0) {
+      // segment entirely outside the circle
+      if (cur) cur.push(b);
+      else cur = [a, b]; // (only after a degenerate inside point)
+      continue;
+    }
+    hit = true;
+    if (t0 > 0 && cur) {
+      cur.push(lerp(a, b, t0));
+      out.push(cur);
+    } else if (cur && cur.length > 1) out.push(cur);
+    cur = null;
+    if (t1 < 1) cur = [lerp(a, b, t1), b];
+  }
+  if (!hit) return null;
+  if (cur) out.push(cur);
+  // drop crumbs too small to see
+  return out.filter((q) => {
+    let d = 0;
+    for (let i = 1; i < q.length && d < 1; i++) d += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]);
+    return q.length > 1 && d >= 1;
+  });
+}
+
 function distToSegmentSq(
   px: number,
   py: number,

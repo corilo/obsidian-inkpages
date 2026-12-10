@@ -44,6 +44,7 @@ import { TemplateGalleryModal, ApplyScope, PageSetup } from "./templates-modal";
 import {
   drawStroke,
   strokeHit,
+  cutStroke,
   drawPenPieces,
   completePieces,
   penOpts,
@@ -287,6 +288,12 @@ export class InkPagesView extends TextFileView {
   // ---- eraser ----
   private eraseColor: string | null = null; // only erase strokes of this colour
   private eraseRemoved: { index: number; stroke: Stroke }[] = []; // this swipe
+  // partial eraser: the page's strokes before this swipe cut any, the last
+  // eraser spot (to fill the gaps between samples) and whether a tagged
+  // stroke was cut
+  private eraseBefore: Stroke[] | null = null;
+  private eraseLast: number[] | null = null;
+  private eraseCutCid = false;
   private eraseArea: number[][] | null = null; // loop / box being drawn
   private inkRedrawQueued = false;
   private inkDirty: Rect | null = null; // area the queued redraw must repaint
@@ -1298,7 +1305,7 @@ export class InkPagesView extends TextFileView {
         const ic = eb.querySelector(".ip-sidebtn-ic") as HTMLElement | null;
         if (ic) {
           ic.empty();
-          setIcon(ic, mode === "lasso" ? "circle-dashed" : mode === "box" ? "square-dashed" : "eraser");
+          setIcon(ic, mode === "lasso" ? "circle-dashed" : mode === "box" ? "square-dashed" : mode === "partial" ? "scissors" : "eraser");
         }
       }
       const dot = eb.querySelector(".ip-sidebtn-dot") as HTMLElement | null;
@@ -3439,7 +3446,8 @@ export class InkPagesView extends TextFileView {
     this.tool = "eraser";
     this.drawing = true;
     this.eraseRemoved = [];
-    if (this.eraserMode() === "stroke") for (const q of pts) this.eraseAt(q[0], q[1]);
+    this.eraseLast = null;
+    if (this.eraserRubs()) for (const q of pts) this.eraseAt(q[0], q[1]);
     else this.eraseArea = this.eraserMode() === "box" ? [pts[0], pts[pts.length - 1]] : pts.map((q) => [q[0], q[1]]);
     this.finishErase(p);
     this.drawing = false;
@@ -3970,6 +3978,7 @@ export class InkPagesView extends TextFileView {
     });
   }
   private eraseAt(x: number, y: number) {
+    if (this.eraserMode() === "partial") return this.cutAt(x, y);
     const p = this.pageRef!;
     const radius = 22 * (this.liveCanvas!.width / PAGE_PX.a4.w);
     const removed: { index: number; stroke: Stroke }[] = [];
@@ -3989,9 +3998,89 @@ export class InkPagesView extends TextFileView {
     }
   }
 
+  // Partial eraser: rub out only the ink under the eraser, splitting strokes.
+  // Fills in between pen samples so a quick swipe leaves no islands.
+  private partialRadius() {
+    return (this.plugin.settings.eraserSize || 14) * (this.liveCanvas!.width / PAGE_PX.a4.w);
+  }
+  private cutAt(x: number, y: number) {
+    const p = this.pageRef!;
+    const r = this.partialRadius();
+    const last = this.eraseLast;
+    this.eraseLast = [x, y];
+    const spots: number[][] = [];
+    if (last) {
+      const d = Math.hypot(x - last[0], y - last[1]);
+      const n = Math.min(200, Math.floor(d / (r * 0.5)));
+      for (let k = 1; k <= n; k++) spots.push([last[0] + ((x - last[0]) * k) / (n + 1), last[1] + ((y - last[1]) * k) / (n + 1)]);
+    }
+    spots.push([x, y]);
+    const box: Rect = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const q of spots) {
+      box[0] = Math.min(box[0], q[0] - r);
+      box[1] = Math.min(box[1], q[1] - r);
+      box[2] = Math.max(box[2], q[0] + r);
+      box[3] = Math.max(box[3], q[1] + r);
+    }
+    let dirty: Rect | null = null;
+    for (let i = p.strokes.length - 1; i >= 0; i--) {
+      const s = p.strokes[i];
+      if (s === this.eraseProtect || !rectsOverlap(strokeBounds(s), box) || !this.colorOk(s)) continue;
+      let pieces: number[][][] = [s.points];
+      let cut = false;
+      for (const q of spots) {
+        const next: number[][][] = [];
+        for (const pts of pieces) {
+          const c = cutStroke({ ...s, points: pts }, q[0], q[1], r);
+          if (c) (cut = true), next.push(...c);
+          else next.push(pts);
+        }
+        pieces = next;
+        if (!pieces.length) break;
+      }
+      if (!cut) continue;
+      if (!this.eraseBefore) this.eraseBefore = p.strokes.slice();
+      if (s.cid?.length) this.eraseCutCid = true;
+      dirty = unionRect(dirty, strokeBounds(s));
+      const { points: _drop, ...style } = s;
+      p.strokes.splice(i, 1, ...pieces.map((pts) => ({ ...style, points: pts } as Stroke)));
+    }
+    if (this.drawing && this.liveCanvas) {
+      // show where the eraser is
+      const ctx = this.liveCtx();
+      ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
+      ctx.save();
+      ctx.strokeStyle = "#888";
+      ctx.lineWidth = 1.5 / this.scale;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (dirty) {
+      this.inkDirty = unionRect(this.inkDirty, dirty);
+      this.queueInkRedraw();
+    }
+  }
+  // One undo step for a partial-erase swipe: the strokes before and after.
+  private pushCutUndo(p: Page) {
+    const before = this.eraseBefore;
+    this.eraseBefore = null;
+    if (!before) return;
+    const after = p.strokes.slice();
+    const set = (list: Stroke[]) => p.strokes.splice(0, p.strokes.length, ...list);
+    this.pushUndo({ page: p, undo: () => set(before), do: () => set(after) });
+    this.markDirty();
+  }
+
   // ---- eraser modes, colour filter, clear page --------------------------------
   private eraserMode() {
     return this.plugin.settings.eraserMode || "stroke";
+  }
+  // Modes that erase as the pen moves (rather than by an enclosed area).
+  private eraserRubs() {
+    const m = this.eraserMode();
+    return m === "stroke" || m === "partial";
   }
   // Can the eraser take this stroke? Same colour filter, and with layers
   // only strokes on the layer you're working on.
@@ -4006,7 +4095,7 @@ export class InkPagesView extends TextFileView {
       const r = this.inkDirty;
       this.inkDirty = null;
       if (this.pageRef) {
-        if (r) this.redrawInkRect(this.pageRef, r, undefined, this.eraseRemoved.some((x) => x.stroke.cid));
+        if (r) this.redrawInkRect(this.pageRef, r, undefined, this.eraseCutCid || this.eraseRemoved.some((x) => x.stroke.cid));
         else this.redrawInk(this.pageRef);
       }
     });
@@ -4061,6 +4150,16 @@ export class InkPagesView extends TextFileView {
         this.redrawInkRect(p, r, undefined, removed.some((x) => x.stroke.cid));
       }
     }
+    if (this.eraseBefore) {
+      this.clearLive(false);
+      if (this.inkDirty) {
+        this.redrawInkRect(p, this.inkDirty, undefined, this.eraseCutCid);
+        this.inkDirty = null;
+      }
+      this.pushCutUndo(p);
+    } else if (this.eraserMode() === "partial") this.clearLive(false);
+    this.eraseLast = null;
+    this.eraseCutCid = false;
     if (this.eraseRemoved.length) {
       // a stroke-mode swipe's last frame may still be queued: paint it now
       if (this.inkDirty) {
@@ -4111,7 +4210,7 @@ export class InkPagesView extends TextFileView {
     const st = this.plugin.settings;
     const p = this.pageRef;
     const m = new Menu();
-    const mode = (k: "stroke" | "lasso" | "box", title: string, icon: string) =>
+    const mode = (k: "stroke" | "partial" | "lasso" | "box", title: string, icon: string) =>
       m.addItem((i) =>
         i.setTitle(title).setIcon(icon).setChecked(this.eraserMode() === k).onClick(() => {
           st.eraserMode = k;
@@ -4120,6 +4219,19 @@ export class InkPagesView extends TextFileView {
         })
       );
     mode("stroke", "Stroke eraser — touch a stroke to erase it", "eraser");
+    mode("partial", "Partial eraser — rub out just the part you touch", "scissors");
+    if (this.eraserMode() === "partial")
+      for (const [n, label] of [[7, "small"], [14, "medium"], [28, "large"]] as [number, string][])
+        m.addItem((i) =>
+          i
+            .setTitle(`Eraser size: ${label}`)
+            .setChecked((st.eraserSize || 14) === n)
+            .onClick(() => {
+              st.eraserSize = n;
+              void this.plugin.saveSettings();
+              this.setTool("eraser");
+            })
+        );
     mode("lasso", "Area eraser — draw a loop around what to erase", "circle-dashed");
     mode("box", "Box eraser — drag a rectangle", "square-dashed");
     m.addSeparator();
@@ -4215,7 +4327,8 @@ export class InkPagesView extends TextFileView {
     if (this.tool === "eraser") {
       this.drawing = true;
       this.eraseRemoved = [];
-      if (this.eraserMode() === "stroke") this.eraseAt(x, y);
+      this.eraseLast = null;
+      if (this.eraserRubs()) this.eraseAt(x, y);
       else {
         this.eraseArea = [[x, y]];
         this.drawEraseArea();

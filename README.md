@@ -55,7 +55,7 @@ tablet), in the spirit of BOOX Notes:
   delete (with undo). The eraser and lasso only touch the layer you're on;
   hidden layers are left out of thumbnails and the PDF export. A page with a
   single layer stores nothing extra.
-- **Handwriting** with pressure-sensitive pen, highlighter, and a stroke eraser.
+- **Handwriting** with pressure-sensitive pen, highlighter, and a stroke or partial eraser.
 - **Pinch-zoom & pan with your fingers** while the pen keeps drawing, plus
   **saved views** (★) you can name and jump back to.
 - **Shapes** — straight line, rectangle, ellipse/circle, arrow, with optional
@@ -286,6 +286,12 @@ the correctly-named `inkpages/` folder — just unzip it into
   for its options:
   - **Stroke eraser**: removes whole strokes it touches (fast and clean on
     e-ink).
+  - **Partial eraser** (v0.37): rubs out only the ink under the eraser, like
+    a real eraser. Strokes it crosses are cut where it passes and the rest
+    of each stroke stays; drag along the end of a word to trim it. A grey
+    ring shows the eraser while you rub. Pick **Eraser size: small / medium
+    / large** in the same menu. The pieces keep their colour, pen, layer
+    and tags.
   - **Area eraser**: draw a loop around what to erase. Every stroke that is
     at least half inside the loop is removed when you lift the pen.
   - **Box eraser**: drag a rectangle, same rule.

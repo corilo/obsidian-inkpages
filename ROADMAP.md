@@ -139,7 +139,9 @@ stay as they are.
   *(v0.15: hold the pen's side button, or use its eraser end, to erase;
   release to return to the previous tool. v0.17: stroke / area (loop) /
   box modes, "only erase this colour" filter for every mode, clear page
-  (all or one colour) with confirmation, one undo step per swipe.)*
+  (all or one colour) with confirmation, one undo step per swipe.
+  v0.37: partial eraser — cuts strokes where it rubs, three sizes, one
+  undo step per swipe.)*
 - [x] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
   z‑order (front/back), non‑uniform resize, rotate with angle snap.
   *(v0.27: the lasso selects text boxes too. v0.28: copy / cut / paste on
