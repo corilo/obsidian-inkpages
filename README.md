@@ -16,7 +16,8 @@ complete note-taking app for the pen *and* the keyboard that runs inside
 Obsidian, on e-readers and every drawing tablet, with ink that keeps up with
 your pen.
 
-<p align="center"><img src="docs/img/notebook.webp" alt="A handwritten biology page in InkPages: ruled paper, blue and black ink, a highlighter, a tagged and linked selection, a typed text box and notebook tags and properties in the header" width="820"></p>
+<p align="center"><img src="docs/img/obsidian-notebook.webp" alt="InkPages in Obsidian: a handwritten notebook page between the file explorer, where the notebook sits next to its Markdown index note, and the Tags pane counting the handwritten tags" width="860"></p>
+<p align="center"><sub>Real Obsidian 1.15 with InkPages 0.39. Left: the notebook (<code>.ink</code>) and its index note in the file explorer. Right: the Tags pane counts tags written on the page.</sub></p>
 
 ## Why InkPages
 
@@ -52,16 +53,20 @@ your pen.
   JSON) plus an ordinary Markdown index note, so Obsidian Sync, iCloud,
   Syncthing or git carry it like any other note.
 
-### See it
+### See it in Obsidian
+
+All taken in the Obsidian desktop app, with the plugin as released.
 
 | | |
 |:---:|:---:|
-| <img src="docs/img/embed-in-note.webp" alt="A handwritten page embedded in a Markdown note, next to the notebook" width="400"> | <img src="docs/img/pdf-notes.webp" alt="A PDF textbook page with highlights, an underline and handwritten margin notes" width="400"> |
-| **Handwriting inside a Markdown note**, redrawn live | **PDFs**: highlight, underline, write in the margin |
-| <img src="docs/img/lasso.webp" alt="A lasso selection with the Delete, Duplicate, Tag, Link and Text bar" width="400"> | <img src="docs/img/link-suggest.webp" alt="Typing [[Pho in a text box on the page shows note suggestions" width="400"> |
-| **Lasso**: tag, link, move, turn into text | **`[[` and `#` suggestions** while typing on the page |
-| <img src="docs/img/send-to-note.webp" alt="The Send to a note dialog: picture and text, picture or text; today's daily note or another note" width="400"> | <img src="docs/img/pages-panel.webp" alt="The pages panel with thumbnails of six pages on ruled, grid, Cornell, dotted and to-do templates" width="400"> |
-| **Send a selection** to the daily note or any note | **Pages panel**, outline, tags, bookmarks and search |
+| <img src="docs/img/obsidian-embed.webp" alt="A Markdown note with properties and a live embedded handwritten page, beside the notebook" width="400"> | <img src="docs/img/obsidian-backlinks.webp" alt="The Backlinks pane of a note lists the notebook, because a handwritten selection links to it" width="400"> |
+| **Handwriting inside a note**, redrawn as you write | **Backlinks** from handwriting to your notes |
+| <img src="docs/img/obsidian-graph.webp" alt="The graph view with the notebook, its index note, the notes it links to and its tags" width="400"> | <img src="docs/img/obsidian-search.webp" alt="Obsidian search finds a handwritten word through the notebook's index note" width="400"> |
+| **Graph view**: notebooks, notes and tags together | **Search** finds handwriting |
+| <img src="docs/img/obsidian-daily-note.webp" alt="Today's daily note with a handwritten selection sent from the notebook and a link back to it" width="400"> | <img src="docs/img/obsidian-pdf.webp" alt="A PDF with highlights and handwritten margin notes, next to its index note listing the tagged selection" width="400"> |
+| **Send handwriting** to today's daily note | **PDFs** with their own index note |
+| <img src="docs/img/obsidian-link-suggest.webp" alt="Typing [[Pho in a text box on the page shows Obsidian notes to link" width="400"> | <img src="docs/img/obsidian-page-switcher.webp" alt="The Go to a notebook page switcher listing notebook pages by title" width="400"> |
+| **`[[` and `#` suggestions** while typing on the page | **Go to a notebook page…**: every titled page |
 
 **Get it:** [install the plugin](#install-manual) (three files) and, on
 BOOX, the [InkPages Pen app](android/README.md).
@@ -75,7 +80,7 @@ BOOX, the [InkPages Pen app](android/README.md).
 ## Contents
 
 - [Why InkPages](#why-inkpages)
-  - [See it](#see-it)
+  - [See it in Obsidian](#see-it-in-obsidian)
 - [Features](#features)
 - [How notebooks live in your vault](#how-notebooks-live-in-your-vault)
   - [PDF notebooks: one folder each (v0.36)](#pdf-notebooks-one-folder-each-v036)
@@ -341,7 +346,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 - If a PDF page can't be drawn, the page shows the reason in large text
   instead of staying blank. Please send that message if it happens.
 
-<p align="center"><img src="docs/img/pdf-notes.webp" alt="A PDF page with highlights, an underline and handwritten margin notes" width="720"></p>
+<p align="center"><img src="docs/img/obsidian-pdf.webp" alt="A PDF with highlights and handwritten margin notes, next to its index note" width="760"></p>
 
 ### Screen layout (BOOX Notes style)
 - **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
@@ -530,6 +535,8 @@ the correctly-named `inkpages/` folder — just unzip it into
     can't use it, so some extra delay remains.
 
 ### Navigation & views
+
+<p align="center"><img src="docs/img/pages-panel.webp" alt="The pages panel with thumbnails of six pages on ruled, grid, Cornell, dotted and to-do templates" width="640"></p>
 - **Fingers**: one finger pans/scrolls, two fingers pinch to zoom. The pen
   still draws (set *Stylus only* off to also draw with one finger).
 - **Changing page keeps your zoom and position** (handy for multi-page
@@ -672,6 +679,8 @@ the correctly-named `inkpages/` folder — just unzip it into
   with every bookmarked or titled page.
 
 ### Handwriting to text (v0.35)
+
+<p align="center"><img src="docs/img/obsidian-search.webp" alt="Obsidian search finds a handwritten word through the notebook's index note" width="720"></p>
 - **Select** (lasso) some handwriting → **Aa Text**. InkPages reads it and
   shows the text to check and correct: **Copy**, **Add as text box** (under
   the handwriting) or **Replace handwriting** (the strokes become a text box
@@ -709,6 +718,10 @@ the correctly-named `inkpages/` folder — just unzip it into
   live in your vault*), so they're searchable everywhere in Obsidian.
 
 ### Links
+
+<p align="center"><img src="docs/img/obsidian-backlinks.webp" alt="The Backlinks pane lists the notebook, because a handwritten selection links to this note" width="720"></p>
+
+<p align="center"><img src="docs/img/obsidian-graph.webp" alt="The graph view with the notebook, its index note, the linked notes and the tags" width="640"></p>
 - **Link a selection of handwriting**: **Select** (lasso) → **🔗 Link** in
   the selection bar, then pick a note. The picker searches your vault
   (fuzzy), offers **＋ Create note “…”** for a new one, accepts a web
@@ -731,7 +744,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 
 ### Handwriting inside your Markdown notes (v0.38)
 
-<p align="center"><img src="docs/img/embed-in-note.webp" alt="A Markdown note showing a handwritten page from the notebook open beside it" width="760"></p>
+<p align="center"><img src="docs/img/obsidian-embed.webp" alt="A Markdown note with properties and a live embedded handwritten page, beside the notebook" width="760"></p>
 
 - **Show a page in any note**: bottom bar **⋯** → *Links of this page…* →
   *Copy embed of this page* (or *Insert → Copy embed of this page*), then
@@ -756,14 +769,15 @@ the correctly-named `inkpages/` folder — just unzip it into
   for that property (Settings → Properties): `4` as a number, `a, b` as a
   list, `25/12/2026` or `today` as a date, `yes` as a checkbox. A property
   with no type yet saves numbers and `true` / `false` as themselves.
-<p align="center"><img src="docs/img/link-suggest.webp" alt="Note suggestions after typing [[ in a text box on the page" width="620"></p>
+<p align="center"><img src="docs/img/obsidian-link-suggest.webp" alt="Typing [[Pho in a text box on the page shows Obsidian notes to link" width="640"></p>
 
 - **`[[` and `#` while typing on the page**: in a text box or a table
   cell, type `[[` for your notes (most recent first, then by name as you
   type), `[[Note#` for that note's headings, or `#` for the tags in your
   vault, most used first. Arrow keys and Enter or Tab pick one, or tap it;
   Esc closes. A name that isn't a note yet is offered as a new note.
-<p align="center"><img src="docs/img/send-to-note.webp" alt="The Send to a note dialog" width="620"></p>
+<p align="center"><img src="docs/img/send-to-note.webp" alt="The Send to a note dialog" width="560"></p>
+<p align="center"><img src="docs/img/obsidian-daily-note.webp" alt="Today's daily note with the sent handwriting and a link back to the notebook" width="700"></p>
 
 - **Send handwriting to a note**: lasso → **⋯** → **Send to a note…**.
   Choose what the note gets (**Picture and text**, **Picture**, or
@@ -785,6 +799,8 @@ the correctly-named `inkpages/` folder — just unzip it into
   linked selections in a notebook's index note are shown straight from the
   notebook, always up to date, with no PNG files in `InkPages/clips`. Off:
   a PNG snapshot each, which also shows on devices without InkPages.
+<p align="center"><img src="docs/img/obsidian-page-switcher.webp" alt="The Go to a notebook page switcher" width="640"></p>
+
 - **Go to a notebook page…** (command): a quick switcher over every
   notebook and every titled, tagged or bookmarked page in your vault.
   Type a few letters of the notebook or the page title and press Enter.
