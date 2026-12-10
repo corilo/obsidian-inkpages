@@ -835,7 +835,8 @@ class InkPagesSettingTab extends PluginSettingTab {
       .setName("Guide and support")
       .setDesc("The full guide is online. InkPages is free and open source: help support its development and maintenance by donating.")
       .addButton((b) => b.setButtonText("Open the guide").onClick(() => window.open("https://corilo.github.io/obsidian-inkpages/")))
-      .addButton((b) => b.setButtonText("♥ Sponsor").onClick(() => window.open("https://github.com/sponsors/corilo")));
+      .addButton((b) => b.setButtonText("♥ Sponsor").onClick(() => window.open("https://github.com/sponsors/corilo")))
+      .addButton((b) => b.setButtonText("♥ PayPal").onClick(() => window.open("https://paypal.me/YuriCorilo")));
 
     new Setting(containerEl)
       .setName("Stylus only (palm rejection)")
