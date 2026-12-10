@@ -2618,3 +2618,43 @@
   touch-action: none;
   user-select: none;
 }
+
+/* ---- notebook pages embedded in Markdown notes (v0.38) ---- */
+.ip-embed {
+  display: block;
+  max-width: 100%;
+  margin: 0.5em 0;
+  border: 1px solid var(--background-modifier-border);
+  background: #fff;
+}
+.ip-embed-page {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: pointer;
+}
+.ip-embed-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  background: var(--background-primary);
+  border-top: 1px solid var(--background-modifier-border);
+}
+.ip-embed-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ip-embed-btn {
+  min-width: 32px;
+  min-height: 28px;
+  padding: 0 8px;
+  box-shadow: none;
+}
+.ip-embed.is-problem .ip-embed-page {
+  display: none;
+}

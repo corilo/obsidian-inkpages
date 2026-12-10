@@ -57,6 +57,7 @@ import {
   penWidth,
 } from "./ink";
 import { withTimeout, errText } from "./util";
+import { drawPageImage } from "./pagedraw";
 import {
   buildIndexBlock,
   upsertBlock,
@@ -1443,6 +1444,9 @@ export class InkPagesView extends TextFileView {
     );
     menu.addItem((i) =>
       i.setTitle("Copy link to this page").setIcon("copy").onClick(() => this.copyPageLink())
+    );
+    menu.addItem((i) =>
+      i.setTitle("Copy embed of this page (shows it in a note)").setIcon("image").onClick(() => this.copyPageEmbed())
     );
     menu.addItem((i) =>
       i
@@ -6205,6 +6209,7 @@ export class InkPagesView extends TextFileView {
     m.addItem((i) => i.setTitle("Add a link…").setIcon("link").onClick(() => void this.addClipLink(p, c)));
     m.addItem((i) => i.setTitle(c.tags.length ? "Edit tags…" : "Add tags…").setIcon("hash").onClick(() => void this.editClipFlow(p, c)));
     m.addItem((i) => i.setTitle("Copy link to this selection").setIcon("copy").onClick(() => this.copyClipLink(c)));
+    m.addItem((i) => i.setTitle("Copy embed of this selection (shows it in a note)").setIcon("image").onClick(() => this.copyClipEmbed(c)));
     for (const t of c.tags)
       m.addItem((i) => i.setTitle(`Search #${t}`).setIcon("search").onClick(() => this.openTagSearch(t)));
     m.addItem((i) => i.setTitle("Open index note").setIcon("file-text").onClick(() => void this.openIndexNote()));
@@ -6358,6 +6363,7 @@ export class InkPagesView extends TextFileView {
   private pageLinkMenu(e: MouseEvent) {
     const m = new Menu();
     m.addItem((i) => i.setTitle("Copy link to this page").setIcon("copy").onClick(() => this.copyPageLink()));
+    m.addItem((i) => i.setTitle("Copy embed of this page (shows it in a note)").setIcon("image").onClick(() => this.copyPageEmbed()));
     m.addItem((i) => i.setTitle("Link this page to a note…").setIcon("link").onClick(() => void this.linkPageFlow()));
     m.addItem((i) => i.setTitle("Open index note").setIcon("file-text").onClick(() => void this.openIndexNote()));
     m.showAtMouseEvent(e);
@@ -6381,6 +6387,16 @@ export class InkPagesView extends TextFileView {
     if (!p || !this.file) return;
     const label = `${this.file.basename} p.${this.current + 1}${p.title ? " · " + p.title : ""}`;
     void this.copyText(`[[${this.inkLinkText()}#p=${p.id}|${label}]]`, "Link to this page");
+  }
+  // ![[Notebook.ink#p=…]] shows the page itself in a Markdown note (v0.38)
+  private copyPageEmbed() {
+    const p = this.nb.pages[this.current];
+    if (!p || !this.file) return;
+    void this.copyText(`![[${this.inkLinkText()}#p=${p.id}]]`, "Embed of this page");
+  }
+  private copyClipEmbed(c: Clip) {
+    if (!this.file) return;
+    void this.copyText(`![[${this.inkLinkText()}#c=${c.id}]]`, "Embed of this selection");
   }
   private copyClipLink(c: Clip) {
     if (!this.file) return;
@@ -6555,67 +6571,12 @@ export class InkPagesView extends TextFileView {
 
   // ---- overview (thumbnails + TOC + tags) -----------------------------------
   private drawThumb(page: Page, canvas: HTMLCanvasElement, maxW = 150, pdfBg?: HTMLCanvasElement) {
-    const w = page.w || PAGE_PX.a4.w;
-    const h = page.h || PAGE_PX.a4.h;
-    canvas.width = maxW;
-    canvas.height = Math.round(maxW * (h / w));
-    const ctx = canvas.getContext("2d")!;
-    const s = maxW / w;
-    ctx.save();
-    ctx.scale(s, s);
-    if (page.kind === "template") {
-      if (!drawPageBackground(ctx, page) && page.bgImage) {
-        // image not loaded yet: draw the thumb again once it is
-        void loadVaultImage(this.app, page.bgImage).then((img) => {
-          if (img && canvas.isConnected) this.drawThumb(page, canvas);
-        });
-      }
-    } else if (pdfBg) {
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(pdfBg, 0, 0, w, h);
-      drawPageAreas(ctx, page);
-    } else {
-      ctx.fillStyle = "#f3f3f3";
-      ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = "#aaa";
-      ctx.font = `${Math.round(w / 12)}px sans-serif`;
-      ctx.fillText(`PDF p.${page.pdfPage ?? "?"}`, w * 0.1, h * 0.14);
-    }
-    for (const t of page.tables || []) drawTableCanvas(ctx, t, paperOf(page.bgColor));
-    const hiddenL = hiddenLayers(page);
-    for (const st of page.strokes) if (strokeVisible(hiddenL, st)) drawStroke(ctx, st);
-    ctx.textBaseline = "top";
-    for (const tb of page.texts || []) {
-      ctx.font = `${tb.italic ? "italic " : ""}${tb.bold ? "bold " : ""}${tb.size}px ${tb.serif === false ? "sans-serif" : "Georgia, serif"}`;
-      const lh = tb.size * (tb.spacing || TEXT_SPACING);
-      const lines: string[] = [];
-      for (const para of tb.text.split("\n")) {
-        let line = "";
-        for (const wd of para.split(/\s+/)) {
-          const trial = line ? line + " " + wd : wd;
-          if (ctx.measureText(trial).width > tb.w && line) {
-            lines.push(line);
-            line = wd;
-          } else line = trial;
-        }
-        lines.push(line);
-      }
-      if (tb.hl) {
-        ctx.globalAlpha = HL_ALPHA;
-        ctx.fillStyle = tb.hl;
-        ctx.fillRect(tb.x, tb.y, tb.w, lines.length * lh);
-        ctx.globalAlpha = 1;
-      }
-      ctx.fillStyle = tb.color;
-      lines.forEach((ln, k) => {
-        if (!ln) return;
-        const w = ctx.measureText(ln).width;
-        const dx = tb.align === "right" ? tb.w - w : tb.align === "center" ? (tb.w - w) / 2 : 0;
-        ctx.fillText(ln, tb.x + Math.max(0, dx), tb.y + k * lh + (lh - tb.size) / 2);
+    if (!drawPageImage(page, canvas, maxW, { pdfBg }) && page.bgImage) {
+      // image not loaded yet: draw the thumb again once it is
+      void loadVaultImage(this.app, page.bgImage).then((img) => {
+        if (img && canvas.isConnected) this.drawThumb(page, canvas, maxW, pdfBg);
       });
     }
-    ctx.restore();
   }
   private async insertVerseFlow() {
     const text = await openBibleInsert(this.app, this.plugin, "", true);

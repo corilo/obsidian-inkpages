@@ -10,6 +10,91 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Build order (do these next, top to bottom)
 
+### Phase 2 — Obsidian, both ways (started Dec 2026, v0.38)
+The point of InkPages is that handwriting and typed notes are one system,
+inside Obsidian's tags, links and properties. Phase 1 (v0.1 → v0.37) built a
+complete notebook app and sent handwriting *into* Obsidian (tags, links,
+properties, recognised text in the index note). Phase 2 closes the loop the
+other way, from Markdown notes back to the page, and makes the round trip
+feel like one app.
+
+- [x] **O1. Pages and selections inside Markdown notes** — `![[Notebook.ink]]`
+  (flip with ‹ ›), `#p=<id>`, `#page=3`, `#c=<selection>` (cropped to it),
+  `|400` width. Redraws when the notebook saves; tap opens it on that page;
+  PDF pages show the PDF; drawn only when on screen. Reading view and Live
+  Preview (Obsidian's embed registry, with a Reading-view fallback).
+  *Copy embed of this page / selection* in the menus. *(v0.38)*
+- [ ] **O2. Properties both ways** — edits made in the index note's
+  Properties panel show in the open notebook at once (today they are read
+  when it opens), and the notebook's property dialog knows Obsidian's types
+  (text, list, number, checkbox, date).
+- [ ] **O3. `[[` and `#` suggestions while typing on the page** — in text
+  boxes and tables: vault notes, headings and aliases after `[[`, existing
+  tags after `#`, as in Obsidian's editor.
+- [ ] **O4. Send handwriting to a note** — lasso → *Send to note…*: append
+  the recognised text, the embed, or both to a chosen note or today's daily
+  note, with a link back to the page.
+- [ ] **O5. A handwritten page from a note** — command in a Markdown note:
+  *Insert handwritten page here* makes a page (new notebook or the one set
+  in settings), drops its embed at the cursor and opens it to write.
+- [ ] **O6. Index note with live embeds** — tagged selections in the index
+  note shown with the O1 embed instead of a PNG snapshot (no more
+  `InkPages/clips` files to sync), as a setting at first.
+- [ ] **O7. Notebook in Obsidian's search and Quick switcher** — page titles
+  and bookmarks offered as `Notebook › page` entries that jump to the page.
+
+### Phase 3 — speed & devices
+Make the feel on real hardware measurable, then fast everywhere.
+- [ ] **S1. Measure on real BOOX devices** (P1 below) in every refresh mode
+  (Regal / Smooth / Speed / Fast / Ultrafast / X), with and without the
+  InkPages Pen app; publish the numbers in the docs.
+- [ ] **S2. Sharp ink when zoomed** — draw the page canvas at screen
+  resolution when zoomed in (P6 below: today it is 1240 px wide and scaled
+  up, so committed ink is a little softer at high zoom).
+- [ ] **S3. Very large notebooks** — 500+ page PDFs and 10,000‑stroke pages:
+  open time, memory, save time; load pages lazily from the `.ink` file.
+- [ ] **S4. Pen button on more devices** — confirm the side-button eraser
+  on several BOOX models and firmware, Samsung S Pen, Wacom and Surface
+  pens; fix what the InkPages Pen app's *Pen button* line reports.
+- [ ] **S5. The device pass of step 23** — autosave and crash safety,
+  gesture tuning.
+
+### Phase 4 — canvas & workspace
+- [ ] **W1. Expandable canvas** (step 18) — a page that grows down or
+  sideways as you write near its edge, for mind maps and long derivations.
+- [ ] **W2. Toolbar your way** (step 22) — a floating, movable toolbar, a
+  favourite‑tools bar, and the rail hidden and slid in from the edge (left
+  open from D3).
+- [ ] **W3. E‑ink refresh control** — a button and an automatic option to
+  clear ghosting (a full refresh) after page turns or every N strokes.
+- [ ] **W4. Notebook covers and a shelf** — a notebook's first page as its
+  cover in a grid of notebooks, grouped by folder or tag.
+
+### Phase 5 — privacy & offline
+- [ ] **V1. Offline handwriting recognition** — recognition that works with
+  no network (step 16 left it online only), so search and tags work on a
+  plane and nothing leaves the device.
+- [ ] **V2. Notebook lock** (step 21) — a password per notebook, with the
+  `.ink` file encrypted, so it stays private in sync and backups.
+- [ ] **V3. Online only when you say so** — one page in settings listing
+  every online feature (recognition, dictionary, Bible verses) with its
+  switch, all off until turned on.
+
+### Phase 6 — ready to share
+- [x] **R1. Docs site** — GitHub Pages guide (`docs/index.html`). *(v0.38)*
+- [ ] **R2. Release builds** — a tagged release per version with the zip,
+  the APK and a changelog, built the same way each time.
+- [ ] **R3. First‑run tour** — a short guided tour on the first notebook:
+  pen presets, eraser, lasso, tags, links, embeds.
+- [ ] **R4. Translations** — the interface text in a few languages,
+  starting with Portuguese and Spanish.
+- [ ] **R5. Plugin guidelines review** — go through Obsidian's plugin
+  guidelines (no `innerHTML` with user text, clean unload, no global
+  styles), so a community submission is possible whenever you decide.
+
+*The numbered items below are the detailed history (Phase 1) and the
+details for the steps the phases above refer to.*
+
 ### Next up — speed & e‑ink polish (before new features)
 These come first, ahead of step 8: they make what already exists feel right on
 a Boox. *(Ideas from an outside review, checked against the code; items that

@@ -1,4 +1,5 @@
 import { PenHelper, helperSupported, HelperLook } from "./penhelper";
+import { registerInkEmbeds, inkEmbedPostProcessor } from "./embed";
 import { writeBinaryChecked, mb, saveTest } from "./savefile";
 import { asciiPdf } from "./asciipdf";
 import { newFolder, intoOwnFolder, retargetNotebooks, tidyNotebook } from "./folders";
@@ -212,6 +213,8 @@ export default class InkPagesPlugin extends Plugin {
       (leaf) => new InkPagesView(leaf, this)
     );
     this.registerExtensions(["ink"], VIEW_TYPE_INK);
+    // notebook pages inside Markdown notes: ![[Notebook.ink#p=…]]
+    if (!registerInkEmbeds(this)) this.registerMarkdownPostProcessor(inkEmbedPostProcessor(this));
 
     this.addRibbonIcon("pencil", "InkPages", (evt) =>
       this.showCreateMenu(evt as MouseEvent)

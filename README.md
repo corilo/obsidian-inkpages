@@ -1,7 +1,92 @@
-# InkPages — Boox-style handwriting & PDF notes for Obsidian
+# InkPages — handwriting and typed notes that live inside Obsidian
 
-An Obsidian plugin for handwriting notes with a stylus on your Boox (or any
-tablet), in the spirit of BOOX Notes:
+[![Plugin version](https://img.shields.io/github/manifest-json/v/corilo/obsidian-inkpages?label=plugin&color=7c3aed)](https://github.com/corilo/obsidian-inkpages/blob/main/manifest.json)
+[![Obsidian](https://img.shields.io/github/manifest-json/minAppVersion/corilo/obsidian-inkpages?label=Obsidian&logo=obsidian&logoColor=white&color=483699)](https://obsidian.md)
+[![InkPages Pen app](https://img.shields.io/badge/InkPages_Pen-0.6.6-3ddc84?logo=android&logoColor=white)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.6.apk)
+[![E-ink ready](https://img.shields.io/badge/e--ink-ready-000000)](#why-inkpages)
+[![Runs on](https://img.shields.io/badge/runs_on-BOOX_%7C_Android_%7C_iPad_%7C_Windows_%7C_macOS_%7C_Linux-555555)](#install-manual)
+[![License: MIT](https://img.shields.io/github/license/corilo/obsidian-inkpages?color=blue)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/corilo/obsidian-inkpages)](https://github.com/corilo/obsidian-inkpages/commits/main)
+
+**Write by hand or type, on the same page, and it all becomes part of your
+vault: real Obsidian tags, real links, real properties.** InkPages is a
+complete note-taking app for the pen *and* the keyboard that runs inside
+Obsidian, on e-readers and every drawing tablet, with ink that keeps up with
+your pen.
+
+## Why InkPages
+
+- **Built into Obsidian's tag, link and property systems.** Tag a scribble
+  and it is a real `#tag` in the Tags pane and search. Link a handwritten
+  word to a note and it shows up in that note's **backlinks** and in the
+  **graph**. Notebook properties sit in the **Properties** panel and work
+  with **Dataview**. Every result links straight back to the exact page or
+  selection.
+- **Both ways: handwriting ⇄ typed notes.**
+  - *From the page to your notes:* tag, link, or turn handwriting into
+    text (search finds it too); type straight onto the page in text boxes
+    and tables.
+  - *From your notes to the page:* put a handwritten page, or just one
+    tagged selection, inside any Markdown note with `![[Notebook.ink#p=…]]`.
+    It redraws as you write, and a tap opens the notebook right there. Links
+    like `[[Notebook.ink#p=…]]` jump to the page.
+- **A full note-taking app, not a sketch pad.** Notebooks and PDFs, page
+  templates and a ruling designer, text boxes, tables, pictures, layers,
+  lasso editing, clean shapes, a ruler, bookmarks, split view, handwriting
+  recognition, PDF / PNG / Markdown export.
+- **No writing lag on e-ink.** On BOOX, the free **InkPages Pen** companion
+  app draws the stroke with BOOX's own pen engine, so the ink appears
+  under the nib the moment it touches. The pen's side button erases, as in
+  BOOX Notes.
+- **Every drawing tablet.** Pressure-sensitive, low-latency ink on Android
+  tablets, iPad, Surface, and Wacom / Huion / XP-Pen tablets on Windows,
+  macOS and Linux, with palm rejection.
+- **Your files, plain and synced.** A notebook is one `.ink` file (plain
+  JSON) plus an ordinary Markdown index note, so Obsidian Sync, iCloud,
+  Syncthing or git carry it like any other note.
+
+**Get it:** [install the plugin](#install-manual) (three files) and, on
+BOOX, the [InkPages Pen app](android/README.md).
+
+## Contents
+
+- [Why InkPages](#why-inkpages)
+- [Features](#features)
+- [How notebooks live in your vault](#how-notebooks-live-in-your-vault)
+  - [PDF notebooks: one folder each (v0.36)](#pdf-notebooks-one-folder-each-v036)
+- [Install (manual)](#install-manual)
+- [Use](#use)
+  - [Make a notebook or import a PDF](#make-a-notebook-or-import-a-pdf)
+  - [Screen layout (BOOX Notes style)](#screen-layout-boox-notes-style)
+  - [Page templates](#page-templates)
+  - [Pen presets (like BOOX Notes)](#pen-presets-like-boox-notes)
+  - [Writing](#writing)
+  - [Navigation & views](#navigation--views)
+  - [Pictures: crop and camera (v0.34)](#pictures-crop-and-camera-v034)
+  - [Shapes & selection](#shapes--selection)
+  - [Page setup](#page-setup)
+  - [Bookmarks (v0.35)](#bookmarks-v035)
+  - [Handwriting to text (v0.35)](#handwriting-to-text-v035)
+  - [Tags & properties](#tags--properties)
+  - [Links](#links)
+  - [Handwriting inside your Markdown notes (v0.38)](#handwriting-inside-your-markdown-notes-v038)
+  - [Text boxes](#text-boxes)
+  - [Bible verses](#bible-verses)
+  - [On the e-ink tablet (v0.28)](#on-the-e-ink-tablet-v028)
+  - [Instant ink on BOOX (InkPages Pen app)](#instant-ink-on-boox-inkpages-pen-app)
+  - [Fixes in v0.37.4 (with InkPages Pen 0.6.6)](#fixes-in-v0374-with-inkpages-pen-066)
+  - [Fixes in v0.37.3](#fixes-in-v0373)
+  - [Fixes in v0.37.2](#fixes-in-v0372)
+  - [Fixes in v0.36](#fixes-in-v036)
+  - [Settings](#settings)
+- [Notes & current limits (v0.1)](#notes--current-limits-v01)
+- [Build from source](#build-from-source)
+
+Full guide, nicer to read: **[InkPages docs](https://corilo.github.io/obsidian-inkpages/)**.
+
+## Features
+
+In the spirit of BOOX Notes:
 
 - **Import a PDF** straight from your device — the ribbon's InkPages menu (or
   the "Import a PDF (from this device) and open it" command) opens the system
@@ -90,6 +175,9 @@ tablet), in the spirit of BOOX Notes:
   NLT / WEB (your API key) — see the copyright note below.
 - **Handwritten tags & properties** — write a tag or a property with the pen,
   recognize it to text, and it's saved as real Obsidian metadata (searchable).
+- **Handwriting in your Markdown notes** (v0.38) — `![[Notebook.ink#p=…]]`
+  shows a page (or one selection) inside any note, kept up to date as you
+  write; tap it to open the notebook there.
 - **Palm rejection** (stylus-only mode) so your hand resting on the screen
   doesn't draw.
 - **Page management** — add, insert, duplicate, reorder, delete.
@@ -209,7 +297,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 
 ## Use
 
-**Make a notebook or import a PDF**
+### Make a notebook or import a PDF
 - Tap the pencil ribbon icon. It offers:
   - **New blank notebook**
   - **Import a PDF (from this device)…**: pick any PDF from the tablet's
@@ -221,7 +309,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 - If a PDF page can't be drawn, the page shows the reason in large text
   instead of staying blank. Please send that message if it happens.
 
-**Screen layout (BOOX Notes style)**
+### Screen layout (BOOX Notes style)
 - **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
   Text · **Layers** (the badge shows which layer you're on when a page has
   more than one) · **Ruler** | **Insert** · **Paper** (page template gallery) · **Pages** (thumbnails, outline, tags).
@@ -231,7 +319,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Insert** menu: link to a note, image / attachment, take a photo, table,
   text box, Bible verse, tag, property, date stamp.
 
-**Page templates**
+### Page templates
 - **Paper** (left rail) opens the template gallery with a live preview:
   - *Lines & grids*: ruled wide/medium/narrow, grid small/large, dot grid,
     graph paper (2 mm), isometric, semi‑log, music, blank, plus the custom
@@ -250,7 +338,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 - The bottom bar's add-page button offers every template, your own
   templates, and *Import my own template…*.
 
-**Pen presets (like BOOX Notes)**
+### Pen presets (like BOOX Notes)
 - Each button in the top strip is a saved pen: its width in mm is shown
   above the icon and its colour below it.
 - Tap a preset to use it. Tap the **active** preset again to open its
@@ -281,7 +369,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 - The rail's **Pen** / **Mark** buttons switch to the last pen / marker
   preset you used. *Settings → Reset presets* restores the defaults.
 
-**Writing**
+### Writing
 - **Eraser**: tap **Erase** in the left rail to pick it, and tap it again
   for its options:
   - **Stroke eraser**: removes whole strokes it touches (fast and clean on
@@ -404,7 +492,7 @@ the correctly-named `inkpages/` folder — just unzip it into
     straight to the e-ink controller. Apps inside a WebView, like Obsidian,
     can't use it, so some extra delay remains.
 
-**Navigation & views**
+### Navigation & views
 - **Fingers**: one finger pans/scrolls, two fingers pinch to zoom. The pen
   still draws (set *Stylus only* off to also draw with one finger).
 - **Changing page keeps your zoom and position** (handy for multi-page
@@ -459,7 +547,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   InkPages Pen app, strokes along the ruler are drawn by InkPages itself (the
   app's quick line can't follow the edge).
 
-**Pictures: crop and camera** (v0.34)
+### Pictures: crop and camera (v0.34)
 - **Insert → Take a photo…** opens the tablet's camera (on a computer, a
   file picker). The photo is saved in the vault next to the notebook as
   `Photo 2026-12-09 14.05.jpg`, scaled down to 2000 px on its long side so
@@ -487,7 +575,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   **Markdown table** under **Tables**, so Obsidian search finds what you
   typed.
 
-**Shapes & selection**
+### Shapes & selection
 - **Shapes** → line / rectangle / ellipse / arrow, then drag. Endpoints snap
   to the template grid and lines/arrows snap to 45° (toggle in settings).
 - **Select** → draw a loop around strokes. Drag inside to move, a corner to
@@ -500,7 +588,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   pen still for about half a second at the end. The clean shape appears;
   lift to keep it.
 
-**Page setup**
+### Page setup
 - **Paper** (left rail) also sets the **page size** (A4, A5, B5, US Letter,
   US Legal), **orientation** (portrait / landscape) and **paper colour**
   (white, cream, greys, pale yellow/blue/green/pink), with a live preview.
@@ -531,7 +619,7 @@ the correctly-named `inkpages/` folder — just unzip it into
     quoted PDF text and **handwriting that was turned into text** (see
     below). Tap a result to go to its page.
 
-**Bookmarks** (v0.35)
+### Bookmarks (v0.35)
 - Tap the **bookmark** button at the bottom (next to *Add page*) to
   bookmark the page you're on; tap it again to take the bookmark off. A
   bookmarked page has a black ribbon at its top corner, a mark under the
@@ -543,7 +631,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   an **outline** (the bookmarks list of a PDF reader, NeoReader included)
   with every bookmarked or titled page.
 
-**Handwriting to text** (v0.35)
+### Handwriting to text (v0.35)
 - **Select** (lasso) some handwriting → **Aa Text**. InkPages reads it and
   shows the text to check and correct: **Copy**, **Add as text box** (under
   the handwriting) or **Replace handwriting** (the strokes become a text box
@@ -562,7 +650,7 @@ the correctly-named `inkpages/` folder — just unzip it into
   strokes and ruler / shape lines are left out. Set the language in
   Settings → InkPages → *Recognition language*.
 
-**Tags & properties**
+### Tags & properties
 - **Tag a selection of handwriting**: **Select** (lasso) a few words or a
   drawing → **# Tag** in the selection bar. Tap tags you already use
   (this notebook's and your vault's most-used), type new ones (`idea, exam
@@ -580,7 +668,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 - All of these appear in the notebook's **index note** (see *How notebooks
   live in your vault*), so they're searchable everywhere in Obsidian.
 
-**Links**
+### Links
 - **Link a selection of handwriting**: **Select** (lasso) → **🔗 Link** in
   the selection bar, then pick a note. The picker searches your vault
   (fuzzy), offers **＋ Create note “…”** for a new one, accepts a web
@@ -600,12 +688,28 @@ the correctly-named `inkpages/` folder — just unzip it into
 - Every link is written into the index note, so the target note's
   **backlinks** list the notebook (with the page), and the **graph** connects
   them.
+
+### Handwriting inside your Markdown notes (v0.38)
+- **Show a page in any note**: bottom bar **⋯** → *Links of this page…* →
+  *Copy embed of this page* (or *Insert → Copy embed of this page*), then
+  paste it into a note. It looks like `![[Biology.ink#p=…]]`.
+- **Show just one selection**: tap a tagged / linked selection's chip →
+  *Copy embed of this selection* (`![[Biology.ink#c=…]]`). The note shows
+  only that part of the page.
+- Also: `![[Biology.ink]]` shows the notebook with **‹ ›** to flip through
+  its pages, `![[Biology.ink#page=3]]` shows page 3, and `|400` sets the
+  width (`![[Biology.ink#page=3|400]]`).
+- The picture **follows the notebook**: write on the page and the note
+  redraws a moment after the notebook saves. PDF pages show the PDF under
+  your ink. Tap the picture (or **Open**) to open the notebook on that page.
+- Works in Reading view and Live Preview. Only the pages on screen are drawn,
+  so a note with many embeds stays quick.
 - Recognition is **off by default**. Flip the *Online handwriting recognition*
   switch inside the box (or in settings) to use it (it also powers
   **Handwriting to text**). Note that it sends the ink you write in the box to
   Google Input Tools. You can always just type instead.
 
-**Text boxes**
+### Text boxes
 - **Text** (left rail) → tap an empty spot to create a box and type. While the
   Text tool is active, select a box to get its toolbar: **✥** drag to move,
   **A− / A+** font size, **B** bold, **I** italic, **Aa** style, **✕**
@@ -628,7 +732,7 @@ the correctly-named `inkpages/` folder — just unzip it into
 - (While the Text tool is active, finger pan/zoom is paused — switch to another
   tool, or use the zoom buttons, to navigate.)
 
-**Bible verses**
+### Bible verses
 - Type a reference like `John 3:16` in **any markdown note**. As you type a
   book name it autocompletes; once you add `chapter:verse` a suggestion appears
   to **insert the passage** in your chosen translation.
@@ -756,7 +860,7 @@ Untested on hardware yet: whether NeoReader lets you *edit* ink annotations
 another app wrote, or only shows them. Writing new ink next to them works
 either way.
 
-**On the e-ink tablet (v0.28)**
+### On the e-ink tablet (v0.28)
 - Black-and-white chrome: selection, text boxes, link chips and bars are
   black instead of blue (blue is a washed-out grey on e-ink), no drop
   shadows, and a pressed button flashes black instead of leaving a grey
@@ -797,7 +901,7 @@ open those PDFs and you can write on them. BOOX `.note` files themselves are
 an undocumented format that changes between firmware versions, so InkPages
 doesn't read them.
 
-**Instant ink on BOOX (InkPages Pen app)**
+### Instant ink on BOOX (InkPages Pen app)
 
 Obsidian on Android runs in a WebView, so the pen reaches InkPages late and
 BOOX's fast handwriting mode only exists for a few approved apps (OneNote,
