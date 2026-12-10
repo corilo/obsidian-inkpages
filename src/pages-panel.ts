@@ -109,6 +109,10 @@ export class PagesPanel {
     if (this.isOpen()) this.close();
     else this.open();
   }
+  // Tags changed somewhere: the Tags tab, if it is showing, lists them anew.
+  refreshTags() {
+    if (this.isOpen() && this.tab === "tags") this.show("tags");
+  }
   // Pages were added / removed / reordered: rebuild the current tab.
   refresh() {
     if (this.isOpen()) this.show(this.tab);

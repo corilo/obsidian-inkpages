@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.6.4"
+        const val VERSION = "0.6.5"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -318,11 +318,31 @@ class PenService : Service() {
     }
 
     private var drawingOn = false
+    // InkPages' eraser is on and the pen button switches back: BOOX's reader
+    // stays on to tell a button press, but draws nothing
+    @Volatile private var listening = false
+    private fun setListen(on: Boolean) {
+        val h = th ?: return
+        if (on == listening || !opened) return
+        try {
+            if (on) {
+                if (drawingOn) setDrawing(false)
+                h.setRawDrawingRenderEnabled(false)
+                h.setRawInputReaderEnable(true)
+            } else if (!drawingOn) {
+                h.setRawInputReaderEnable(false)
+            }
+            listening = on
+        } catch (e: Exception) {
+            Log.w(TAG, "listen failed", e)
+        }
+    }
     private fun setDrawing(on: Boolean) {
         val h = th ?: return
         if (on == drawingOn || !opened) return
         try {
             if (on) {
+                listening = false
                 h.setRawInputReaderEnable(true)
                 h.setRawDrawingEnabled(true)
             } else {
@@ -521,6 +541,7 @@ class PenService : Service() {
             .put("app", "InkPages Pen")
             .put("version", VERSION)
             .put("drawing", drawingOn)
+            .put("listening", listening)
             .put("why", why)
             .put("cal", JSONArray().put(offX).put(offY).put(k))
             .put("area", if (drawingOn) areaCss ?: JSONArray() else JSONArray())
@@ -535,7 +556,7 @@ class PenService : Service() {
         val t = try { JSONObject(body).optLong("t", 0) } catch (_: Exception) { 0L }
         val near = { at: Long -> at != 0L && abs(at - t) <= 400 }
         val until = SystemClock.uptimeMillis() + 150
-        while (drawingOn && !near(lastWriteAt) && !near(lastEraseAt) && SystemClock.uptimeMillis() < until) {
+        while ((drawingOn || listening) && !near(lastWriteAt) && !near(lastEraseAt) && SystemClock.uptimeMillis() < until) {
             try { Thread.sleep(10) } catch (_: InterruptedException) { break }
         }
         val known = near(lastWriteAt) || near(lastEraseAt)
@@ -569,6 +590,26 @@ class PenService : Service() {
             if (pluginRev >= 0) clearKept()
             pluginRev = rev
         }
+        if (!st.optBoolean("active", false) && st.optBoolean("listen", false)) {
+            // eraser on: hear the pen button on the pages, draw nothing
+            val lr = boxes(st.optJSONArray("rects"))
+            val le = boxes(st.optJSONArray("ex"))
+            val h = th
+            if (lr.isNotEmpty() && h != null && opened) {
+                areaCss = null
+                clearKept()
+                val key = "listen|$lr|$le"
+                if (key != lastKey && !penIsDown) {
+                    h.setLimitRect(lr, if (le.isEmpty()) listOf(Rect(0, 0, 1, 1)) else le)
+                    lastKey = key
+                    lastRects = lr
+                }
+                setListen(true)
+                why = "eraser: listening for the pen button"
+                return
+            }
+        }
+        setListen(false)
         if (!st.optBoolean("active", false)) {
             areaCss = null
             why = st.optString("why", "not writing")

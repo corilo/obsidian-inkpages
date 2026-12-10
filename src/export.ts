@@ -30,6 +30,8 @@ export interface ExportOpts {
   // "annots": handwriting as editable PDF ink annotations (NeoReader,
   // Acrobat, Xodo… can show, move and erase them).
   ink?: "flat" | "annots";
+  // only these pages (0-based indices into nb.pages), in this order
+  only?: number[];
 }
 
 function hexToRgb(hex: string) {
@@ -359,7 +361,8 @@ export async function exportNotebookToPdf(
   // page's fonts and images again for every copyPages call, so copying a
   // book page by page made every page carry its own copy of the book's fonts
   // (a 400-page novel came out at 165 MB, too big for a tablet to save).
-  const ready = await copyAllPdfPages(out, srcDoc, nb.pages);
+  const chosen = opts.only ? opts.only.filter((i) => nb.pages[i]) : nb.pages.map((_, i) => i);
+  const ready = await copyAllPdfPages(out, srcDoc, chosen.map((i) => nb.pages[i]));
   // bookmarked / titled pages → the PDF's outline (bookmarks)
   const marks: { title: string; page: any }[] = [];
   const mark = (p: Page, pg: any) => {
@@ -368,7 +371,30 @@ export async function exportNotebookToPdf(
     marks.push({ title: p.title ? `${p.title} (p. ${n})` : `Page ${n}`, page: pg });
   };
 
-  for (const p of nb.pages) {
+  // A page added to a PDF notebook comes out the size of the PDF page
+  // nearest to it (the book's own size), its content fitted in, not A4.
+  const pdfCount = srcDoc ? srcDoc.getPageCount() : 0;
+  const pdfSizeAt = (i: number): { w: number; h: number } | null => {
+    const ps = nb.pages;
+    for (let d = 0; d < ps.length; d++) {
+      for (const q of [ps[i - d], ps[i + d]]) {
+        if (q && q.kind === "pdf" && q.pdfPage && q.pdfPage <= pdfCount) {
+          try {
+            const sp = srcDoc.getPage(q.pdfPage - 1);
+            const turned = ((sp.getRotation().angle % 180) + 180) % 180 === 90;
+            const { width, height } = sp.getSize();
+            return turned ? { w: height, h: width } : { w: width, h: height };
+          } catch (_) {
+            /* next */
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  for (const pi of chosen) {
+    const p = nb.pages[pi];
     if (p.kind === "pdf" && srcDoc && p.pdfPage) {
       try {
         // the 2nd use of a PDF page gets a copy of its own
@@ -393,9 +419,12 @@ export async function exportNotebookToPdf(
     }
 
     // template page (or fallback)
-    // each page keeps its own size/orientation (page px at 150 dpi -> pt)
+    // each page keeps its own size/orientation (page px at 150 dpi -> pt);
+    // in a PDF notebook: the size of the nearest PDF page
+    const fit = pdfSizeAt(pi);
+    const k = fit && p.w && p.h ? Math.min(fit.w / p.w, fit.h / p.h) : PX_TO_PT;
     const page = out.addPage(
-      p.w && p.h ? [p.w * PX_TO_PT, p.h * PX_TO_PT] : [sizePt.w, sizePt.h]
+      p.w && p.h ? [p.w * k, p.h * k] : [sizePt.w, sizePt.h]
     );
     const scale = page.getWidth() / p.w;
     if (p.kind === "template") await drawTemplate(out, page, p, scale, labelFont, readBinary);
@@ -403,6 +432,18 @@ export async function exportNotebookToPdf(
     await tables(page, p, scale);
     ink(page, p, scale);
     await drawPageTexts(page, p, scale, fontFor);
+    if (fit && p.w && p.h) {
+      // the sheet is the PDF page's size; the content sits centred across,
+      // from the top (a page of the same shape fills it exactly)
+      const cw = page.getWidth(),
+        ch = page.getHeight();
+      const dx = Math.max(0, (fit.w - cw) / 2);
+      const dy = Math.max(0, fit.h - ch);
+      if (dx > 0.01 || dy > 0.01) {
+        page.setMediaBox(-dx, -dy, fit.w, fit.h);
+        page.setCropBox(-dx, -dy, fit.w, fit.h);
+      }
+    }
     mark(p, page);
   }
   addOutline(out, marks);

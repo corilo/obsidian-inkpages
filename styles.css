@@ -2466,3 +2466,118 @@
   box-sizing: border-box;
   pointer-events: none;
 }
+
+/* ---- split view (v0.36): a reference beside / below the page ---- */
+:root body .ip-work {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+:root body .ip-work.ip-split-below {
+  flex-direction: column;
+}
+:root body .ip-work > .ip-stage {
+  min-width: 0;
+  min-height: 0;
+}
+:root body .ip-split {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--background-primary);
+}
+:root body .ip-split-grip {
+  flex: 0 0 14px;
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--background-secondary);
+  border-left: 1px solid var(--background-modifier-border);
+  border-right: 1px solid var(--background-modifier-border);
+}
+:root body .ip-split-grip::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 50%;
+  width: 2px;
+  height: 44px;
+  margin-top: -22px;
+  background: var(--text-muted);
+}
+:root body .ip-split-below .ip-split-grip {
+  cursor: row-resize;
+  border: none;
+  border-top: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+:root body .ip-split-below .ip-split-grip::after {
+  left: 50%;
+  top: 5px;
+  width: 44px;
+  height: 2px;
+  margin: 0 0 0 -22px;
+}
+:root body .ip-split-grip.is-dragging {
+  background: var(--background-modifier-border);
+}
+:root body .ip-split-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+:root body .ip-split-btn {
+  flex: 0 0 auto;
+  min-width: 36px;
+  height: 36px;
+  padding: 4px;
+  background: none;
+  box-shadow: none;
+  border: 1px solid transparent;
+}
+:root body .ip-touch .ip-split-btn {
+  min-width: 44px;
+  height: 44px;
+}
+:root body .ip-split-btn.is-active {
+  border-color: var(--text-normal);
+}
+:root body .ip-split .ip-hidden {
+  display: none;
+}
+:root body .ip-split-label {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+:root body .ip-split-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px;
+  background: var(--background-secondary);
+}
+:root body .ip-split-page {
+  display: block;
+  margin: 0 auto;
+  background: #ffffff;
+  border: 1px solid var(--background-modifier-border);
+}
+:root body .ip-split-note {
+  padding: 10px 14px;
+  background: var(--background-primary);
+  user-select: text;
+}
+:root body .ip-split-msg {
+  padding: 20px;
+  color: var(--text-muted);
+}

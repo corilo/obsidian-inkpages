@@ -95,6 +95,8 @@ import {
   clampWidth,
 } from "./presets";
 import { exportNotebookToPdf } from "./export";
+import { PageRangeModal, rangeLabel, notebookMarkdown, pdfPagesToPng, shareFile } from "./exportmore";
+import { SplitPane, SplitHost } from "./splitpane";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
 import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
@@ -136,6 +138,14 @@ import { openBibleInsert } from "./bible/modal";
 import type InkPagesPlugin from "./main";
 
 export const VIEW_TYPE_INK = "inkpages-view";
+// Where you were in a notebook: the zoom (relative to fitting the width),
+// the left edge and the top of the screen on the page `id`, in page px.
+export interface ViewSpot {
+  z: number;
+  px: number;
+  dy: number;
+  id: string;
+}
 
 type EditorTool = Tool | "shape" | "select" | "text";
 
@@ -319,8 +329,46 @@ export class InkPagesView extends TextFileView {
   private saveTimer: number | null = null;
   private lastInputAt = 0;
   private onVisibility = () => {
-    if (document.visibilityState === "hidden") void this.flushSave();
+    if (document.visibilityState === "hidden") {
+      this.rememberView();
+      void this.flushSave();
+    }
   };
+  // ---- where you were, per notebook ----
+  private restoreSpot: ViewSpot | null = null;
+  // `stageW`: the width the current zoom was made for (on a resize: the old one)
+  viewSpot(stageW?: number): ViewSpot | null {
+    if (!this.viewReady || !this.slots.length || !this.bg) return null;
+    const sl = this.slots.find((x) => x.index === this.current) || this.slots[0];
+    const top = this.continuousActive() ? sl.wrapper.offsetTop : 0;
+    const fit = (stageW ? (stageW - 24) / this.contentWidth() : this.fitScale()) || 1;
+    const r = (v: number) => Math.round(v * 1000) / 1000;
+    return { z: r(this.scale / fit), px: r((12 - this.pan.x) / this.scale), dy: r((12 - this.pan.y) / this.scale - top), id: sl.page.id };
+  }
+  // Show the page at that zoom and spot (fitted stays fitted, on any width).
+  private applySpot(sp: ViewSpot) {
+    const sl = this.slots.find((x) => x.index === this.current) || this.slots[0];
+    if (!sl) return;
+    const { w } = this.stageSize();
+    const fit = this.fitScale();
+    if (Math.abs(sp.z - 1) < 0.02) {
+      this.scale = fit;
+      this.pan.x = Math.max(12, (w - this.contentWidth() * this.scale) / 2);
+    } else {
+      this.scale = fit * Math.max(0.2, Math.min(8, sp.z));
+      this.pan.x = 12 - sp.px * this.scale;
+    }
+    const top = this.continuousActive() ? sl.wrapper.offsetTop : 0;
+    const dy = sp.id === sl.page.id ? sp.dy : 0;
+    this.pan.y = 12 - (dy + top) * this.scale;
+    this.keepOnScreen();
+    this.applyTransform();
+  }
+  private rememberView() {
+    const sp = this.viewSpot();
+    const cp = this.nb?.pages[this.current];
+    if (sp && cp && this.file) this.plugin.rememberPage?.(this.file.path, cp.id, this.current, sp);
+  }
   // ---- input stats ----
   private statsEl?: HTMLElement;
   private stats = InkPagesView.freshStats(0);
@@ -413,9 +461,11 @@ export class InkPagesView extends TextFileView {
         let i = this.nb.pages.findIndex((pg) => pg.id === last.id);
         if (i < 0) i = Math.min(last.i, this.nb.pages.length - 1);
         if (i > 0) this.current = i;
+        this.restoreSpot = last.v ?? null;
       }
     }
     if (clear) {
+      this.split?.restore(); // what was beside this notebook last time
       this.refitNext = true; // another notebook: start fitted
       this.dropThumbs();
       this.outlineCache = null;
@@ -446,8 +496,17 @@ export class InkPagesView extends TextFileView {
     if (!this.savePending) this.saveSince = performance.now();
     this.savePending = true;
     this.scheduleSave(1500);
-    if (meta) this.scheduleIndexSync();
+    if (meta) {
+      this.scheduleIndexSync();
+      // the Tags tab, if open, shows what is tagged now
+      if (this.tagsTabT !== null) window.clearTimeout(this.tagsTabT);
+      this.tagsTabT = window.setTimeout(() => {
+        this.tagsTabT = null;
+        this.panel?.refreshTags();
+      }, 250);
+    }
   }
+  private tagsTabT: number | null = null;
   private scheduleSave(ms: number) {
     if (this.saveTimer) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
@@ -499,34 +558,45 @@ export class InkPagesView extends TextFileView {
     this.buildTagStrip(root);
     const body = root.createDiv({ cls: "ip-body" });
     this.buildSidebar(body);
-    this.stageEl = body.createDiv({ cls: "ip-stage" });
+    // the page area, and the split view's reference pane beside / below it
+    const work = body.createDiv({ cls: "ip-work" });
+    this.stageEl = work.createDiv({ cls: "ip-stage" });
     // Pen/finger input on the page is ours: don't let it bubble up to
     // Obsidian's own gesture/hover handlers (they run on every move).
     for (const t of ["touchstart", "touchmove", "touchend", "mousemove", "mouseover", "pointermove"])
       this.stageEl.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
     document.addEventListener("visibilitychange", this.onVisibility);
     this.stageEl.addEventListener("wheel", (e) => this.onWheel(e), { passive: false });
+    // the pen left with its button up: the next press is a new press
+    this.stageEl.addEventListener("pointerleave", (e) => {
+      if (e.pointerType === "pen" && !this.penButtonHeld(e)) this.btnWasHeld = false;
+    });
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObs = new ResizeObserver(() => this.onStageResize());
       this.resizeObs.observe(this.stageEl);
     }
     this.buildFooter(root);
     this.panel = new PagesPanel(root, this.panelHost());
+    this.split = new SplitPane(this.splitHost(), work);
     this.updateToolButtons();
     await this.loadCompanionMeta();
     await this.renderPage();
+    this.split.restore();
     this.installKeyboardViewportFix();
     void this.applyPendingJump();
   }
   async onUnloadFile(file: TFile) {
+    this.rememberView();
     await this.flushSave();
     await this.flushIndexSync();
     return super.onUnloadFile(file);
   }
   async onClose() {
+    this.rememberView();
     document.removeEventListener("visibilitychange", this.onVisibility);
     document.removeEventListener("keydown", this.clipKeyHandler, true);
     this.panel?.close();
+    this.split?.destroy();
     this.dropThumbs();
     this.resizeObs?.disconnect();
     await this.flushSave();
@@ -565,13 +635,31 @@ export class InkPagesView extends TextFileView {
       root.removeClass("ip-kb-pinned");
       for (const k of ["position", "top", "left", "width", "height", "zIndex"] as const) root.style[k] = "";
     };
+    // the keyboard's height as Obsidian's app knows it (on some devices,
+    // BOOX among them, the window doesn't shrink, so the visible area alone
+    // can't tell the keyboard is open while Obsidian still makes room for it)
+    const kbReported = (): number => {
+      let k = this.kbEventH;
+      for (const el of [document.body, document.documentElement]) {
+        const v = parseFloat(getComputedStyle(el).getPropertyValue("--keyboard-height"));
+        if (v > 0) k = Math.max(k, v);
+      }
+      return k > 60 ? k : 0;
+    };
     const apply = () => {
-      if (Math.abs(vv.width - this.kbBaseW) > 2) {
-        // rotated / resized: learn the keyboard-closed height again
+      if (Math.abs(vv.width - this.kbBaseW) > 2 && !editing()) {
+        // rotated / resized: learn the keyboard-closed height again (not
+        // while typing: some keyboards nudge the width as they open)
         this.kbBaseW = vv.width;
         this.kbBase = 0;
       }
-      const kbOpen = editing() && this.kbBase > 0 && vv.height < this.kbBase - 100;
+      const base = this.kbBase || vv.height;
+      // where the keyboard starts: the visible area's bottom, or what the app reports
+      const vvBottom = vv.offsetTop + vv.height;
+      const kh = kbReported();
+      const kbTop = Math.min(vvBottom, kh ? base - kh : Infinity);
+      const kbOpen = editing() && this.kbBase > 0 && (vv.height < this.kbBase - 100 || kh > 0);
+      this.kbDebug = { vv: Math.round(vv.height), base: Math.round(this.kbBase), kh: Math.round(kh), top: Math.round(kbTop), open: kbOpen };
       if (!kbOpen) {
         unpin();
         if (!editing()) this.kbBase = Math.max(this.kbBase, vv.height);
@@ -593,7 +681,7 @@ export class InkPagesView extends TextFileView {
         width = Number(root.dataset.kbWidth);
       }
       top = Math.max(top, vv.offsetTop);
-      const bottom = vv.offsetTop + vv.height;
+      const bottom = kbTop;
       this.kbPinned = true;
       root.addClass("ip-kb-pinned");
       root.style.position = "fixed";
@@ -602,9 +690,28 @@ export class InkPagesView extends TextFileView {
       root.style.width = `${Math.round(width)}px`;
       root.style.height = `${Math.max(200, Math.round(bottom - top))}px`;
       root.style.zIndex = "20";
+      // a transformed parent moves "fixed" with it: correct by what it moved
+      const got = root.getBoundingClientRect();
+      if (Math.abs(got.top - top) > 2) root.style.top = `${Math.round(2 * top - got.top)}px`;
     };
+    // Capacitor's keyboard events (Obsidian's mobile app): its height in px
+    this.kbShow = (e: Event) => {
+      const h = Number((e as unknown as { keyboardHeight?: number }).keyboardHeight || 0);
+      this.kbEventH = h > 0 ? h : 0;
+      apply();
+      window.setTimeout(apply, 350);
+    };
+    this.kbHide = () => {
+      this.kbEventH = 0;
+      apply();
+    };
+    for (const n of ["keyboardWillShow", "keyboardDidShow"]) window.addEventListener(n, this.kbShow);
+    for (const n of ["keyboardWillHide", "keyboardDidHide"]) window.addEventListener(n, this.kbHide);
     // the keyboard opens/closes a moment after focus changes
-    const later = () => window.setTimeout(apply, 350);
+    const later = () => {
+      window.setTimeout(apply, 350);
+      window.setTimeout(apply, 900); // slow keyboards (e-ink)
+    };
     this.vvHandler = apply;
     this.kbFocusHandler = later;
     vv.addEventListener("resize", apply);
@@ -616,7 +723,14 @@ export class InkPagesView extends TextFileView {
     apply();
   }
   private kbFocusHandler?: () => void;
+  private kbEventH = 0;
+  kbDebug: Record<string, unknown> = {};
+  private kbShow?: (e: Event) => void;
+  private kbHide?: () => void;
   private removeKeyboardViewportFix() {
+    if (this.kbShow) for (const n of ["keyboardWillShow", "keyboardDidShow"]) window.removeEventListener(n, this.kbShow);
+    if (this.kbHide) for (const n of ["keyboardWillHide", "keyboardDidHide"]) window.removeEventListener(n, this.kbHide);
+    this.kbShow = this.kbHide = undefined;
     const vv = window.visualViewport;
     if (vv && this.vvHandler) {
       vv.removeEventListener("resize", this.vvHandler);
@@ -683,7 +797,26 @@ export class InkPagesView extends TextFileView {
     this.iconBtn(bar, "undo-2", "Undo", () => this.undo());
     this.iconBtn(bar, "redo-2", "Redo", () => this.redo());
     bar.createDiv({ cls: "ip-sep" });
+    this.iconBtn(bar, "columns-2", "Split view: the book, another page or a note beside this page", () => this.toggleSplit(), "Split");
     this.iconBtn(bar, "download", "Export a PDF, or bring in ink written on it elsewhere", (e) => this.pdfMenu(e), "Export");
+  }
+
+  // ---- split view -------------------------------------------------------------
+  split?: SplitPane;
+  toggleSplit() {
+    this.split?.toggle();
+  }
+  private splitHost(): SplitHost {
+    return {
+      app: this.app,
+      nb: () => this.nb,
+      current: () => this.current,
+      filePath: () => this.file?.path ?? null,
+      sourceDoc: () => this.ensureSourceDoc(),
+      nearPdfPage: (i) => this.nearPdfPage(i),
+      pageThumb: (p, w) => this.thumbUrl(p, w),
+      goTo: (i) => this.go(i),
+    };
   }
 
   // ---- pen presets ----------------------------------------------------------
@@ -972,9 +1105,10 @@ export class InkPagesView extends TextFileView {
     };
     refresh();
 
-    // On the tablet it is a bottom sheet (v0.28): full width, big controls,
-    // easy to reach with the pen; elsewhere it sits under the tapped preset.
-    const sheet = !!root.closest(".ip-touch") || root.hasClass("ip-touch");
+    // A pop-up under the tapped preset; on a touch screen, if chosen in
+    // settings, a full-width panel along the bottom (v0.28's default).
+    const touch = !!root.closest(".ip-touch") || root.hasClass("ip-touch");
+    const sheet = touch && this.plugin.settings.penPanel === "sheet";
     if (sheet) pop.addClass("ip-sheet");
     // position under the tapped preset, kept on screen
     const rr = root.getBoundingClientRect();
@@ -984,7 +1118,10 @@ export class InkPagesView extends TextFileView {
     const left = Math.max(8, Math.min(rr.width - pw - 8, ar.left - rr.left + ar.width / 2 - pw / 2));
     pop.style.left = left + "px";
     pop.style.top = ar.bottom - rr.top + 6 + "px";
-    if (sheet) pop.style.left = pop.style.top = pop.style.width = "";
+    // never past the bottom of the notebook: it scrolls inside instead
+    // (its padding and border come on top of max-height)
+    pop.style.maxHeight = Math.max(160, Math.round(rr.height - (ar.bottom - rr.top + 6) - 8 - 32)) + "px";
+    if (sheet) pop.style.left = pop.style.top = pop.style.width = pop.style.maxHeight = "";
 
     // close on a tap outside / Escape
     const onDown = (e: PointerEvent) => {
@@ -1383,6 +1520,7 @@ export class InkPagesView extends TextFileView {
   }
 
   private updatePageLabel() {
+    this.split?.pageChanged();
     const cp = this.nb.pages[this.current];
     if (cp && this.file) this.plugin.rememberPage?.(this.file.path, cp.id, this.current);
     if (!this.pageLabelEl) return;
@@ -1542,6 +1680,21 @@ export class InkPagesView extends TextFileView {
       this.keepOnScreen();
     }
     this.viewReady = true;
+    // continuous scrolling: the column starts a page or two earlier; show
+    // the current page, not the column's top
+    if (!prev && this.continuousActive()) {
+      const sl = this.slots.find((x) => x.index === this.current);
+      if (sl) this.pan.y = 12 - sl.wrapper.offsetTop * this.scale;
+    }
+    // back in a notebook: where you were in it
+    if (this.restoreSpot && !prev) {
+      const sp = this.restoreSpot;
+      this.restoreSpot = null;
+      this.applySpot(sp);
+      const sl = this.slots.find((x) => x.index === this.current);
+      if (sl && this.continuousActive()) this.columnAnchor = this.pan.y + sl.wrapper.offsetTop * this.scale;
+      return;
+    }
     if (this.scrollToEnd) {
       // arrived from the next page by scrolling up: show this page's bottom
       this.scrollToEnd = false;
@@ -1689,6 +1842,13 @@ export class InkPagesView extends TextFileView {
       orientation: this.nb.orientation,
       bgColor: this.nb.defaultBgColor,
     });
+    // in a PDF notebook a new page is the size of the PDF page beside it
+    // (the book's pages), not A4, on screen and in the export
+    const near = this.nearPdfPage(this.current);
+    if (near) {
+      page.w = near.w;
+      page.h = near.h;
+    }
     if (template === "image") {
       const path = user ? user.path : this.nb.defaultBgImage;
       const aspect = user ? user.h / user.w : this.nb.defaultBgAspect;
@@ -1698,6 +1858,17 @@ export class InkPagesView extends TextFileView {
       } else page.template = "lined";
     }
     return page;
+  }
+  // The PDF page nearest to page i (itself, then the closest before, then after).
+  private nearPdfPage(i: number): Page | null {
+    const ps = this.nb.pages;
+    if (!this.nb.source || !ps.length) return null;
+    for (let d = 0; d < ps.length; d++) {
+      const a = ps[i - d], b = ps[i + d];
+      if (a && a.kind === "pdf" && a.w && a.h) return a;
+      if (b && b.kind === "pdf" && b.w && b.h) return b;
+    }
+    return null;
   }
   private addPage(template: TemplateId, user?: UserTemplate) {
     const page = this.makePage(template, user);
@@ -1886,7 +2057,9 @@ export class InkPagesView extends TextFileView {
     const off = (why: string): HelperState => ({ active: false, why, ...base });
     if (document.hidden) return off("Obsidian is in the background");
     if (!this.stageEl || !this.stageEl.isConnected || !this.slots.length) return off("no page on screen");
-    if (this.tool !== "pen" && this.tool !== "highlighter") return off(`the ${this.tool} tool is selected`);
+    // the eraser, with the pen button switching back: the app listens only
+    const listen = this.tool === "eraser" && this.btnMode() === "toggle";
+    if (!listen && this.tool !== "pen" && this.tool !== "highlighter") return off(`the ${this.tool} tool is selected`);
     if (this.areaPickOn) return off("drawing a lined area");
     if (this.hasSel()) return off("something is selected");
     if (document.querySelector(".modal-container, .menu, .suggestion-container")) return off("a menu or dialog is open");
@@ -1940,6 +2113,7 @@ export class InkPagesView extends TextFileView {
     // so the quick line stayed off on that part of the page for good. A tiny
     // box in the window's corner, off the pages, replaces them instead.
     if (!base.ex.length) base.ex.push([0, 0, 6, 6]);
+    if (listen) return { active: false, listen: true, why: "the eraser is on (the pen button switches back)", ...base };
     const hl = this.tool === "highlighter";
     base.w = Math.max(1, Math.round(this.size * (scale || 1) * look.width * 10) / 10);
     base.color = hl ? "#9a9a9a" : look.shade === "pen" ? this.color : HELPER_SHADES[look.shade] ?? this.color;
@@ -2011,6 +2185,12 @@ export class InkPagesView extends TextFileView {
   // Free a loaded PDF (pdf.js keeps the file and its fonts/images in the
   // worker until destroy()): on a Boox, reopening notebooks without this
   // used up the WebView's memory until PDF pages stopped rendering.
+  // The notebook's PDF was renamed or moved (the plugin tells every open view).
+  sourceMoved(oldPath: string, newPath: string) {
+    if (!this.nb.source || this.nb.source.path !== oldPath) return;
+    this.nb.source.path = newPath;
+    this.markDirty();
+  }
   private releaseSourceDoc() {
     const d = this.sourceDoc;
     this.sourceDoc = null;
@@ -2691,6 +2871,7 @@ export class InkPagesView extends TextFileView {
   private onStageResize() {
     const { w } = this.stageSize();
     if (Math.abs(w - this.lastStageW) < 2) return;
+    const oldW = this.lastStageW;
     this.lastStageW = w;
     this.updateViewButtons();
     const want = this.continuousActive()
@@ -2698,10 +2879,16 @@ export class InkPagesView extends TextFileView {
       : this.spreadActive()
       ? this.spreadIndices().length
       : 1;
+    // keep the same page, spot and zoom (relative to the new width)
+    const spot = oldW > 50 ? this.viewSpot(oldW) : null;
     if (this.slots.length && want !== this.slots.length) {
       this.refitNext = true;
+      if (spot) this.restoreSpot = spot;
       void this.renderPage();
-    } else this.initTransform();
+    } else {
+      this.initTransform();
+      if (spot) this.applySpot(spot);
+    }
   }
 
   // ---- scroll lock: roll the page up/down, horizontal position fixed --------
@@ -3192,7 +3379,13 @@ export class InkPagesView extends TextFileView {
     if (e.pointerType === "touch") return this.touchDown(e);
     if (this.rulerGrab(e, true)) return;
     const held = this.penButtonHeld(e, true);
-    if (held) this.startButtonErase();
+    if (this.btnMode() === "toggle") {
+      const press = held && !this.btnWasHeld;
+      if (e.pointerType === "pen") this.btnWasHeld = held;
+      // a press switches to the eraser, or back to the pen (that touch
+      // then only switches: it neither erases nor writes)
+      if (press && this.toggleEraser() === "pen") return;
+    } else if (held) this.startButtonErase();
     else if (this.btnErase) this.endButtonErase();
     this.penDown(e);
     if (e.pointerType === "pen") {
@@ -3208,8 +3401,9 @@ export class InkPagesView extends TextFileView {
   // or, if the pen has already lifted, the ink is taken back and erased along.
   private askAppAboutButton(e: PointerEvent) {
     const h = this.plugin.penHelper;
-    if (!h || !h.drawing) return;
-    if (this.tool !== "pen" && this.tool !== "highlighter") return;
+    if (!h || !h.hearing) return;
+    const toggle = this.btnMode() === "toggle";
+    if (this.tool !== "pen" && this.tool !== "highlighter" && !(toggle && this.tool === "eraser")) return;
     const seq = this.penSeq;
     const id = e.pointerId;
     const p = this.pageRef;
@@ -3224,7 +3418,8 @@ export class InkPagesView extends TextFileView {
         this.liveIdx = 0;
         this.drawFreeLive();
       }
-      if (!r.erasing || this.plugin.settings.penButtonErases === false) return;
+      if (!r.erasing || this.btnMode() === "off") return;
+      if (toggle) return this.appPressed(p, id, before, e);
       if (this.activePointerId === id && this.drawing && !this.btnErase) {
         this.switchMidGesture(this.lastPenEv || e, true);
         if (this.btnErase) this.btnErase.via = "app";
@@ -3255,7 +3450,14 @@ export class InkPagesView extends TextFileView {
     if (e.pointerType === "touch") return this.touchMove(e);
     if (this.rulerDrag?.ids.includes(e.pointerId)) return this.rulerMove(e);
     if (e.pointerType === "pen") this.lastPenEv = e;
-    if (e.pointerType === "pen" && this.plugin.settings.penButtonErases !== false && this.btnErase?.via !== "app") {
+    if (e.pointerType === "pen" && this.btnMode() === "toggle") {
+      const held = this.penButtonHeld(e);
+      if (held && !this.btnWasHeld) {
+        if (e.pointerId === this.activePointerId) this.toggleMidGesture(e);
+        else if (this.activePointerId === null) this.toggleEraser();
+      }
+      this.btnWasHeld = held;
+    } else if (e.pointerType === "pen" && this.btnMode() === "hold" && this.btnErase?.via !== "app") {
       const held = this.penButtonHeld(e);
       const mine = e.pointerId === this.activePointerId; // pen is on the page
       const hovering = this.activePointerId === null;
@@ -3277,13 +3479,92 @@ export class InkPagesView extends TextFileView {
     if (this.rulerDrag?.ids.includes(e.pointerId)) return this.rulerRelease(e);
     this.penUp(e);
     if (this.btnErase && !this.penButtonHeld(e)) this.endButtonErase();
+    if (e.pointerType === "pen") this.btnWasHeld = this.penButtonHeld(e);
+  }
+
+  // What the pen's side button (or eraser end) does: erase while held,
+  // switch to the eraser and back, or nothing (left to the system).
+  btnMode(): "hold" | "toggle" | "off" {
+    const s = this.plugin.settings;
+    if (s.penButton === "hold" || s.penButton === "toggle" || s.penButton === "off") return s.penButton;
+    return s.penButtonErases === false ? "off" : "hold";
+  }
+  private btnWasHeld = false;
+  private toggledFrom: EditorTool | null = null;
+  // Switch to the eraser (it stays on), or back to the tool before it.
+  private toggleEraser(): "eraser" | "pen" {
+    this.endButtonErase();
+    if (this.tool === "eraser") {
+      const back = this.toggledFrom && this.toggledFrom !== "eraser" ? this.toggledFrom : "pen";
+      this.toggledFrom = null;
+      this.tool = back;
+      this.updateToolButtons();
+      return "pen";
+    }
+    this.toggledFrom = this.tool;
+    if (this.tool === "select") this.clearSelection();
+    this.tool = "eraser";
+    this.closePresetPop();
+    this.updateToolButtons();
+    return "eraser";
+  }
+  // The button was pressed with the pen on the screen.
+  private toggleMidGesture(e: PointerEvent) {
+    if (this.tool !== "eraser") {
+      // writing → erasing from here on (a short start of a stroke is dropped)
+      this.switchMidGesture(e, true);
+      const prev = this.btnErase?.prev ?? "pen";
+      this.btnEraseOff?.();
+      this.btnEraseOff = undefined;
+      this.btnErase = null;
+      this.toggledFrom = prev;
+      return;
+    }
+    // erasing → back to the pen: what this touch erased is put back, and the
+    // rest of it does nothing
+    this.cancelTouch(e);
+    this.toggleEraser();
+  }
+  // End the gesture under way and undo what it did; the rest of the touch is ignored.
+  private cancelTouch(e: PointerEvent) {
+    if (this.activePointerId === null) return;
+    const u = this.undoStack.length;
+    this.cur = [];
+    this.clearLive();
+    this.endGesture(e);
+    if (this.undoStack.length > u) {
+      this.undo();
+      this.redoStack.pop();
+    }
+    this.activePointerId = null;
+    this.drawing = false;
+  }
+  // BOOX: the InkPages Pen app says this pen-down was made with the button held.
+  private appPressed(p: Page, id: number, before: number, e: PointerEvent) {
+    const live = this.activePointerId === id && this.drawing;
+    if (this.tool === "eraser") {
+      // back to the pen; undo what this touch erased
+      if (live) this.cancelTouch(this.lastPenEv || e);
+      else if (this.activePointerId === null && p.strokes.length < before && this.undoStack.length) {
+        this.undo();
+        this.redoStack.pop();
+      }
+      this.toggleEraser();
+      return;
+    }
+    if (live) this.toggleMidGesture(this.lastPenEv || e);
+    else if (this.activePointerId === null && p.strokes.length === before + 1) {
+      // already lifted: that stroke was an eraser swipe; the eraser stays on
+      this.eraseLateStroke(p, p.strokes[p.strokes.length - 1], before);
+      this.toggleEraser();
+    } else this.toggleEraser();
   }
 
   // ---- pen side button / eraser end -> temporary eraser ----------------------
   // Chromium reports the barrel button as buttons & 2 and a pen's eraser end
   // as buttons & 32 (button 5).
   private penButtonHeld(e: PointerEvent, down = false): boolean {
-    if (e.pointerType !== "pen" || this.plugin.settings.penButtonErases === false) return false;
+    if (e.pointerType !== "pen" || this.btnMode() === "off") return false;
     if ((e.buttons & 2) !== 0 || (e.buttons & 32) !== 0) return true;
     return down && (e.button === 2 || e.button === 5);
   }
@@ -4872,6 +5153,7 @@ export class InkPagesView extends TextFileView {
     const m = new Menu();
     m.addItem((i) => i.setTitle("Copy").setIcon("copy").onClick(() => this.copySelection()));
     m.addItem((i) => i.setTitle("Cut").setIcon("scissors").onClick(() => this.cutSelection()));
+    m.addItem((i) => i.setTitle("Save as PNG").setIcon("image").onClick(() => void this.exportSelectionPng()));
     m.addSeparator();
     const colours = ["#111111", "#444444", "#808080", "#c62828", "#1f61c4", "#2e7d32", "#ef6c00", "#7b1fa2"];
     for (const hex of colours)
@@ -5112,11 +5394,18 @@ export class InkPagesView extends TextFileView {
       if (f) {
         const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
         if (fm) {
-          this.nb.tags = Array.isArray(fm.tags)
-            ? fm.tags.map(String)
+          const raw: unknown[] = Array.isArray(fm.tags)
+            ? fm.tags
+            : typeof fm.tags === "string"
+            ? fm.tags.split(/[,\s]+/)
             : fm.tags
-            ? [String(fm.tags)]
+            ? [fm.tags]
             : [];
+          const now = Date.now();
+          for (const [k, at] of this.removedTags) if (now - at > 20000) this.removedTags.delete(k);
+          this.nb.tags = [...new Set(raw.map((t) => String(t).replace(/^#/, "").trim()).filter(Boolean))].filter(
+            (t) => !this.removedTags.has(t.toLowerCase())
+          );
           const props: Record<string, string> = {};
           for (const k of Object.keys(fm)) {
             if (k === "tags" || k === "position") continue;
@@ -5176,6 +5465,7 @@ export class InkPagesView extends TextFileView {
               if (!page.tags.length) page.tags = undefined;
               this.refreshMeta();
               this.markDirty();
+              void this.syncIndexNow(); // Obsidian's tag list: at once
             })
           );
           m.showAtMouseEvent(e as MouseEvent);
@@ -5286,16 +5576,27 @@ export class InkPagesView extends TextFileView {
     new Notice(`Set ${cleanKey}: ${val}`);
   }
   private async removeTag(tag: string) {
+    const same = (t: unknown) => String(t).replace(/^#/, "").trim().toLowerCase() === tag.toLowerCase();
+    // gone from here at once, and kept out until Obsidian has re-read the note
+    this.nb.tags = (this.nb.tags ?? []).filter((t) => !same(t));
+    this.removedTags.set(tag.toLowerCase(), Date.now());
+    this.refreshMeta();
     const f = await this.getCompanionFile(false);
     if (f)
       await this.app.fileManager.processFrontMatter(f, (fm) => {
-        if (Array.isArray(fm.tags))
-          fm.tags = fm.tags.filter((t: any) => String(t) !== tag);
+        // a list, or one line ("tags: a, b" / "tags: a b")
+        if (Array.isArray(fm.tags)) fm.tags = fm.tags.filter((t: unknown) => !same(t));
+        else if (typeof fm.tags === "string") fm.tags = fm.tags.split(/[,\s]+/).filter((t: string) => t && !same(t));
+        for (const k of ["tag", "Tags"]) {
+          if (Array.isArray(fm[k])) fm[k] = fm[k].filter((t: unknown) => !same(t));
+          else if (typeof fm[k] === "string" && same(fm[k])) delete fm[k];
+        }
       });
-    this.nb.tags = (this.nb.tags ?? []).filter((t) => t !== tag);
     this.markDirty();
-    this.refreshMeta();
+    await this.syncIndexNow();
   }
+  // notebook tags just removed: Obsidian's cache of the note can still hold them
+  private removedTags = new Map<string, number>();
   private async removeProp(key: string) {
     const f = await this.getCompanionFile(false);
     if (f)
@@ -7811,14 +8112,45 @@ export class InkPagesView extends TextFileView {
   // (ink written on the PDF in NeoReader, Acrobat, Xodo… → editable strokes).
   private pdfMenu(evt: MouseEvent) {
     const m = new Menu();
+    const n = this.nb.pages.length;
+    const here = `p. ${this.current + 1}`;
     m.addItem((i) =>
-      i.setTitle("Export PDF").setIcon("download").onClick(() => this.exportPdf("flat"))
+      i.setTitle("Export PDF").setIcon("download").onClick(() => void this.exportPdf("flat"))
     );
     m.addItem((i) =>
       i
         .setTitle("Export PDF with editable ink (NeoReader, Acrobat…)")
         .setIcon("pen-line")
-        .onClick(() => this.exportPdf("annots"))
+        .onClick(() => void this.exportPdf("annots"))
+    );
+    m.addItem((i) =>
+      i.setTitle(`Export this page as PDF (${here})`).setIcon("file").onClick(() => void this.exportPdf("flat", [this.current]))
+    );
+    if (n > 1)
+      m.addItem((i) =>
+        i.setTitle("Export pages as PDF…").setIcon("files").onClick(() =>
+          this.pickPages("Export pages as PDF", (idx) => void this.exportPdf("flat", idx))
+        )
+      );
+    m.addSeparator();
+    m.addItem((i) =>
+      i.setTitle(`Export this page as PNG (${here})`).setIcon("image").onClick(() => void this.exportPng([this.current]))
+    );
+    m.addItem((i) =>
+      i.setTitle(n > 1 ? "Export pages as PNG (one per page)…" : "Export as PNG").setIcon("images").onClick(() =>
+        n > 1 ? this.pickPages("Export pages as PNG", (idx) => void this.exportPng(idx), `1-${n}`) : void this.exportPng([0])
+      )
+    );
+    m.addItem((i) =>
+      i.setTitle("Export text (Markdown)").setIcon("file-text").onClick(() => void this.exportText())
+    );
+    m.addSeparator();
+    const mob = Platform.isMobile;
+    m.addItem((i) =>
+      i.setTitle(mob ? "Share notebook as PDF…" : "Export PDF and show it in its folder").setIcon("share").onClick(() => void this.shareExport("pdf"))
+    );
+    m.addItem((i) =>
+      i.setTitle(mob ? "Share this page as PNG…" : "Export this page as PNG and show it in its folder").setIcon("share-2").onClick(() => void this.shareExport("png"))
     );
     m.addSeparator();
     if (this.nb.source)
@@ -8013,55 +8345,155 @@ export class InkPagesView extends TextFileView {
     new Notice(frag, 15000);
   }
 
-  async exportPdf(ink: "flat" | "annots" = "flat") {
-    try {
-      new Notice(ink === "annots" ? "Exporting PDF with editable ink…" : "Exporting PDF…");
-      let sourceBytes: ArrayBuffer | null = null;
-      if (this.nb.source) {
-        const path = normalizePath(this.nb.source.path);
-        if (await this.app.vault.adapter.exists(path))
-          sourceBytes = await this.app.vault.adapter.readBinary(path);
-      }
-      const pdfBytes = await exportNotebookToPdf(
-        this.nb,
-        sourceBytes,
-        (path) => this.readVaultBinary(path),
-        { ink }
+  private lastExportWay?: string;
+  private pickPages(heading: string, then: (idx: number[]) => void, value = `${this.current + 1}`) {
+    new PageRangeModal(this.app, heading, this.nb.pages.length, value, then).open();
+  }
+  private async sourceBytes(): Promise<ArrayBuffer | null> {
+    if (!this.nb.source) return null;
+    const path = normalizePath(this.nb.source.path);
+    return (await this.app.vault.adapter.exists(path)) ? await this.app.vault.adapter.readBinary(path) : null;
+  }
+  // "<dir>/<notebook> (<tag>).<ext>", "(<tag> 2)"… : a name not yet used
+  private async freeName(tag: string, ext: string, dirIn?: string): Promise<string> {
+    const base = this.file ? this.file.basename : "notebook";
+    const dir = dirIn ?? this.file?.parent?.path ?? "";
+    const mk = (t: string) => normalizePath((dir && dir !== "/" ? dir + "/" : "") + `${base} (${t}).${ext}`);
+    let out = mk(tag);
+    // "(export 2)", but "(p. 2, copy 2)" (not "(p. 2 2)")
+    for (let n = 2; await this.app.vault.adapter.exists(out); n++) out = mk(/\d$/.test(tag) ? `${tag}, copy ${n}` : `${tag} ${n}`);
+    return out;
+  }
+  // Write an exported file, saying where it went (or why it didn't).
+  private async saveExport(outPath: string, bytes: Uint8Array | ArrayBuffer, what: string): Promise<{ ok: boolean; file: TFile | null }> {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    // (no second copy of a big book when the bytes already fill their buffer)
+    const ab = (
+      u8.byteOffset === 0 && u8.byteLength === u8.buffer.byteLength
+        ? u8.buffer
+        : u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)
+    ) as ArrayBuffer;
+    const isPdf = outPath.endsWith(".pdf");
+    const saved = await writeBinaryChecked(this.app, outPath, ab, what, isPdf ? () => asciiPdf(u8) : undefined);
+    // a write cut short leaves a file nothing can open: say so
+    if (!saved.ok) {
+      new Notice(
+        `The ${isPdf ? "PDF" : "file"} wasn't saved (${mb(ab.byteLength)}): ${saved.why ?? "unknown"}. ` +
+          (saved.file ? `${outPath} won't open. ` : "Nothing was left in the vault. ") +
+          (Platform.isMobile
+            ? "Meanwhile, Export in Obsidian on your computer works with the same notebook."
+            : "Try again; if it keeps happening, check the free storage."),
+        20000
       );
-      const base = this.file ? this.file.basename : "notebook";
-      const dir = this.file?.parent?.path ?? "";
-      const mk = (suffix: string) =>
-        normalizePath((dir ? dir + "/" : "") + base + suffix + ".pdf");
-      const tag = ink === "annots" ? "ink" : "export";
-      let outPath = mk(` (${tag})`);
-      let n = 2;
-      while (await this.app.vault.adapter.exists(outPath)) outPath = mk(` (${tag} ${n++})`);
-      // (no second copy of a big book when the bytes already fill their buffer)
-      const ab = (
-        pdfBytes.byteOffset === 0 && pdfBytes.byteLength === pdfBytes.buffer.byteLength
-          ? pdfBytes.buffer
-          : pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength)
-      ) as ArrayBuffer;
-      const saved = await writeBinaryChecked(this.app, outPath, ab, "the PDF", () => asciiPdf(pdfBytes));
-      // a write cut short leaves a PDF nothing can open: say so
-      if (!saved.ok) {
-        new Notice(
-          `The PDF wasn't saved (${mb(ab.byteLength)}): ${saved.why ?? "unknown"}. ` +
-            (saved.file ? `${outPath} won't open. ` : "Nothing was left in the vault. ") +
-            (Platform.isMobile
-              ? "Meanwhile, Export in Obsidian on your computer works with the same notebook."
-              : "Try again; if it keeps happening, check the free storage."),
-          20000
-        );
-        return;
-      }
-      new Notice(`Exported → ${outPath} (${mb(saved.total)}${saved.way && saved.way !== "one write" ? `, saved as ${saved.way}` : ""})`);
-      const f = saved.file ?? this.app.vault.getAbstractFileByPath(outPath);
-      if (f instanceof TFile) this.app.workspace.getLeaf(true).openFile(f);
+      return { ok: false, file: null };
+    }
+    const f = saved.file ?? this.app.vault.getAbstractFileByPath(outPath);
+    this.lastExportWay = saved.way;
+    return { ok: true, file: f instanceof TFile ? f : null };
+  }
+  private async exportedPdf(ink: "flat" | "annots", only?: number[]): Promise<Uint8Array> {
+    return exportNotebookToPdf(this.nb, await this.sourceBytes(), (path) => this.readVaultBinary(path), { ink, only });
+  }
+
+  async exportPdf(ink: "flat" | "annots" = "flat", only?: number[], open = true): Promise<TFile | null> {
+    try {
+      const part = only && only.length < this.nb.pages.length ? only : undefined;
+      new Notice(
+        (ink === "annots" ? "Exporting PDF with editable ink" : "Exporting PDF") + (part ? ` (${rangeLabel(part)})` : "") + "…"
+      );
+      const pdfBytes = await this.exportedPdf(ink, part);
+      const tag = (ink === "annots" ? "ink" : "export") + (part ? " " + rangeLabel(part) : "");
+      const outPath = await this.freeName(tag, "pdf");
+      const { ok, file: f } = await this.saveExport(outPath, pdfBytes, "the PDF");
+      if (!ok) return null;
+      const way = this.lastExportWay;
+      new Notice(`Exported → ${outPath} (${mb(pdfBytes.byteLength)}${way && way !== "one write" ? `, saved as ${way}` : ""})`);
+      if (f && open) this.app.workspace.getLeaf(true).openFile(f);
+      return f;
     } catch (e) {
       console.error("InkPages export failed", e);
       new Notice(`Export failed: ${errText(e)}`, 15000);
+      return null;
     }
+  }
+
+  // Pages as PNG pictures (drawn from the PDF export, so they look the same):
+  // one page next to the notebook, several in a folder of their own.
+  async exportPng(only: number[], crop?: number[], quiet = false): Promise<TFile | null> {
+    const progress = new Notice("Exporting PNG…", 0);
+    try {
+      const pages = only.map((i) => this.nb.pages[i]).filter(Boolean);
+      if (!pages.length) return null;
+      const pdf = await this.exportedPdf("flat", only);
+      // the page's own pixels (150 dpi), at most 2480 wide
+      const widths = pages.map((p) => Math.min(2480, p.w || PAGE_PX.a4.w));
+      let dir = this.file?.parent?.path ?? "";
+      if (only.length > 1 && !crop) {
+        dir = (await this.freeName("png", "x")).replace(/\.x$/, "");
+        await this.ensureFolder(dir);
+      }
+      const base = this.file ? this.file.basename : "notebook";
+      let first: TFile | null = null;
+      let n = 0;
+      await pdfPagesToPng(
+        pdf,
+        widths,
+        async (k, png) => {
+          progress.setMessage(`Exporting PNG… ${k + 1} / ${pages.length}`);
+          const out =
+            only.length > 1 && !crop
+              ? normalizePath(`${dir}/${base} p${String(only[k] + 1).padStart(String(this.nb.pages.length).length, "0")}.png`)
+              : await this.freeName((crop ? "selection " : "") + `p. ${only[k] + 1}`, "png");
+          const { ok, file: f } = await this.saveExport(out, png, "the picture");
+          if (ok) n++;
+          if (f) first = first ?? f;
+        },
+        crop ? { box: crop, pageW: pages[0].w || PAGE_PX.a4.w } : undefined
+      );
+      progress.hide();
+      if (!quiet)
+        new Notice(n > 1 ? `Exported ${n} pages as PNG → ${dir}/` : n ? `Exported → ${(first as TFile | null)?.path ?? "the vault"}` : "The PNG wasn't saved.", 8000);
+      if (first && only.length === 1 && !quiet) this.app.workspace.getLeaf(true).openFile(first);
+      return first;
+    } catch (e) {
+      progress.hide();
+      console.error("InkPages PNG export failed", e);
+      new Notice(`PNG export failed: ${errText(e)}`, 15000);
+      return null;
+    }
+  }
+
+  // The selection (lasso) as a PNG, with what is under it on the page.
+  async exportSelectionPng() {
+    const bb = this.selBBox();
+    if (!bb) return;
+    const pad = 12;
+    const p = this.nb.pages[this.current];
+    const box = [Math.max(0, bb[0] - pad), Math.max(0, bb[1] - pad), Math.min(p.w, bb[2] + pad), Math.min(p.h, bb[3] + pad)];
+    await this.exportPng([this.current], box);
+  }
+
+  // The notebook's words (typed text, tables, recognised handwriting).
+  async exportText(): Promise<TFile | null> {
+    const title = this.file ? this.file.basename : "Notebook";
+    const md = notebookMarkdown(this.nb, title);
+    if (!md) {
+      new Notice("This notebook has no text yet: no text boxes, tables or handwriting turned into text (⋯ → Handwriting to text).", 10000);
+      return null;
+    }
+    const out = await this.freeName("text", "md");
+    const f = await this.app.vault.create(out, md);
+    new Notice(`Exported the text → ${out}`);
+    this.app.workspace.getLeaf(true).openFile(f);
+    return f;
+  }
+
+  // Export, then hand the file to the share sheet (desktop: show it).
+  async shareExport(kind: "pdf" | "png") {
+    const f = kind === "pdf" ? await this.exportPdf("flat", undefined, false) : await this.exportPng([this.current], undefined, true);
+    if (!f) return;
+    const r = await shareFile(this.app, f);
+    if (!r.ok) new Notice(`Saved ${f.path}, but ${r.how}. Share it from your file manager.`, 12000);
   }
 }
 

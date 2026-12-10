@@ -23,6 +23,9 @@ const BASE = `http://127.0.0.1:${HELPER_PORT}`;
 export type Box = [number, number, number, number]; // left, top, right, bottom (CSS px, viewport)
 
 export interface HelperState {
+  // (app 0.6.5+) not drawing, but keep the pen reader on the pages to hear
+  // the pen button (it switches InkPages' eraser back to the pen)
+  listen?: boolean;
   active: boolean;
   why?: string; // when inactive: the reason (shown in the app, for support)
   dpr: number;
@@ -79,6 +82,7 @@ export interface HelperReply {
   app?: string;
   version?: string;
   drawing?: boolean; // the helper is drawing for us right now
+  listening?: boolean; // (app 0.6.5+) its pen reader is on, drawing nothing (eraser)
   cal?: [number, number]; // its screen offset of the Obsidian window (px)
   // (app 0.6.2+) where it really draws, in Obsidian's CSS px: the page
   // areas it was given, as it turned them into screen areas and back
@@ -155,6 +159,11 @@ export class PenHelper {
   // The helper answered recently and says it is drawing for us.
   get drawing(): boolean {
     return !!this.reply?.drawing && performance.now() - this.lastOkAt < 3000;
+  }
+  // Its pen reader is on (drawing, or listening for the pen button while
+  // InkPages' eraser is on), so it can say whether a pen-down was erasing.
+  get hearing(): boolean {
+    return (!!this.reply?.drawing || !!this.reply?.listening) && performance.now() - this.lastOkAt < 3000;
   }
   // Where the app really draws now (null: an older app, or not drawing).
   get area(): number[][] | null {

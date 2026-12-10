@@ -209,9 +209,15 @@ stay as they are.
   page in any mode; notebooks reopen on their last page.)*
 
 ### Documents & export
-- [ ] **19. Export options** — PNG per page, plain‑text export, export a single
-  page or a selection, OS share sheet.
-- [ ] **20. Split view** — PDF (or reference) beside the note.
+- [x] **19. Export options** — PNG per page, plain‑text export, export a single
+  page or a selection, OS share sheet. *(v0.36: this page / a page range as
+  PDF; PNG of a page, of every page into a folder, or of a lasso selection;
+  the text as Markdown (text boxes, tables, recognised handwriting); share
+  sheet on mobile, show in folder on a computer.)*
+- [x] **20. Split view** — PDF (or reference) beside the note. *(v0.36: a
+  pane inside the notebook, beside or below the page, resizable: the book
+  following your page or browsed, another page of the notebook, a vault
+  PDF, or a note; remembered per notebook; the pen never writes on it.)*
 
 ### Security & UI
 - [ ] **21. Notebook lock** — optional password/lock.

@@ -151,6 +151,32 @@ InkPages/
   is created the first time there's something to index (a tag, property,
   page title or link), or via *Insert → Open index note*.
 
+### PDF notebooks: one folder each (v0.36)
+
+A PDF you write on has three files of its own (the PDF, its notebook
+and the notebook's index note), plus exports. InkPages keeps them together
+in a folder named after the PDF:
+
+```
+Romans/
+  Romans.pdf                   ← the book (unchanged)
+  Romans (notes).ink           ← your handwriting on it
+  Romans (notes).md            ← its index note
+  Romans (notes) (export).pdf  ← exports, PNGs, text
+```
+
+- **Import a PDF from this device** makes the folder and puts the PDF in it.
+- **Annotate a PDF already in the vault**: the PDF is first moved into a
+  folder of its own next to where it was (with Obsidian's own move, so links
+  to it keep working), unless it is already in a folder of that name.
+- **Moving or renaming a PDF** anywhere in the vault is fine: notebooks made
+  from it, open or closed, follow it to its new place.
+- **Older notebooks**: the command *Put this notebook, its PDF and exports in
+  one folder* tidies the one that is open. Nothing is ever overwritten; a
+  file whose name is taken is left where it is.
+- Prefer the files where they are? Turn off **Keep each PDF notebook in its
+  own folder** in settings.
+
 ---
 
 ## Install (manual)
@@ -620,6 +646,40 @@ the correctly-named `inkpages/` folder — just unzip it into
   same, but every stroke is a standard PDF *ink annotation*, so NeoReader,
   Acrobat, Xodo… can show, move and erase it. Typed text, pictures and
   templates are still drawn into the page.
+- **Export this page as PDF** / **Export pages as PDF…** (v0.36): one page,
+  or the pages you type (`3`, `2-5`, `1, 4-6, 9-`), as
+  `<name> (export p. 2-5).pdf`.
+- **Export this page as PNG** / **Export pages as PNG (one per page)…**: a
+  picture of a page at its own resolution (1240 px wide for A4), drawn from
+  the PDF export so it looks the same. Several pages go into a folder,
+  `<name> (png)/`. **⋯ → Save as PNG** on a lasso selection saves just that
+  part of the page, with what is under it.
+- **Export text (Markdown)**: the notebook's words in a note, page by page:
+  page titles and tags, typed text boxes in reading order, tables as
+  Markdown tables and handwriting turned into text (*Handwriting to text*).
+  Also a command.
+- **Share notebook as PDF…** / **Share this page as PNG…**: exports, then
+  opens the system share sheet (email, messages, cloud drives…). On a
+  computer: **…and show it in its folder**. If the device offers Obsidian no
+  share sheet, the file is still saved and the message says where.
+- **Page sizes** (v0.36): a page added to a PDF notebook is the shape of the
+  book's pages, and every page comes out of the export the size of the
+  book's pages. Pages added before v0.36 (A4) are fitted onto a sheet the
+  size of the nearest book page.
+
+**Split view** (v0.36, the columns button in the top strip, or the command):
+a reference beside the page you write on, at the right when the notebook is
+wider than tall, below the page otherwise. Drag the divider to resize it.
+- **This notebook's PDF**, following your page: on a notes page you added,
+  it shows the book page nearest to it. **‹ ›** browse the book on their own
+  (the link button follows your page again); tap the page label to go to
+  that page in the notebook.
+- **Another page of this notebook** (the page before, at first): copy from
+  one page while writing on another.
+- **A PDF in the vault** or **a note in the vault** (rendered as Markdown).
+- **− +** zoom it; the pen never writes on it (on BOOX the quick line
+  stays on the page). What was beside a notebook is there again when you
+  reopen it.
 - Saving PDFs on BOOX / Android (v0.35.5; exports and **Import a PDF from
   this device**, any size): on BOOX, whatever is added to a file in the
   vault after its first write never arrives. That covers Obsidian's own
@@ -686,8 +746,9 @@ either way.
   shadows, and a pressed button flashes black instead of leaving a grey
   hover highlight behind.
 - Bigger targets: buttons are at least 48×48 px, selection handles about
-  twice as big, the pen settings open as a **bottom sheet** with large
-  controls.
+  twice as big. The pen settings open as a pop-up under the pen you tap
+  (v0.36; before, a **bottom sheet** on the tablet, still available:
+  setting **Pen settings open as → Panel at the bottom**).
 - **Bottom bar**: ‹ **page scrubber** › (drag to any page — only the number
   changes while you drag, the page turns when you let go), add page, zoom,
   fit, and **⋯** with duplicate / delete / tag / links / scroll lock / two
@@ -760,6 +821,12 @@ InkPages tells the app where the pages are and which pen you hold, so:
   second while you write (without moving the area), the app never switches
   off while the pen is down, and its copy of your strokes is only redrawn
   between strokes.
+- app 0.6.5 (with InkPages 0.36): the pen side button can switch to the
+  eraser and back (setting **Pen side button → Switch to the eraser**).
+  With InkPages' eraser on, the app keeps BOOX's pen reader listening on the
+  pages without drawing anything, so it can still tell InkPages that the
+  button was pressed and switch back to the pen. With an older app, the
+  button switches to the eraser but not back.
 - app 0.6.4 / InkPages 0.35.6: the quick line no longer stays off on part
   of the page (for example the right half) while the finished stroke still
   appears. InkPages keeps the quick line off things drawn over the page
@@ -814,9 +881,44 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
+### Fixes in v0.36
+- **Back in a notebook, you are where you left it**: the same page, the same
+  zoom and the same spot on the page, after opening another document (in
+  continuous scrolling too, which used to land on the page before and fit
+  the width again). When the page area changes width (the split view opens,
+  the tablet turns, Obsidian rearranges), the page, the spot and the zoom
+  relative to the width stay.
+- **Typing with the on-screen keyboard (BOOX)**: no more blank band between
+  the bottom bar and the keyboard. On BOOX the window doesn't shrink when
+  the keyboard opens, so InkPages couldn't tell it was open while Obsidian
+  made room for it twice. InkPages now also listens to the keyboard reports
+  Obsidian's app gets from Android, and keeps the bottom bar right on top of
+  the keyboard.
+- **Removed tags leave every list at once**: the tag strip, *Pages → Tags*,
+  the tag editor's suggestions and the index note (so Obsidian's own tag
+  list) as soon as you remove one. A notebook tag written in the note's
+  properties as one line (`tags: a, b`) or with a `#` is removed too, and it
+  no longer comes back right after.
+
 ### Settings
 - **Stylus only (palm rejection)** — on by default. Turn off if your Boox pen
   reports as touch, or to draw with a finger.
+- **Pen side button** (v0.36) — what the stylus side button (or a pen's
+  eraser end) does:
+  - *Hold to erase* (default): erase while you hold it, back to your pen
+    when you let go.
+  - *Switch to the eraser*: press it once and the eraser stays on, even
+    after you let go; press it again to go back to your pen. On a BOOX the
+    press is noticed when the pen touches the screen with the button held:
+    that touch erases when it switches to the eraser, and does nothing when
+    it switches back.
+  - *Off*: InkPages leaves the button alone.
+
+  On a BOOX, InkPages sees the button through the InkPages Pen app (switching
+  back needs app 0.6.5). If nothing happens, check that BOOX's own settings
+  don't give the side button another job.
+- **Keep each PDF notebook in its own folder** (v0.36, on) — see *PDF
+  notebooks: one folder each*.
 - Default page size (A4 / Letter), default template, default pen width.
 - **Dark theme** (v0.22.2): the toolbars, left rail, bottom bar and the
   pen, layers and pages panels are dark like the rest of Obsidian; the page

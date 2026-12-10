@@ -1,6 +1,8 @@
 import { PenHelper, helperSupported, HelperLook } from "./penhelper";
 import { writeBinaryChecked, mb, saveTest } from "./savefile";
 import { asciiPdf } from "./asciipdf";
+import { newFolder, intoOwnFolder, retargetNotebooks, tidyNotebook } from "./folders";
+import type { ViewSpot } from "./view";
 import {
   App,
   Plugin,
@@ -57,9 +59,13 @@ interface InkPagesSettings {
   scrollPages: boolean;
   chapterLeft: boolean;
   // the page each notebook was last on (v0.30): path -> page id + index
-  lastPages: Record<string, { id: string; i: number }>;
+  lastPages: Record<string, { id: string; i: number; v?: ViewSpot }>;
   // holding the pen's side button (or using its eraser end) erases
   penButtonErases: boolean;
+  // what the pen's side button does (absent: from penButtonErases)
+  penButton?: "hold" | "toggle" | "off";
+  // pen settings: a pop-up under the tapped pen, or a panel along the bottom (tablet)
+  penPanel?: "popup" | "sheet";
   // eraser: "stroke" (touch strokes), "lasso" (draw a loop), "box" (rectangle)
   eraserMode: "stroke" | "lasso" | "box";
   // two pages side by side when the screen is in landscape
@@ -87,6 +93,9 @@ interface InkPagesSettings {
   penHelperQuietMs: number; // off this long after Obsidian stops talking
   defaultTemplate: TemplateId;
   defaultPageSize: PageSize;
+  // a PDF notebook's files (the PDF, the notebook, its index note, exports)
+  // live together in a folder named after the PDF
+  pdfFolders: boolean;
   onlineOCR: boolean;
   ocrLang: string;
   // read pages automatically after writing (keeps handwriting searchable)
@@ -143,6 +152,7 @@ const DEFAULTS: InkPagesSettings = {
   penHelperQuietMs: 2500,
   defaultTemplate: "lined",
   defaultPageSize: "a4",
+  pdfFolders: true,
   onlineOCR: false,
   ocrLang: "en",
   autoOcr: false,
@@ -269,6 +279,10 @@ export default class InkPagesPlugin extends Plugin {
     // moved (Obsidian updates the links inside it).
     this.registerEvent(
       this.app.vault.on("rename", async (file, oldPath) => {
+        if (file instanceof TFile && file.extension.toLowerCase() === "pdf") {
+          await this.pdfMoved(oldPath, file.path);
+          return;
+        }
         if (!(file instanceof TFile) || file.extension !== "ink") return;
         const lp = this.settings.lastPages;
         if (lp && lp[oldPath]) {
@@ -306,6 +320,37 @@ export default class InkPagesPlugin extends Plugin {
         }
       })
     );
+
+    this.addCommand({
+      id: "inkpages-split-view",
+      name: "Split view: the book, another page or a note beside this page",
+      checkCallback: (checking) => {
+        const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+        if (!v) return false;
+        if (!checking) v.toggleSplit();
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "inkpages-export-text",
+      name: "Export this notebook's text (Markdown)",
+      checkCallback: (checking) => {
+        const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+        if (!v) return false;
+        if (!checking) void v.exportText();
+        return true;
+      },
+    });
+    this.addCommand({
+      id: "inkpages-tidy-folder",
+      name: "Put this notebook, its PDF and exports in one folder",
+      checkCallback: (checking) => {
+        const v = this.app.workspace.getActiveViewOfType(InkPagesView);
+        if (!v || !v.file) return false;
+        if (!checking) void this.tidyNotebook(v);
+        return true;
+      },
+    });
 
     this.addCommand({
       id: "inkpages-open-index-note",
@@ -456,15 +501,16 @@ export default class InkPagesPlugin extends Plugin {
   // Kept in the plugin's data, not in the notebook: turning a page must not
   // rewrite (and sync) the notebook file.
   private lastPagesTimer: number | null = null;
-  lastPageOf(path: string): { id: string; i: number } | null {
+  lastPageOf(path: string): { id: string; i: number; v?: ViewSpot } | null {
     return this.settings.lastPages?.[path] ?? null;
   }
-  rememberPage(path: string, id: string, i: number) {
+  // `v`: the zoom and the spot on the page (kept when only the page changes)
+  rememberPage(path: string, id: string, i: number, v?: ViewSpot) {
     const lp = (this.settings.lastPages ||= {});
     const cur = lp[path];
-    if (cur && cur.id === id && cur.i === i) return;
+    if (cur && cur.id === id && cur.i === i && (!v || JSON.stringify(v) === JSON.stringify(cur.v))) return;
     delete lp[path]; // re-insert: the most recent ones are last
-    lp[path] = { id, i };
+    lp[path] = { id, i, ...(v ? { v } : cur?.v ? { v: cur.v } : {}) };
     const keys = Object.keys(lp);
     for (const k of keys.slice(0, Math.max(0, keys.length - 500))) delete lp[k];
     this.saveLastPagesSoon();
@@ -550,7 +596,9 @@ export default class InkPagesPlugin extends Plugin {
           );
           return;
         }
-        const base = (folder ? folder + "/" : "") + rawName;
+        let base = (folder ? folder + "/" : "") + rawName;
+        // its own folder: the PDF, its notebook and index note, exports
+        if (this.settings.pdfFolders) base = (await this.newFolder(base)) + "/" + rawName;
         const destPath = await this.uniquePath(base, "pdf");
         // createBinary returns the new file directly — don't look it up by path
         // (on mobile the vault index can lag behind the write).
@@ -565,7 +613,7 @@ export default class InkPagesPlugin extends Plugin {
           return;
         }
         // reuse the bytes we already hold instead of re-reading the file
-        await this.importPdf(tf, buf);
+        await this.importPdf(tf, buf, true);
       } catch (e) {
         console.error("InkPages: device PDF import failed", e);
         new Notice(`InkPages could not import that PDF: ${errText(e)}`, 12000);
@@ -587,9 +635,11 @@ export default class InkPagesPlugin extends Plugin {
     new PdfPickerModal(this.app, pdfs, (f) => this.importPdf(f)).open();
   }
 
-  async importPdf(pdf: TFile, bytesIn?: ArrayBuffer) {
+  // `placed`: the PDF was just put where it belongs (device import), don't move it
+  async importPdf(pdf: TFile, bytesIn?: ArrayBuffer, placed = false) {
     const progress = new Notice("Importing PDF…", 0);
     try {
+      if (this.settings.pdfFolders && !placed) await this.intoOwnFolder(pdf);
       await this.ensurePdfReady();
       const bytes = bytesIn ?? (await this.app.vault.adapter.readBinary(pdf.path));
       if (!bytes || bytes.byteLength === 0)
@@ -646,6 +696,35 @@ export default class InkPagesPlugin extends Plugin {
       console.error("InkPages import failed", e);
       new Notice(`InkPages import failed: ${errText(e)}`, 12000);
     }
+  }
+
+  // ---- one folder per PDF notebook (see folders.ts) -------------------------
+  private newFolder(path: string): Promise<string> {
+    return newFolder(this.app, path);
+  }
+  async intoOwnFolder(pdf: TFile): Promise<void> {
+    const dir = await intoOwnFolder(this.app, pdf);
+    if (dir) new Notice(`InkPages: ${pdf.name} is now in its own folder, "${dir}", with its notebook.`, 6000);
+  }
+  // A PDF was renamed or moved: notebooks made from it follow.
+  private async pdfMoved(oldPath: string, newPath: string) {
+    const open = new Set<string>();
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK)) {
+      const v = leaf.view;
+      if (!(v instanceof InkPagesView)) continue;
+      if (v.file) open.add(v.file.path);
+      v.sourceMoved(oldPath, newPath);
+    }
+    await retargetNotebooks(this.app, oldPath, newPath, open);
+  }
+  // Command: this notebook, its PDF, index note and exports into one folder.
+  async tidyNotebook(v: InkPagesView) {
+    if (!v.file) return;
+    const r = await tidyNotebook(this.app, v.file, v.nb.source?.path);
+    new Notice(
+      r.moved ? `InkPages: moved ${r.moved} file(s) into "${r.dir}".` : `InkPages: this notebook's files are already together in "${r.dir || "/"}".`,
+      6000
+    );
   }
 
   private async openInk(file: TFile) {
@@ -944,18 +1023,42 @@ class InkPagesSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Pen button erases")
+      .setName("Pen settings open as")
       .setDesc(
-        "Press and hold the stylus side button (or turn the pen around to its eraser end, " +
-          "if it has one) to erase; let go and you're back on the tool you were using. " +
-          "If nothing happens on a Boox, check that the system isn't using the side button " +
-          "for something else."
+        "Tap a pen at the top to change it. Pop-up: under that pen, as on a computer. " +
+          "Panel at the bottom: full width along the bottom of the screen, on a touch screen only."
       )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.penButtonErases !== false).onChange(async (v) => {
-          this.plugin.settings.penButtonErases = v;
-          await this.plugin.saveSettings();
-        })
+      .addDropdown((d) =>
+        d
+          .addOption("popup", "Pop-up under the pen")
+          .addOption("sheet", "Panel at the bottom (touch screens)")
+          .setValue(this.plugin.settings.penPanel === "sheet" ? "sheet" : "popup")
+          .onChange(async (v) => {
+            this.plugin.settings.penPanel = v as "popup" | "sheet";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Pen side button")
+      .setDesc(
+        "What the stylus side button (or a pen's eraser end) does. Hold to erase: erase while you hold it, " +
+          "back to your pen when you let go. Switch to the eraser: press it once and the eraser stays on; " +
+          "press it again to go back to your pen. Off: InkPages leaves the button alone. " +
+          "On a BOOX, InkPages sees the button through the InkPages Pen app (switching back needs app 0.6.5); " +
+          "if nothing happens, check that BOOX's own settings don't use the side button for something else."
+      )
+      .addDropdown((d) =>
+        d
+          .addOption("hold", "Hold to erase")
+          .addOption("toggle", "Switch to the eraser (press again to go back)")
+          .addOption("off", "Off")
+          .setValue(this.plugin.settings.penButton ?? (this.plugin.settings.penButtonErases === false ? "off" : "hold"))
+          .onChange(async (v) => {
+            this.plugin.settings.penButton = v as "hold" | "toggle" | "off";
+            this.plugin.settings.penButtonErases = v !== "off";
+            await this.plugin.saveSettings();
+          })
       );
 
     new Setting(containerEl)
@@ -985,6 +1088,20 @@ class InkPagesSettingTab extends PluginSettingTab {
             this.plugin.settings.defaultPageSize = v as PageSize;
             await this.plugin.saveSettings();
           })
+      );
+
+    new Setting(containerEl)
+      .setName("Keep each PDF notebook in its own folder")
+      .setDesc(
+        "Importing a PDF, or annotating one already in the vault, puts the PDF in a folder named after it, " +
+          "with its notebook, index note and exports. Links to the PDF keep working. For older notebooks: " +
+          "the command “Put this notebook, its PDF and exports in one folder”."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.pdfFolders).onChange(async (v) => {
+          this.plugin.settings.pdfFolders = v;
+          await this.plugin.saveSettings();
+        })
       );
 
     new Setting(containerEl)
