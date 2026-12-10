@@ -375,7 +375,8 @@ stay as they are.
   screen‑space ink layer, saves deferred until the pen is idle (no more
   whole‑notebook serialize on every pen‑up), rounded/thinned points, input
   isolated from Obsidian's gesture handlers, on‑screen latency stats.
-  Remaining: measurements on a real Boox.)*
+  Measured on a BOOX since: see P1. Remaining: every refresh mode, with
+  and without the InkPages Pen app — S1.)*
 
 ---
 

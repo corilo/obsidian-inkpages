@@ -4,7 +4,7 @@
 [![Obsidian](https://img.shields.io/github/manifest-json/minAppVersion/corilo/obsidian-inkpages?label=Obsidian&logo=obsidian&logoColor=white&color=483699)](https://obsidian.md)
 [![InkPages Pen app](https://img.shields.io/badge/InkPages_Pen-0.6.6-3ddc84?logo=android&logoColor=white)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.6.apk)
 [![E-ink ready](https://img.shields.io/badge/e--ink-ready-000000)](#why-inkpages)
-[![Runs on](https://img.shields.io/badge/runs_on-BOOX_%7C_Android_%7C_iPad_%7C_Windows_%7C_macOS_%7C_Linux-555555)](#install-manual)
+[![Tested on](https://img.shields.io/badge/tested_on-BOOX_%7C_Windows_%7C_Linux-555555)](#notes--current-limits-v01)
 [![License: MIT](https://img.shields.io/github/license/corilo/obsidian-inkpages?color=blue)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/corilo/obsidian-inkpages)](https://github.com/corilo/obsidian-inkpages/commits/main)
 [![Docs](https://img.shields.io/badge/docs-corilo.github.io%2Fobsidian--inkpages-111111)](https://corilo.github.io/obsidian-inkpages/)
@@ -47,16 +47,18 @@ your pen.
   app draws the stroke with BOOX's own pen engine, so the ink appears
   under the nib the moment it touches. The pen's side button erases, as in
   BOOX Notes.
-- **Every drawing tablet.** Pressure-sensitive, low-latency ink on Android
-  tablets, iPad, Surface, and Wacom / Huion / XP-Pen tablets on Windows,
-  macOS and Linux, with palm rejection.
+- **Any pen Obsidian can see.** Pressure-sensitive, low-latency ink with
+  palm rejection, built on the browser's standard pen input. Tested on BOOX
+  and on a Huion pen display under Windows; other Android tablets, iPad,
+  macOS, Surface and Wacom / XP-Pen tablets should work the same way but
+  haven't been tested yet (see *Notes & current limits*).
 - **Your files, plain and synced.** A notebook is one `.ink` file (plain
   JSON) plus an ordinary Markdown index note, so Obsidian Sync, iCloud,
   Syncthing or git carry it like any other note.
 
 ### See it in Obsidian
 
-All taken in the Obsidian desktop app, with the plugin as released.
+All taken in the Obsidian desktop app, with the plugin as it is in this repository.
 
 | | |
 |:---:|:---:|
@@ -352,7 +354,7 @@ Romans/
    opening on the other device with "pdf.worker.js not found".)
 3. In Obsidian: **Settings → Community plugins** → turn **Community plugins**
    on if needed → **Reload plugins** (or restart Obsidian) → enable
-   **InkPages (Boox-style Notes)**.
+   **InkPages**.
 
 > On the Boox, the easiest path is to put the three files into that folder using
 > the Boox file manager (or sync them into the vault), then enable the plugin
@@ -1117,7 +1119,9 @@ doesn't read them.
 
 Obsidian on Android runs in a WebView, so the pen reaches InkPages late and
 BOOX's fast handwriting mode only exists for a few approved apps (OneNote,
-Evernote, WPS). The **InkPages Pen** app (`android/`, APK in the releases)
+Evernote, WPS). The **InkPages Pen** app (source in `android/`; download
+[InkPages-Pen-0.6.6.apk](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.6.apk)
+from this repository)
 draws the stroke straight onto the e-ink screen with BOOX's pen engine while
 you write, and InkPages' own finished stroke replaces it when you lift the pen.
 InkPages tells the app where the pages are and which pen you hold, so:
@@ -1324,9 +1328,17 @@ screen shows what it is using.
   the live preview; the original pages are still copied faithfully on export.
 - PDF pages with a `/Rotate` flag may place overlay ink incorrectly — tell me if
   you hit this and I'll add rotation handling.
-- Built and type-checked, and the PDF export path is tested headlessly, but the
-  on-device stylus feel hasn't been tested on a physical Boox yet. Report how it
-  behaves and I'll tune pressure/smoothing and the e-ink refresh.
+- **Where it has been tested.** On BOOX hardware: pen latency measured on
+  the device (pen events arrive ~33 ms late at ~39 samples/s in Obsidian's
+  WebView, ink ~150–200 ms behind the pen on video, which is why the
+  InkPages Pen app exists), and the on-screen keyboard fix measured on a
+  Tab Ultra C. On Windows with a Huion pen display (260 samples/s, under
+  1 ms late). On Linux, the Obsidian desktop app runs InkPages' automated
+  tests, with simulated pen input. Not tested yet: iPad, macOS, Android
+  tablets other than BOOX, Surface, and BOOX refresh modes one by one. If
+  you use one of these, run *InkPages: Device check* and send the report
+  (see *Device check*): it is how pressure, smoothing and refresh get
+  tuned for a device.
 
 ## Support InkPages
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>InkPages — handwriting and typed notes inside Obsidian</title>
-<meta name="description" content="InkPages is an Obsidian plugin: a complete note-taking app for the pen and the keyboard, built into Obsidian's tags, links and properties, with lag-free ink on BOOX e-readers and every drawing tablet.">
+<meta name="description" content="InkPages is an Obsidian plugin: a complete note-taking app for the pen and the keyboard, built into Obsidian's tags, links and properties, with lag-free ink on BOOX e-readers and pressure-sensitive ink on other pen tablets.">
 <style>
   :root {
     --ink: #111;
@@ -130,7 +130,7 @@
     <img alt="Obsidian version" src="https://img.shields.io/github/manifest-json/minAppVersion/corilo/obsidian-inkpages?label=Obsidian&amp;logo=obsidian&amp;logoColor=white&amp;color=483699">
     <img alt="InkPages Pen app" src="https://img.shields.io/badge/InkPages_Pen-0.6.6-3ddc84?logo=android&amp;logoColor=white">
     <img alt="E-ink ready" src="https://img.shields.io/badge/e--ink-ready-000000">
-    <img alt="Runs on BOOX, Android, iPad, Windows, macOS, Linux" src="https://img.shields.io/badge/runs_on-BOOX_%7C_Android_%7C_iPad_%7C_Windows_%7C_macOS_%7C_Linux-555555">
+    <img alt="Tested on BOOX, Windows, Linux" src="https://img.shields.io/badge/tested_on-BOOX_%7C_Windows_%7C_Linux-555555">
     <img alt="License MIT" src="https://img.shields.io/github/license/corilo/obsidian-inkpages?color=blue">
   </div>
 
@@ -152,7 +152,7 @@
     <div class="card"><h3>Both ways</h3><p>Handwriting goes into Obsidian as tags, links and text, or straight into today's daily note. Your Markdown notes show handwritten pages with <code>![[Notebook.ink#p=…]]</code>, kept up to date, and can start a new handwritten page right where you type.</p></div>
     <div class="card"><h3>A full notebook app</h3><p>PDFs, page templates and a ruling designer, text boxes, tables, pictures, layers, lasso, clean shapes, a ruler, bookmarks, split view, handwriting recognition, PDF / PNG / Markdown export.</p></div>
     <div class="card"><h3>No lag on e-ink</h3><p>On BOOX, the free InkPages Pen app draws your stroke with BOOX's own pen engine, under the nib the moment it touches. The side button erases, as in BOOX Notes.</p></div>
-    <div class="card"><h3>Every drawing tablet</h3><p>Pressure-sensitive, low-latency ink on Android tablets, iPad, Surface and Wacom / Huion / XP-Pen tablets, with palm rejection.</p></div>
+    <div class="card"><h3>Any pen Obsidian can see</h3><p>Pressure-sensitive, low-latency ink with palm rejection, on the browser's standard pen input. Tested on BOOX and a Huion pen display on Windows; iPad, macOS, Surface and other Android tablets should work too but are not tested yet.</p></div>
     <div class="card"><h3>Plain files, synced</h3><p>A notebook is one <code>.ink</code> file (plain JSON) and an ordinary Markdown index note. Obsidian Sync, iCloud, Syncthing or git carry it like any other note.</p></div>
   </div>
 
@@ -165,8 +165,8 @@
       <a href="https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/main.js">main.js</a>,
       <a href="https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/manifest.json">manifest.json</a>,
       <a href="https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/styles.css">styles.css</a>.
-      (A release zip already holds the <code>inkpages/</code> folder: unzip it into <code>.obsidian/plugins/</code>.)</li>
-    <li>In Obsidian: <strong>Settings → Community plugins</strong> → turn them on if needed → <strong>Reload plugins</strong> → enable <strong>InkPages (Boox-style Notes)</strong>.</li>
+      (If you got InkPages as a zip, it already holds the <code>inkpages/</code> folder: unzip it into <code>.obsidian/plugins/</code>.)</li>
+    <li>In Obsidian: <strong>Settings → Community plugins</strong> → turn them on if needed → <strong>Reload plugins</strong> → enable <strong>InkPages</strong>.</li>
   </ol>
   <p>On a BOOX, copy the files with the BOOX file manager, or let your sync put them in the vault, then enable the plugin in Obsidian's mobile settings.</p>
 

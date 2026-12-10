@@ -1,9 +1,9 @@
 {
   "id": "inkpages",
-  "name": "InkPages (Boox-style Notes)",
-  "version": "0.42.0",
+  "name": "InkPages",
+  "version": "0.42.1",
   "minAppVersion": "1.4.0",
-  "description": "Boox-style handwriting notebooks: write on imported PDFs, add template pages with a custom ruling designer, typed text boxes, lasso editing, shapes, handwritten tags, Bible-verse insertion, and flattened PDF export.",
+  "description": "Handwriting notebooks for pen tablets and e-ink: write on PDFs, design ruled pages, mix in typed text boxes, shapes, tags and links, recognize handwriting, and export to PDF.",
   "author": "Yuri Corilo",
   "authorUrl": "https://github.com/corilo",
   "fundingUrl": {
