@@ -620,17 +620,19 @@ the correctly-named `inkpages/` folder — just unzip it into
   same, but every stroke is a standard PDF *ink annotation*, so NeoReader,
   Acrobat, Xodo… can show, move and erase it. Typed text, pictures and
   templates are still drawn into the page.
-- Big exports (a whole book) on BOOX / Android (v0.35.3): Obsidian's
-  single big write stops after the first MB there, and on BOOX its
-  "add to the file" call returns without adding anything. So on a phone or
-  tablet the PDF is written in 512 KB pieces to a hidden temporary file
-  (“Saving the PDF… 12.0 of 84.1 MB”), then **read back** to make sure all
-  of it is there. If Obsidian's pieces didn't take, they are written again
-  through Android's own file plugin. Only a PDF that reads back whole gets
-  its name, so a half-written PDF never appears in the vault. If it still
-  doesn't work, the message says what each way managed (send it to the
-  developer); exporting from Obsidian on a computer works meanwhile.
-  Importing a big PDF is saved the same way.
+- Saving PDFs on BOOX / Android (v0.35.4; exports and **Import a PDF from
+  this device**, any size): on BOOX, whatever is added to a file after its
+  first write never arrives. That covers Obsidian's own write past the first
+  1 MB, its "add to the file" call and Android's. So InkPages makes the file
+  with Obsidian's one write and reads it back from the disk. If it isn't
+  whole, the file is written again in the same place, whole and in a single
+  call, through Android's own file plugin. If that is missing, it is written
+  as a text-only copy of the PDF (same pages, about 25% bigger). The way
+  that worked is used first next time, and nothing is deleted along the way.
+  If it still fails, the message says how far each way got. The command
+  **Test saving PDFs on this device** saves a 3 MB file each possible way
+  into `InkPages save test/` and lists what arrived; send that list to the
+  developer.
 - v0.31.2: exporting a book (a PDF with embedded fonts) made a file many
   times the size of the book (one copy of the fonts for every page), which
   a tablet could fail to save, leaving a PDF nothing could open. The export

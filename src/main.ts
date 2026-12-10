@@ -1,5 +1,6 @@
 import { PenHelper, helperSupported, HelperLook } from "./penhelper";
-import { writeBinaryChecked, mb } from "./savefile";
+import { writeBinaryChecked, mb, saveTest } from "./savefile";
+import { asciiPdf } from "./asciipdf";
 import {
   App,
   Plugin,
@@ -10,6 +11,7 @@ import {
   TFile,
   MarkdownView,
   FuzzySuggestModal,
+  Modal,
   normalizePath,
 } from "obsidian";
 import {
@@ -196,6 +198,30 @@ export default class InkPagesPlugin extends Plugin {
     this.addRibbonIcon("pencil", "InkPages", (evt) =>
       this.showCreateMenu(evt as MouseEvent)
     );
+
+    // Which ways of saving a file work on this device (BOOX: exports came out
+    // cut short). Leaves the test files in "InkPages save test/".
+    this.addCommand({
+      id: "inkpages-save-test",
+      name: "Test saving PDFs on this device",
+      callback: async () => {
+        const n = new Notice("InkPages: testing ways of saving a 3 MB file…", 0);
+        try {
+          const lines = await saveTest(this.app);
+          n.hide();
+          const m = new Modal(this.app);
+          m.titleEl.setText("Saving files on this device");
+          for (const l of lines) m.contentEl.createDiv({ text: l });
+          m.contentEl.createEl("p", {
+            text: "OK means the whole file was read back from the disk. Take a photo of this and send it to the developer if exports don't work.",
+          });
+          m.open();
+        } catch (e) {
+          n.hide();
+          new Notice(`InkPages: the save test failed: ${errText(e)}`, 15000);
+        }
+      },
+    });
 
     this.addCommand({
       id: "inkpages-new-notebook",
@@ -528,12 +554,12 @@ export default class InkPagesPlugin extends Plugin {
         const destPath = await this.uniquePath(base, "pdf");
         // createBinary returns the new file directly — don't look it up by path
         // (on mobile the vault index can lag behind the write).
-        const { size, file: tf, why } = await writeBinaryChecked(this.app, destPath, buf);
-        if ((size >= 0 && size !== buf.byteLength) || !tf) {
+        const { ok, file: tf, why } = await writeBinaryChecked(this.app, destPath, buf, "the PDF", () =>
+          asciiPdf(new Uint8Array(buf))
+        );
+        if (!ok || !tf) {
           new Notice(
-            `InkPages: the PDF wasn't copied into the vault completely (${mb(Math.max(0, size))} of ${mb(buf.byteLength)}` +
-              (why ? `: ${why}` : "") +
-              "). Try again; if it keeps happening, check the free storage.",
+            `InkPages: the PDF wasn't copied into the vault (${mb(buf.byteLength)})` + (why ? `: ${why}` : "") + ".",
             15000
           );
           return;

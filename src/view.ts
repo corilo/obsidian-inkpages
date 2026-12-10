@@ -12,6 +12,7 @@ import {
   normalizePath,
 } from "obsidian";
 import { writeBinaryChecked, mb } from "./savefile";
+import { asciiPdf } from "./asciipdf";
 import {
   Notebook,
   Page,
@@ -8019,11 +8020,11 @@ export class InkPagesView extends TextFileView {
         pdfBytes.byteOffset,
         pdfBytes.byteOffset + pdfBytes.byteLength
       ) as ArrayBuffer;
-      const saved = await writeBinaryChecked(this.app, outPath, ab);
+      const saved = await writeBinaryChecked(this.app, outPath, ab, "the PDF", () => asciiPdf(pdfBytes));
       // a write cut short leaves a PDF nothing can open: say so
-      if (saved.size >= 0 && saved.size !== ab.byteLength) {
+      if (!saved.ok) {
         new Notice(
-          `The PDF wasn't saved completely (${mb(saved.size)} of ${mb(ab.byteLength)}: ${saved.why ?? "unknown"}). ` +
+          `The PDF wasn't saved (${mb(ab.byteLength)}): ${saved.why ?? "unknown"}. ` +
             (saved.file ? `${outPath} won't open. ` : "Nothing was left in the vault. ") +
             (Platform.isMobile
               ? "Meanwhile, Export in Obsidian on your computer works with the same notebook."
@@ -8032,7 +8033,7 @@ export class InkPagesView extends TextFileView {
         );
         return;
       }
-      new Notice(`Exported → ${outPath} (${mb(ab.byteLength)})`);
+      new Notice(`Exported → ${outPath} (${mb(saved.total)}${saved.way && saved.way !== "one write" ? `, saved as ${saved.way}` : ""})`);
       const f = saved.file ?? this.app.vault.getAbstractFileByPath(outPath);
       if (f instanceof TFile) this.app.workspace.getLeaf(true).openFile(f);
     } catch (e) {
