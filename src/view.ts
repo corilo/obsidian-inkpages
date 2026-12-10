@@ -638,6 +638,9 @@ export class InkPagesView extends TextFileView {
       return !!a && root.contains(a) && (a.isContentEditable || a.tagName === "TEXTAREA" || a.tagName === "INPUT");
     };
     const unpin = () => {
+      this.unclip(false);
+      this.kbGrip?.remove();
+      this.kbGrip = null;
       if (!this.kbPinned) return;
       this.kbPinned = false;
       root.removeClass("ip-kb-pinned");
@@ -648,7 +651,8 @@ export class InkPagesView extends TextFileView {
     // can't tell the keyboard is open while Obsidian still makes room for it)
     const kbReported = (): number => {
       let k = this.kbEventH;
-      for (const el of [document.body, document.documentElement]) {
+      const app = document.querySelector(".app-container");
+      for (const el of [document.body, document.documentElement, ...(app ? [app] : [])]) {
         const v = parseFloat(getComputedStyle(el).getPropertyValue("--keyboard-height"));
         if (v > 0) k = Math.max(k, v);
       }
@@ -660,21 +664,41 @@ export class InkPagesView extends TextFileView {
     // text box, the keyboard nudges the width as it closes) and from then on
     // the keyboard was taken off twice: a keyboard-sized blank band.
     const baseFor = (w: number) => this.kbBases.find((b) => Math.abs(b.w - w) <= 40);
+    // the view's own box in Obsidian's layout (stays in the flow when the
+    // editor is pinned): how far up Obsidian moved its bottom = the room it
+    // made for the keyboard
+    const leafBottom = () => this.containerEl.getBoundingClientRect().bottom;
     const apply = () => {
       let rec = baseFor(vv.width);
-      if (!rec) this.kbBases.push((rec = { w: vv.width, h: vv.height }));
-      if (!editing() && vv.height > rec.h) rec.h = vv.height;
+      if (!rec) this.kbBases.push((rec = { w: vv.width, h: vv.height, leaf: leafBottom() }));
+      if (!editing()) {
+        if (vv.height > rec.h) rec.h = vv.height;
+        rec.leaf = Math.max(rec.leaf, leafBottom());
+      }
       const base = rec.h;
       this.kbBase = base;
       const vvBottom = vv.offsetTop + vv.height;
-      const kh = kbReported();
+      const dpr = window.devicePixelRatio || 1;
+      // Room Obsidian made at the bottom of the screen for the keyboard
+      // (works without any keyboard event reaching the page)
+      const room = Math.max(0, rec.leaf - leafBottom());
+      const kh = kbReported() || (room > 60 ? room : 0);
       // Window shrank for the keyboard: it starts right at the visible bottom
-      // (whatever the app also reserves). Window unchanged: use the height
-      // the app reports.
+      // (whatever the app also reserves) — exact.
       const shrunk = vv.height < base - 100;
-      const kbTop = shrunk ? vvBottom : kh ? Math.min(vvBottom, base - kh) : vvBottom;
+      // Window unchanged: only the height Android reports is known. On BOOX
+      // it comes in screen pixels, not page units (1.875× too big on a Tab
+      // Ultra C: a keyboard-high blank band). A keyboard taking ~half the
+      // screen or more by that number means screen pixels. A height fitted
+      // by hand (the grip under the page) overrides the guess.
+      const st = this.plugin.settings;
+      const auto = kh > 0.45 * base && dpr > 1.2 ? 1 / dpr : 1;
+      const scale = st.kbScale && st.kbScale > 0.2 && st.kbScale <= 1.5 ? st.kbScale : auto;
+      const kbH = kh * scale;
+      const kbTop = shrunk ? vvBottom : kbH ? Math.min(vvBottom, base - kbH) : vvBottom;
       const kbOpen = editing() && (shrunk || kh > 0);
-      this.kbDebug = { vv: Math.round(vv.height), w: Math.round(vv.width), base: Math.round(base), kh: Math.round(kh), ev: Math.round(this.kbEventH), top: Math.round(kbTop), shrunk, open: kbOpen, ih: window.innerHeight, dpr: window.devicePixelRatio };
+      this.kbDebug = { vv: Math.round(vv.height), w: Math.round(vv.width), base: Math.round(base), ev: Math.round(this.kbEventH), room: Math.round(room), kh: Math.round(kh), scale: +scale.toFixed(3), fit: st.kbScale ? "hand" : "auto", top: Math.round(kbTop), shrunk, open: kbOpen, ih: window.innerHeight, dpr };
+      this.kbApplied = { kh, top: kbTop, vvBottom, base };
       this.showKbDebug();
       if (!kbOpen) {
         unpin();
@@ -708,7 +732,18 @@ export class InkPagesView extends TextFileView {
       // a transformed parent moves "fixed" with it: correct by what it moved
       const got = root.getBoundingClientRect();
       if (Math.abs(got.top - top) > 2) root.style.top = `${Math.round(2 * top - got.top)}px`;
+      // reaching below the box Obsidian left us: don't let a parent clip it
+      this.unclip(bottom > leafBottom() + 2);
+      // the window didn't shrink, so the keyboard's top is an estimate: a
+      // grip at the bottom lets you drag the page down to the keyboard
+      if (!shrunk) this.showKbGrip();
+      else {
+        this.kbGrip?.remove();
+        this.kbGrip = null;
+      }
+      this.showKbDebug();
     };
+    this.kbApply = apply;
     // Capacitor's keyboard events (Obsidian's mobile app): its height in px
     this.kbShow = (e: Event) => {
       const h = Number((e as unknown as { keyboardHeight?: number }).keyboardHeight || 0);
@@ -733,10 +768,103 @@ export class InkPagesView extends TextFileView {
     vv.addEventListener("scroll", apply);
     root.addEventListener("focusin", later);
     root.addEventListener("focusout", later);
-    if (!baseFor(vv.width)) this.kbBases.push({ w: vv.width, h: vv.height });
+    if (!baseFor(vv.width)) this.kbBases.push({ w: vv.width, h: vv.height, leaf: leafBottom() });
+    // Obsidian making room for the keyboard resizes our box, whenever it
+    // happens and even when no keyboard event reaches the page
+    this.kbLeafObs = new ResizeObserver(() => apply());
+    this.kbLeafObs.observe(this.containerEl);
     apply();
   }
-  private kbBases: { w: number; h: number }[] = [];
+  private kbLeafObs?: ResizeObserver;
+  private kbBases: { w: number; h: number; leaf: number }[] = [];
+  private kbApply?: () => void;
+  private kbApplied = { kh: 0, top: 0, vvBottom: 0, base: 0 };
+  // Parents that would clip the pinned editor: overflow / containment off
+  // while the keyboard is up, put back after.
+  private kbUnclipped: { el: HTMLElement; overflow: string; contain: string }[] = [];
+  private unclip(on: boolean) {
+    if (!on) {
+      for (const u of this.kbUnclipped) {
+        u.el.style.overflow = u.overflow;
+        u.el.style.contain = u.contain;
+      }
+      this.kbUnclipped = [];
+      return;
+    }
+    if (this.kbUnclipped.length) return;
+    for (let el = this.contentEl.parentElement; el && el !== document.body; el = el.parentElement) {
+      const cs = getComputedStyle(el);
+      const clips = cs.overflowX !== "visible" || cs.overflowY !== "visible" || /paint|strict|content/.test(cs.contain || "");
+      if (!clips) continue;
+      this.kbUnclipped.push({ el, overflow: el.style.overflow, contain: el.style.contain });
+      el.style.overflow = "visible";
+      el.style.contain = "none";
+    }
+  }
+  // Fit to the keyboard by hand: drag the grip down (or up) to the
+  // keyboard's top edge; remembered (Settings: the keyboard fit). Double-tap
+  // it to go back to the automatic fit.
+  private kbGrip: HTMLElement | null = null;
+  private placeKbGrip() {
+    const g = this.kbGrip;
+    if (!g) return;
+    const r = this.contentEl.getBoundingClientRect();
+    g.style.top = `${Math.round(r.bottom)}px`;
+    g.style.left = `${Math.round(r.left + r.width / 2)}px`;
+  }
+  private showKbGrip() {
+    if (this.kbGrip?.isConnected) return this.placeKbGrip();
+    const root = this.contentEl;
+    // on the page body, just under the editor: in the gap if there is one
+    const g = document.body.createDiv({ cls: "ip-kb-grip", attr: { "aria-label": "Drag to the top of the keyboard to fit the page to it (double-tap: automatic)" } });
+    g.createSpan({ text: "⇕ fit to keyboard" });
+    this.kbGrip = g;
+    this.placeKbGrip();
+    let lastTap = 0;
+    g.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        g.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      const y0 = e.clientY;
+      const h0 = root.getBoundingClientRect().height;
+      const top = root.getBoundingClientRect().top;
+      let moved = false;
+      const move = (ev: PointerEvent) => {
+        const dy = ev.clientY - y0;
+        if (Math.abs(dy) > 4) moved = true;
+        root.style.height = `${Math.max(200, Math.round(h0 + dy))}px`;
+        this.placeKbGrip();
+      };
+      const up = (ev: PointerEvent) => {
+        g.removeEventListener("pointermove", move);
+        g.removeEventListener("pointerup", up);
+        g.removeEventListener("pointercancel", up);
+        const st = this.plugin.settings;
+        const a = this.kbApplied;
+        if (!moved) {
+          if (ev.timeStamp - lastTap < 400 && st.kbScale) {
+            delete st.kbScale;
+            void this.plugin.saveSettings();
+            new Notice("Keyboard fit: automatic again.");
+            this.kbApply?.();
+          }
+          lastTap = ev.timeStamp;
+          return;
+        }
+        const bottom = top + root.getBoundingClientRect().height;
+        if (a.kh > 0) {
+          st.kbScale = Math.max(0.21, Math.min(1.5, (a.base - bottom) / a.kh));
+          void this.plugin.saveSettings();
+        }
+        this.kbApply?.();
+      };
+      g.addEventListener("pointermove", move);
+      g.addEventListener("pointerup", up);
+      g.addEventListener("pointercancel", up);
+    });
+  }
   // Settings → "Show keyboard measurements": a line at the top of the screen
   // with what the keyboard fix sees (to send in when it misbehaves).
   private kbDebugEl: HTMLElement | null = null;
@@ -749,7 +877,7 @@ export class InkPagesView extends TextFileView {
     if (!this.kbDebugEl || !this.kbDebugEl.isConnected)
       this.kbDebugEl = document.body.createDiv({ cls: "ip-kb-debug" });
     const r = this.contentEl.getBoundingClientRect();
-    const d = { ...this.kbDebug, rootTop: Math.round(r.top), rootBot: Math.round(r.bottom), pinned: this.kbPinned };
+    const d = { ...this.kbDebug, rootTop: Math.round(r.top), rootBot: Math.round(r.bottom), leafBot: Math.round(this.containerEl.getBoundingClientRect().bottom), pinned: this.kbPinned, unclipped: this.kbUnclipped.length };
     this.kbDebugEl.setText(Object.entries(d).map(([k, v]) => `${k} ${v}`).join(" · "));
   }
   private kbFocusHandler?: () => void;
@@ -758,6 +886,12 @@ export class InkPagesView extends TextFileView {
   private kbShow?: (e: Event) => void;
   private kbHide?: () => void;
   private removeKeyboardViewportFix() {
+    this.kbLeafObs?.disconnect();
+    this.kbLeafObs = undefined;
+    this.unclip(false);
+    this.kbGrip?.remove();
+    this.kbGrip = null;
+    this.kbApply = undefined;
     this.kbDebugEl?.remove();
     this.kbDebugEl = null;
     if (this.kbShow) for (const n of ["keyboardWillShow", "keyboardDidShow"]) window.removeEventListener(n, this.kbShow);

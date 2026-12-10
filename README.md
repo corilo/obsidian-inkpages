@@ -897,6 +897,19 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
+### Fixes in v0.37.3
+- **The page now reaches the keyboard on BOOX.** Measured on a Tab Ultra C:
+  the window doesn't shrink for the keyboard, and Obsidian makes room for it
+  using its height in screen pixels instead of page units (1.875× too much
+  there), which left the blank band. InkPages now measures the room Obsidian
+  made, even when no keyboard event reaches the page, and fits the page to
+  the keyboard's real top.
+- **⇕ fit to keyboard**: if a gap is still left on some device, a small tab
+  under the page lets you drag it down to the keyboard; that is remembered.
+  Double-tap the tab, or Settings → *Keyboard fit* → Reset, for automatic.
+- The keyboard measurements line now sits below the status bar, so it stays
+  visible while the keyboard is up.
+
 ### Fixes in v0.37.2
 - **New text boxes stay put** on BOOX (in v0.37.1 they vanished unless you
   tapped twice very fast).

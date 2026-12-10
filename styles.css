@@ -2585,7 +2585,8 @@
 /* ---- keyboard measurements (Settings → Show keyboard measurements) ---- */
 :root body .ip-kb-debug {
   position: fixed;
-  top: 0;
+  /* below the status bar, which turns solid while the keyboard is up */
+  top: 40px;
   left: 0;
   right: 0;
   z-index: 9999;
@@ -2595,4 +2596,25 @@
   padding: 2px 6px;
   pointer-events: none;
   white-space: normal;
+}
+
+/* ---- keyboard fit grip (bottom of the page while typing) ---- */
+:root body .ip-kb-grip {
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: 9998;
+  min-width: 56px;
+  height: 22px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #111111;
+  color: #ffffff;
+  border-radius: 0 0 8px 8px;
+  font-size: 14px;
+  line-height: 1;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
 }

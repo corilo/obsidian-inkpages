@@ -72,6 +72,8 @@ interface InkPagesSettings {
   eraserSize?: number;
   // show what the soft-keyboard fix measures (troubleshooting)
   kbDebug?: boolean;
+  // soft keyboard height correction fitted by hand (grip under the page)
+  kbScale?: number;
   // two pages side by side when the screen is in landscape
   spreadView: boolean;
   deskColor: "auto" | "light" | "medium" | "dark";
@@ -1054,6 +1056,23 @@ class InkPagesSettingTab extends PluginSettingTab {
           this.plugin.settings.kbDebug = v;
           await this.plugin.saveSettings();
         })
+      );
+    new Setting(containerEl)
+      .setName("Keyboard fit")
+      .setDesc(
+        this.plugin.settings.kbScale
+          ? "Fitted by hand (the ⇕ grip under the page while typing). Reset to go back to the automatic fit."
+          : "Automatic. If the page doesn't reach the keyboard while typing, drag the ⇕ grip under it down to the keyboard; that is remembered."
+      )
+      .addButton((b) =>
+        b
+          .setButtonText("Reset")
+          .setDisabled(!this.plugin.settings.kbScale)
+          .onClick(async () => {
+            delete this.plugin.settings.kbScale;
+            await this.plugin.saveSettings();
+            this.display();
+          })
       );
 
     new Setting(containerEl)
