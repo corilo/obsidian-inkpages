@@ -37,6 +37,7 @@ import { openBibleInsert } from "./bible/modal";
 import { Provider, PROVIDER_LABELS } from "./bible/providers";
 import { withTimeout, errText } from "./util";
 import { PenPreset, defaultPresets, sanitizePresets } from "./presets";
+import { Backups } from "./backup";
 
 interface InkPagesSettings {
   penColor: string;
@@ -87,6 +88,8 @@ interface InkPagesSettings {
   // draw live ink on a screen-sized low-latency layer
   fastInk: boolean;
   sharpZoom?: boolean;
+  // keep backup copies of notebooks in the plugin's folder (S5)
+  backups?: boolean;
   // show pen latency numbers in the bottom bar
   showInputStats: boolean;
   // draw a short guessed line ahead of the pen to hide display lag
@@ -192,6 +195,8 @@ export default class InkPagesPlugin extends Plugin {
   penHelper: PenHelper | null = null;
   // lasso copy / cut: kept in memory (any page, any notebook) until replaced
   inkClipboard: { strokes: any[]; texts: any[] } | null = null;
+  // backup copies of notebooks (S5)
+  backups!: Backups;
 
   // Start/stop the link to the InkPages Pen app (BOOX, Android only). It
   // follows whichever InkPages notebook is the active tab.
@@ -214,6 +219,16 @@ export default class InkPagesPlugin extends Plugin {
 
   async onload() {
     await this.loadSettings();
+    this.backups = new Backups(this.app, this.manifest.dir || `${this.app.vault.configDir}/plugins/${this.manifest.id}`);
+    // Obsidian is quitting: let open notebooks finish saving first
+    this.registerEvent(
+      this.app.workspace.on("quit", (tasks) => {
+        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK)) {
+          const v = leaf.view as InkPagesView;
+          if (typeof v.saveNow === "function") tasks.add(() => v.saveNow());
+        }
+      })
+    );
     this.app.workspace.onLayoutReady(() => this.syncPenHelper());
 
     this.registerView(
@@ -353,6 +368,7 @@ export default class InkPagesPlugin extends Plugin {
           return;
         }
         if (!(file instanceof TFile) || file.extension !== "ink") return;
+        void this.backups.moved(oldPath, file.path);
         const lp = this.settings.lastPages;
         if (lp && lp[oldPath]) {
           lp[file.path] = lp[oldPath];
@@ -935,15 +951,30 @@ class InkPagesSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Sharp ink when zoomed")
       .setDesc(
-        "When you zoom in (or on a high-density screen), redraw the ink on screen at full screen " +
-          "resolution once the page stops moving. Off: the page is enlarged as is, which is a " +
-          "little softer but saves one redraw (and one e-ink refresh) after each zoom."
+        "When you zoom in past the page's fitted size, redraw what is on screen (ink, lines, PDF) " +
+          "at full screen resolution once the page stops moving. Off: the page is enlarged as is, " +
+          "which is a little softer but saves one redraw (and one e-ink refresh) after each zoom."
       )
       .addToggle((t) =>
         t.setValue(this.plugin.settings.sharpZoom !== false).onChange(async (v) => {
           this.plugin.settings.sharpZoom = v;
           await this.plugin.saveSettings();
           this.plugin.refreshLayout();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Backup copies of notebooks")
+      .setDesc(
+        "Before InkPages first saves over a notebook you opened, and then at most every 10 minutes, " +
+          "it keeps a copy in its own folder (.obsidian/plugins/inkpages/backups, the 12 most " +
+          "recent notebooks). A notebook that can't be read offers to restore one. Big notebooks " +
+          "take as much space again."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.backups !== false).onChange(async (v) => {
+          this.plugin.settings.backups = v;
+          await this.plugin.saveSettings();
         })
       );
 

@@ -2751,3 +2751,22 @@
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
 }
+
+/* S5: a notebook that couldn't be read */
+.inkpages-root.ip-is-unreadable { position: relative; }
+.ip-unreadable {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  overflow: auto;
+  background: var(--background-primary);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 48px 20px;
+}
+.ip-unreadable-card { max-width: 560px; width: 100%; }
+.ip-unreadable-card h3 { margin-top: 0; }
+.ip-unreadable-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 8px; }
+.ip-unreadable-acts button { white-space: normal; height: auto; min-height: 36px; text-align: left; }
+.ip-unreadable-backup:not(:empty), .ip-unreadable-note { color: var(--text-muted); font-size: var(--font-ui-small); }

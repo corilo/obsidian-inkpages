@@ -384,7 +384,9 @@ export function parseNotebook(data: string): Notebook {
     // a big file: pages' strokes are read when first used (see lazy.ts)
     const nb = ((data.length >= LAZY_MIN_CHARS && parseLazy(data)) ||
       JSON.parse(data)) as Notebook;
+    if (!nb || typeof nb !== "object" || Array.isArray(nb)) throw new Error("not a notebook");
     if (!nb.pages) nb.pages = [];
+    if (!Array.isArray(nb.pages)) throw new Error("its pages are not a list");
     if (!nb.pageSize) nb.pageSize = "a4";
     if (!nb.defaultTemplate) nb.defaultTemplate = "lined";
     if (!nb.version) nb.version = 2;
@@ -409,8 +411,18 @@ export function parseNotebook(data: string): Notebook {
     }
     return nb;
   } catch (e) {
-    console.error("InkPages: failed to parse notebook, starting empty", e);
-    return emptyNotebook("a4", "lined");
+    // never treat it as an empty notebook: saving that would replace the file
+    console.error("InkPages: could not read the notebook", e);
+    throw new UnreadableNotebook(e instanceof Error ? e.message : String(e));
+  }
+}
+
+// The file has text but it isn't a notebook InkPages can read (damaged, cut
+// off, not JSON). Callers must leave the file as it is.
+export class UnreadableNotebook extends Error {
+  constructor(public detail: string) {
+    super("This notebook file could not be read (" + detail + ")");
+    this.name = "UnreadableNotebook";
   }
 }
 

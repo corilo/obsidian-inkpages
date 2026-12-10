@@ -227,3 +227,51 @@ export function hasLazyPages(nb: { pages: Page[] }): boolean {
   for (const p of nb.pages) if (raw.has(p)) return true;
   return false;
 }
+
+// What can still be read from a damaged notebook (cut off while it was being
+// written, or edited by hand): the settings before "pages" and every whole
+// page. A damaged page is skipped up to the next one. Null if there is no
+// "pages" list at all.
+export function salvageNotebook(data: string): { nb: any; pages: number; skipped: number; cut: boolean } | null {
+  const k = data.search(/"pages"\s*:\s*\[/);
+  if (k < 0) return null;
+  let nb: any = {};
+  try {
+    const head = JSON.parse(data.slice(0, k).replace(/,\s*$/, "") + "}");
+    if (head && typeof head === "object" && !Array.isArray(head)) nb = head;
+  } catch {
+    nb = {};
+  }
+  const pages: any[] = [];
+  let skipped = 0;
+  let cut = true;
+  let j = skipWs(data, data.indexOf("[", k) + 1);
+  if (data.charCodeAt(j) === 93) cut = false;
+  while (j < data.length && data.charCodeAt(j) === 123) {
+    let next = -1;
+    try {
+      const e = containerEnd(data, j);
+      const p = JSON.parse(data.slice(j, e + 1));
+      if (p && typeof p === "object" && !Array.isArray(p)) pages.push(p);
+      else skipped++;
+      next = skipWs(data, e + 1);
+      const c = data.charCodeAt(next);
+      if (c === 44) next = skipWs(data, next + 1);
+      else {
+        if (c === 93) cut = false;
+        break;
+      }
+    } catch {
+      // look for where the next page starts
+      const r = /,\s*\{\s*"id"\s*:/g;
+      r.lastIndex = j + 1;
+      const m = r.exec(data);
+      if (!m) break;
+      skipped++;
+      next = m.index + m[0].indexOf("{");
+    }
+    j = next;
+  }
+  nb.pages = pages;
+  return { nb, pages: pages.length, skipped, cut };
+}

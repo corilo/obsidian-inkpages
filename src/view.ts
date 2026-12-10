@@ -26,6 +26,8 @@ import {
   Favorite,
   parseNotebook,
   serializeNotebook,
+  emptyNotebook,
+  UnreadableNotebook,
   newTemplatePage,
   uid,
   PAGE_PX,
@@ -105,7 +107,9 @@ import { SplitPane, SplitHost } from "./splitpane";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
 import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
-import { lazyRaw, pageJson } from "./lazy";
+import { lazyRaw, pageJson, salvageNotebook } from "./lazy";
+import { RECENT_EVERY_MS } from "./backup";
+import { settle } from "./savefile";
 import { getThumb, putThumb, pruneThumbs, fingerprint } from "./thumbstore";
 import { CropModal, cropOf, recropBox } from "./crop-modal";
 import { recognizeStrokes, writingStrokes, strokesSig as ocrSig, pageOcrStale, pageHasWriting, OcrResultModal } from "./ocr";
@@ -468,14 +472,46 @@ export class InkPagesView extends TextFileView {
 
   // ---- TextFileView plumbing ------------------------------------------------
   getViewData(): string {
+    // a file that couldn't be read is written back exactly as it was
+    if (this.unreadable) return this.unreadable.data;
     // an autosave prepares the text in slices first (see flushSave)
     return this.prepared ?? serializeNotebook(this.nb);
+  }
+  // ---- crash safety (S5) ----
+  // The file has text InkPages can't read: shown as a recovery panel, never
+  // saved over (see showUnreadable).
+  private unreadable: { data: string; why: string; empty?: boolean } | null = null;
+  private unreadableEl: HTMLElement | null = null;
+  // the file as opened, kept as a backup just before the first save over it
+  private diskText: string | null = null;
+  private diskPages = 0;
+  private lastRecentBackup = 0;
+  private saveSeq = 0;
+  // finish any pending save now (Obsidian quitting)
+  async saveNow() {
+    await this.flushSave(true);
   }
   private prepared: string | null = null;
   private dataRev = 0; // bumped by every change (markDirty)
   setViewData(data: string, clear: boolean): void {
     this.dropInkCache(); // keyed by the old page objects
-    this.nb = parseNotebook(data);
+    this.unreadable = null;
+    try {
+      this.nb = parseNotebook(data);
+    } catch (e) {
+      if (!(e instanceof UnreadableNotebook)) throw e;
+      this.unreadable = { data, why: e.detail };
+      this.nb = emptyNotebook("a4", "lined");
+    }
+    if (clear) {
+      this.diskText = null;
+      this.lastRecentBackup = Date.now(); // the "opened" copy covers the start
+    }
+    // not saved over yet this session: this is what a backup should keep
+    if (!this.unreadable && (clear || this.diskText !== null) && data.trim()) {
+      this.diskText = data;
+      this.diskPages = this.nb.pages.length;
+    }
     this.applyPreset(this.activePresetObj(), false);
     // Obsidian calls this again when the file changes on disk (sync, another
     // device): keep the open PDF if it's the same one, release it otherwise.
@@ -508,8 +544,15 @@ export class InkPagesView extends TextFileView {
       void this.loadCompanionMeta();
       void this.renderPage().then(() => this.applyPendingJump());
     }
+    this.showUnreadable();
+    // an empty file where there was a notebook (a write cut off at the
+    // start): offer the backup
+    if (!data.trim() && clear && this.file) void this.offerBackupForEmpty(this.file, this.dataRev);
   }
   clear(): void {
+    this.unreadable = null;
+    this.diskText = null;
+    this.showUnreadable();
     this.nb = parseNotebook("");
     this.current = 0;
     this.undoStack = [];
@@ -523,6 +566,7 @@ export class InkPagesView extends TextFileView {
   // goes to the background or the notebook closes). `meta` = the change may
   // affect the index note (a plain new stroke doesn't).
   private markDirty(meta = true) {
+    if (this.unreadable) return; // never saved over (see showUnreadable)
     this.dataRev++;
     if (!this.inkUnchanged) this.inkRev++;
     if (this.pageRef) this.touchPage(this.pageRef);
@@ -563,23 +607,199 @@ export class InkPagesView extends TextFileView {
       window.clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
+    if (this.unreadable) {
+      this.savePending = false;
+      return;
+    }
     if (!this.savePending) return;
+    const file = this.file;
+    // the first save over the file this session: keep the file as it was
+    if (file && this.diskText !== null) {
+      const text = this.diskText;
+      this.diskText = null;
+      if (this.plugin.settings.backups !== false)
+        await this.plugin.backups?.write(file.path, "opened", text, this.diskPages);
+      if (this.file !== file || this.unreadable || !this.savePending) return;
+    }
+    let data: string;
     if (!urgent) {
       const rev = this.dataRev;
-      const data = await this.serializeSliced(rev);
+      const d = await this.serializeSliced(rev);
       // changed meanwhile (a new save is scheduled), or an urgent save won
-      if (data === null || !this.savePending || this.dataRev !== rev) return;
-      this.prepared = data;
-    }
+      if (d === null || !this.savePending || this.dataRev !== rev) return;
+      data = d;
+    } else data = serializeNotebook(this.nb);
+    this.prepared = data;
     this.savePending = false;
+    const seq = ++this.saveSeq;
+    const pages = this.nb.pages.length;
     try {
       await this.save();
     } catch (e) {
       this.savePending = true;
       console.error("InkPages: save failed", e);
+      return;
     } finally {
       this.prepared = null;
     }
+    if (file) void this.checkWritten(file, data, seq, pages, urgent);
+  }
+  // Is the whole notebook on the disk? (Some tablets cut big writes short.)
+  // Written again once if not; if it still isn't, a full copy goes to the
+  // backups and you are told. Then, at most every 10 minutes, the saved text
+  // is kept as the "recent" backup.
+  private async checkWritten(file: TFile, data: string, seq: number, pages: number, urgent: boolean) {
+    const ad = this.app.vault.adapter as any;
+    if (typeof ad.stat !== "function") return;
+    const want = utf8Length(data);
+    const stale = () => seq !== this.saveSeq || this.file !== file;
+    // gone (moved, deleted): nothing to check
+    if (!(await Promise.resolve(ad.stat(file.path)).catch(() => null))) return;
+    let got = await settle(ad, file.path, want, undefined, 1500, 15000);
+    if (got >= 0 && got !== want && !stale()) {
+      console.warn(`InkPages: ${file.path} is ${got} bytes on disk, ${want} were saved; writing it again`);
+      try {
+        await this.app.vault.modify(file, data);
+      } catch (e) {
+        console.error("InkPages: could not write the notebook again", e);
+      }
+      got = await settle(ad, file.path, want, undefined, 2500, 30000);
+      if (got >= 0 && got !== want && !stale()) {
+        const kept = this.plugin.settings.backups !== false && (await this.plugin.backups?.write(file.path, "recent", data, pages));
+        new Notice(
+          `InkPages: “${file.basename}” may not have been saved completely (only ${Math.floor((got / want) * 100)}% of it is on the disk). ` +
+            (kept ? "A full copy was kept in the backups; it is offered if the notebook can't be read." : "Keep it open and try again."),
+          12000
+        );
+        if (!stale()) {
+          this.savePending = true;
+          this.scheduleSave(5000);
+        }
+        return;
+      }
+    }
+    if (urgent || stale() || this.plugin.settings.backups === false) return;
+    if (Date.now() - this.lastRecentBackup < RECENT_EVERY_MS) return;
+    this.lastRecentBackup = Date.now();
+    await this.plugin.backups?.write(file.path, "recent", data, pages);
+  }
+
+  // The recovery panel over a notebook that couldn't be read: the file stays
+  // as it is until you pick something here.
+  private showUnreadable() {
+    this.unreadableEl?.remove();
+    this.unreadableEl = null;
+    const u = this.unreadable;
+    const root = this.contentEl;
+    root.toggleClass("ip-is-unreadable", !!u);
+    if (!u || !root) return;
+    const file = this.file;
+    const box = root.createDiv({ cls: "ip-unreadable" });
+    this.unreadableEl = box;
+    const card = box.createDiv({ cls: "ip-unreadable-card" });
+    card.createEl("h3", { text: u.empty ? "This notebook is empty" : "This notebook can't be opened as it is" });
+    if (u.empty)
+      card.createEl("p", {
+        text: "The file has nothing in it, but InkPages has a backup of it. A save that was cut off can leave a notebook like this.",
+      });
+    else {
+      card.createEl("p", {
+        text: "The file is damaged or cut short: a save that was interrupted, a sync conflict or an edit by hand can do this. InkPages has left it as it is and won't save over it.",
+      });
+    }
+    const salv = u.empty ? null : salvageNotebook(u.data);
+    if (salv && salv.pages > 0) {
+      const bits = [`${salv.pages} whole page${salv.pages === 1 ? "" : "s"} can still be read`];
+      if (salv.skipped) bits.push(`${salv.skipped} damaged page${salv.skipped === 1 ? " is" : "s are"} left out`);
+      if (salv.cut) bits.push("the end of the file is missing");
+      card.createEl("p", { text: bits.join("; ") + "." });
+    } else if (!u.empty) card.createEl("p", { text: "No whole pages could be found in it." });
+    const acts = card.createDiv({ cls: "ip-unreadable-acts" });
+    if (salv && salv.pages > 0) {
+      const b = acts.createEl("button", { cls: "mod-cta", text: `Recover the ${salv.pages} readable page${salv.pages === 1 ? "" : "s"}` });
+      b.onclick = () => {
+        let text: string;
+        try {
+          text = serializeNotebook(parseNotebook(JSON.stringify(salv.nb)));
+        } catch (e) {
+          new Notice("InkPages: the readable pages could not be put back together: " + errText(e));
+          return;
+        }
+        void this.replaceUnreadable(text, `Recovered ${salv.pages} page${salv.pages === 1 ? "" : "s"}`);
+      };
+    }
+    const backupRow = card.createDiv({ cls: "ip-unreadable-backup" });
+    if (file)
+      void this.plugin.backups?.best(file.path).then((best) => {
+        if (!best || this.unreadableEl !== box) return;
+        const when = new Date(best.at).toLocaleString();
+        const b = acts.createEl("button", {
+          cls: salv && salv.pages > 0 ? "" : "mod-cta",
+          text: `Restore the backup from ${when} (${best.pages} page${best.pages === 1 ? "" : "s"})`,
+        });
+        b.onclick = async () => {
+          const text = await this.plugin.backups.read(file.path, best.slot);
+          try {
+            if (!text) throw new Error("the backup is gone");
+            parseNotebook(text);
+          } catch (e) {
+            new Notice("InkPages: that backup can't be read either: " + errText(e));
+            return;
+          }
+          void this.replaceUnreadable(text, `Restored the backup from ${when}`);
+        };
+        backupRow.setText(
+          best.slot === "opened"
+            ? "The backup is the notebook as it was when you last opened it."
+            : "The backup is the notebook as it was saved then."
+        );
+      });
+    if (u.empty) {
+      const b = acts.createEl("button", { text: "Keep it empty" });
+      b.onclick = () => {
+        this.unreadable = null;
+        this.showUnreadable();
+      };
+    }
+    if (!u.empty) {
+      card.createEl("p", {
+        cls: "ip-unreadable-note",
+        text: "Either way, the file as it is now is kept first, in the plugin's backups folder (.obsidian/plugins/inkpages/backups).",
+      });
+      card.createEl("p", { cls: "ip-unreadable-note", text: "Details: " + u.why });
+    }
+  }
+  private async offerBackupForEmpty(file: TFile, rev: number) {
+    const best = await this.plugin.backups?.best(file.path);
+    // you started writing meanwhile, or another file is open now
+    if (!best || this.file !== file || this.dataRev !== rev || this.unreadable) return;
+    if (this.nb.pages.some((p) => lazyRaw(p) !== undefined || p.strokes.length || p.texts.length || p.images.length)) return;
+    this.unreadable = { data: "", why: "The file is empty", empty: true };
+    this.showUnreadable();
+  }
+  // Put recovered/restored text in place of the unreadable file, keeping
+  // the file as it was in the backups first.
+  private async replaceUnreadable(text: string, what: string) {
+    const file = this.file;
+    const u = this.unreadable;
+    if (!file || !u) return;
+    if (u.data.trim()) {
+      const ok = await this.plugin.backups.write(file.path, "damaged", u.data, 0);
+      if (!ok) {
+        new Notice("InkPages: could not keep a copy of the damaged file, so it was left as it is.");
+        return;
+      }
+    }
+    try {
+      await this.app.vault.modify(file, text);
+    } catch (e) {
+      new Notice("InkPages: could not write the notebook: " + errText(e));
+      return;
+    }
+    if (this.file !== file) return;
+    (this as any).data = text;
+    this.setViewData(text, true);
+    new Notice(`InkPages: ${what} in “${file.basename}”.` + (u.data.trim() ? " The damaged file is kept in the plugin's backups folder." : ""), 8000);
   }
   // JSON.stringify(this.nb), character for character, built a page (and on a
   // heavy page, a few hundred strokes) at a time with breaks in between.
@@ -7135,7 +7355,7 @@ export class InkPagesView extends TextFileView {
   }
   // Rebuild the generated block of the index note (only writes on change).
   async syncIndexNow(force = false) {
-    if (!this.file || !this.nb) return;
+    if (!this.file || !this.nb || this.unreadable) return;
     if (this.indexSyncing) {
       this.indexAgain = true;
       return;
@@ -9089,6 +9309,7 @@ export class InkPagesView extends TextFileView {
   // A page for a Markdown note (v0.39, "Insert a handwritten page here"): at
   // the end, saved at once so the note's embed finds it. Returns its id.
   async addPageForNote(): Promise<string> {
+    if (this.unreadable) throw new Error("this notebook can't be read; open it to recover it first");
     const page = this.makePage(this.nb.defaultTemplate || "lined");
     this.nb.pages.push(page);
     this.markDirty();
@@ -9529,6 +9750,17 @@ class PdfInkPickModal extends FuzzySuggestModal<TFile> {
 }
 
 // Fuzzy picker for choosing a note to link to.
+// bytes the text takes in UTF-8 (what the file's size on disk should be)
+function utf8Length(s: string): number {
+  let n = s.length;
+  const re = /[\u0080-\uffff]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) {
+    const c = m[0].charCodeAt(0);
+    n += c < 0x800 || (c >= 0xd800 && c <= 0xdfff) ? 1 : 2;
+  }
+  return n;
+}
 function rectInside(a: Rect, b: Rect) {
   return a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
 }

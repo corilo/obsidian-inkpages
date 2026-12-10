@@ -32,7 +32,7 @@ async function sizeOf(ad: Adapter, path: string): Promise<number> {
 }
 
 // Wait until the file is `total` bytes, or stops growing for `quietMs`.
-async function settle(
+export async function settle(
   ad: Adapter,
   path: string,
   total: number,

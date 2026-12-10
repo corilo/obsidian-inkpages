@@ -97,8 +97,16 @@ Make the feel on real hardware measurable, then fast everywhere.
 - [ ] **S4. Pen button on more devices** — confirm the side-button eraser
   on several BOOX models and firmware, Samsung S Pen, Wacom and Surface
   pens; fix what the InkPages Pen app's *Pen button* line reports.
-- [ ] **S5. The device pass of step 23** — autosave and crash safety,
-  gesture tuning.
+- [x] **S5. The device pass of step 23** — autosave and crash safety,
+  gesture tuning. *(v0.41: a file that can't be read is never saved over
+  (the old code opened it empty and the next stroke replaced it); a panel
+  offers to recover every whole page or restore a backup, keeping the
+  damaged file first. Backups: the file as opened, before the first save
+  over it, and the saved text at most every 10 min, in the plugin folder
+  for the 12 most recent notebooks. Each save's size on disk is checked
+  and written again if short; quitting waits for pending saves. Gesture
+  tuning needs measurements from devices: moved to the device report of
+  S1/S4.)*
 
 ### Phase 4 — canvas & workspace
 - [ ] **W1. Expandable canvas** (step 18) — a page that grows down or

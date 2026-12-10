@@ -230,7 +230,9 @@ In the spirit of BOOX Notes:
 - **E-ink optimized UI**: flat, high-contrast, big tap targets, no animations.
 
 Notebooks are saved as `.ink` files in your vault (plain JSON), so they sync
-through Obsidian Sync / your own sync like any other note.
+through Obsidian Sync / your own sync like any other note. A damaged file is
+never saved over: InkPages offers to recover its pages or restore a backup
+(see *When a notebook file is damaged*).
 
 ## How notebooks live in your vault
 
@@ -276,6 +278,36 @@ InkPages/
 - Renaming/moving a notebook moves its index note with it. The index note
   is created the first time there's something to index (a tag, property,
   page title or link), or via *Insert → Open index note*.
+
+### When a notebook file is damaged (v0.41)
+
+A notebook is one JSON file. If a save is interrupted (the tablet's battery
+runs out, the app is killed mid-write), a sync service writes a conflict
+into it, or it is edited by hand, it may no longer read as JSON.
+
+- **It is never saved over.** Earlier versions opened such a file as an
+  empty notebook, and the first stroke saved that over it. Now the notebook
+  opens to a panel that says what's wrong; InkPages writes nothing to the
+  file (also not when you close it, quit, or another feature asks it to).
+- **Recover the readable pages.** InkPages reads every page that is still
+  whole — a file cut short keeps all pages before the cut, a damaged page
+  in the middle is left out and the rest kept — with the notebook's
+  settings, tags and properties.
+- **Restore a backup.** Before InkPages first saves over a notebook you
+  opened, it keeps the file as it was; while you work it also keeps the
+  saved notebook at most every 10 minutes. Both go to
+  `.obsidian/plugins/inkpages/backups` (one of each per notebook, the 12
+  notebooks you edited last). The panel offers the newest backup; it also
+  appears if a notebook's file turns up empty.
+- Either way, the damaged file is first copied to that backups folder, so
+  nothing is lost if you'd rather repair it by hand.
+- **Saves that arrive cut short.** After each save InkPages checks the
+  file's size on disk. If it's short (some tablets cut big writes off) it
+  writes it again; if it's still short you're told, a full copy goes to the
+  backups, and it tries again shortly.
+- **Quitting Obsidian** waits for open notebooks to finish saving.
+- *Settings → Backup copies of notebooks* turns the backups off (a big
+  notebook takes as much space again in the backups).
 
 ### PDF notebooks: one folder each (v0.36)
 
@@ -1220,6 +1252,8 @@ screen shows what it is using.
   tell the app; check that BOOX's own settings don't give the side button
   another job.
 - **Sharp ink when zoomed** (v0.40, on) — see *What InkPages does for speed*.
+- **Backup copies of notebooks** (v0.41, on) — see *When a notebook file is
+  damaged*.
 - **Live pictures in index notes** (v0.39, off) and **Notebook for pages
   made in notes** (v0.39, empty = one per note): see *Notes and notebooks,
   both ways*.
