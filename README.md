@@ -1033,6 +1033,45 @@ Untested on hardware yet: whether NeoReader lets you *edit* ink annotations
 another app wrote, or only shows them. Writing new ink next to them works
 either way.
 
+### Device check (v0.42)
+
+*Command palette → InkPages: Device check* (or *Settings → Device check →
+Open*) opens a writing pad that measures what your device gives InkPages
+and writes a report you can paste into an issue
+([New issue → Device report](https://github.com/corilo/obsidian-inkpages/issues/new?template=device-report.md)).
+
+1. Pick the screen's refresh mode (BOOX: HD/Regal, Balanced, Fast, Ultrafast,
+   X…). The WebView can't see it, so the report takes your word for it.
+2. Write for about 10 seconds: words, then fast scribbles, your hand resting
+   on the screen as usual.
+3. Hold the pen's side button and draw a line; touch the pad with the eraser
+   end if your pen has one.
+4. *Add this run*. Change the refresh mode (or turn the InkPages Pen app on
+   or off) and repeat; each run is a column of the report.
+
+The report: the device model (from Android's browser string), screen size
+and pixel ratio, Obsidian and InkPages versions, the speed settings, the
+InkPages Pen app's status, and per run — pen samples per second, samples
+per event, how late events arrive (avg / 95th percentile / max), pen-down to
+the first ink drawn, frames per second and the longest frame gap, raw
+updates, predicted events, pressure range and levels, tilt, hover, the pen
+`buttons` / `button` values (what the side button and eraser end send),
+context-menu events and keys (some pens' buttons arrive as those), and
+finger/palm touches that started while the pen was down, with their size.
+
+What software can't measure is the e-ink panel's own refresh. For the lag
+you actually see, film a fast line in slow motion, count how far the ink
+trails the pen in ms, and type it into *Ink behind the pen*.
+
+#### Measured so far
+
+| Device | Refresh mode | Samples/s | Events late (avg/max) | Frames/s | Notes |
+|---|---|---|---|---|---|
+| BOOX tablet, Android WebView (v0.22.2) | not recorded | 39 | 33.5 / 40 ms | 38 | one sample per event, no batching; ink ~150–200 ms behind the pen on video; the InkPages Pen app draws natively instead |
+| Huion pen display, Windows (v0.22.2) | — | 260 | 0.1 ms | — | |
+
+More rows come from your device reports.
+
 ### On the e-ink tablet (v0.28)
 - Black-and-white chrome: selection, text boxes, link chips and bars are
   black instead of blue (blue is a washed-out grey on e-ink), no drop

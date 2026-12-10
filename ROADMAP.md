@@ -67,6 +67,11 @@ Make the feel on real hardware measurable, then fast everywhere.
 - [ ] **S1. Measure on real BOOX devices** (P1 below) in every refresh mode
   (Regal / Smooth / Speed / Fast / Ultrafast / X), with and without the
   InkPages Pen app; publish the numbers in the docs.
+  *(v0.42: the tool is in — InkPages: Device check, a pad that measures
+  samples/s, event lateness, frames, pen-down→ink, pen button / eraser end
+  and palm touches per run, one run per refresh mode, as a Markdown report
+  with a GitHub issue template. Open: running it on the devices and filling
+  the README table.)*
 - [x] **S2. Sharp ink when zoomed** — draw the page canvas at screen
   resolution when zoomed in (P6 below: today it is 1240 px wide and scaled
   up, so committed ink is a little softer at high zoom).
@@ -97,6 +102,10 @@ Make the feel on real hardware measurable, then fast everywhere.
 - [ ] **S4. Pen button on more devices** — confirm the side-button eraser
   on several BOOX models and firmware, Samsung S Pen, Wacom and Surface
   pens; fix what the InkPages Pen app's *Pen button* line reports.
+  *(v0.42: the device check records every `buttons`/`button` value the pen
+  sends, eraser-end contacts, context-menu events and keys, plus the Pen
+  app's Pen button line, so a report shows what each pen sends. Open:
+  reports from those devices, then fixes.)*
 - [x] **S5. The device pass of step 23** — autosave and crash safety,
   gesture tuning. *(v0.41: a file that can't be read is never saved over
   (the old code opened it empty and the next stroke replaced it); a panel

@@ -38,6 +38,7 @@ import { Provider, PROVIDER_LABELS } from "./bible/providers";
 import { withTimeout, errText } from "./util";
 import { PenPreset, defaultPresets, sanitizePresets } from "./presets";
 import { Backups } from "./backup";
+import { DeviceCheckModal } from "./devicecheck";
 
 interface InkPagesSettings {
   penColor: string;
@@ -217,6 +218,26 @@ export default class InkPagesPlugin extends Plugin {
     }
   }
 
+  openDeviceCheck() {
+    const st = this.settings;
+    new DeviceCheckModal(this.app, {
+      pluginVersion: this.manifest.version,
+      settings: {
+        "instant ink layer": st.fastInk !== false ? "on" : "off",
+        "draw ahead": st.penPredict,
+        "pen only": st.penOnly ? "on" : "off",
+        "Pen app link": st.penHelper,
+        "sharp zoom": st.sharpZoom !== false ? "on" : "off",
+      },
+      penApp: async () => {
+        if (!helperSupported()) return "not Android";
+        if (st.penHelper === "off" || !this.penHelper) return "link off";
+        const r = await this.penHelper.ping().catch(() => null);
+        return r ? `${r.version ?? "?"} running${r.button ? `, button: ${r.button}` : ""}` : `no answer (${this.penHelper.lastError || "not running"})`;
+      },
+    }).open();
+  }
+
   async onload() {
     await this.loadSettings();
     this.backups = new Backups(this.app, this.manifest.dir || `${this.app.vault.configDir}/plugins/${this.manifest.id}`);
@@ -242,6 +263,14 @@ export default class InkPagesPlugin extends Plugin {
     this.addRibbonIcon("pencil", "InkPages", (evt) =>
       this.showCreateMenu(evt as MouseEvent)
     );
+
+    // What this device gives InkPages: pen samples, lateness, frame rate,
+    // the pen button, palm touches (S1, S4). Makes a report to send.
+    this.addCommand({
+      id: "inkpages-device-check",
+      name: "Device check (pen, refresh, pen button)",
+      callback: () => this.openDeviceCheck(),
+    });
 
     // Which ways of saving a file work on this device (BOOX: exports came out
     // cut short). Leaves the test files in "InkPages save test/".
@@ -1144,6 +1173,15 @@ class InkPagesSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         })
       );
+
+    new Setting(containerEl)
+      .setName("Device check")
+      .setDesc(
+        "A writing pad that measures what this device gives InkPages: pen samples per second, how late " +
+          "they arrive, frame rate, the pen's side button and eraser end, and palm touches. Run it once " +
+          "per refresh mode and copy the report into an issue: it is how InkPages gets tuned for devices."
+      )
+      .addButton((b) => b.setButtonText("Open").onClick(() => this.plugin.openDeviceCheck()));
 
     new Setting(containerEl)
       .setName("Pen settings open as")
