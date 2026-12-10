@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.6.3"
+        const val VERSION = "0.6.4"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -604,7 +604,10 @@ class PenService : Service() {
             h.setStrokeWidth(width)
             h.setStrokeColor(color)
             h.setStrokeStyle(style)
-            h.setLimitRect(rects, ex)
+            // never an empty list: BOOX's library ignores it and keeps the
+            // previous keep-out areas, so the quick line stayed off where a
+            // ruler, panel or notice had been
+            h.setLimitRect(rects, if (ex.isEmpty()) listOf(Rect(0, 0, 1, 1)) else ex)
             lastKey = key
             lastRects = rects
             if (drawingOn) h.setRawDrawingEnabled(true)

@@ -11,8 +11,8 @@ android {
         applicationId = "io.github.corilo.inkpagespen"
         minSdk = 28
         targetSdk = 34
-        versionCode = 9
-        versionName = "0.6.3"
+        versionCode = 10
+        versionName = "0.6.4"
         ndk {
             abiFilters += setOf("armeabi-v7a", "arm64-v8a")
         }

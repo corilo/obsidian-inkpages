@@ -1935,6 +1935,11 @@ export class InkPagesView extends TextFileView {
       }
     }
     document.querySelectorAll(".notice, .ip-panel, .ip-preset-pop, .ip-layers").forEach(cover);
+    // Never an empty list: BOOX's pen library ignores an empty one and keeps
+    // the previous keep-out areas (a ruler, panel or notice that has gone),
+    // so the quick line stayed off on that part of the page for good. A tiny
+    // box in the window's corner, off the pages, replaces them instead.
+    if (!base.ex.length) base.ex.push([0, 0, 6, 6]);
     const hl = this.tool === "highlighter";
     base.w = Math.max(1, Math.round(this.size * (scale || 1) * look.width * 10) / 10);
     base.color = hl ? "#9a9a9a" : look.shade === "pen" ? this.color : HELPER_SHADES[look.shade] ?? this.color;

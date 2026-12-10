@@ -760,6 +760,15 @@ InkPages tells the app where the pages are and which pen you hold, so:
   second while you write (without moving the area), the app never switches
   off while the pen is down, and its copy of your strokes is only redrawn
   between strokes.
+- app 0.6.4 / InkPages 0.35.6: the quick line no longer stays off on part
+  of the page (for example the right half) while the finished stroke still
+  appears. InkPages keeps the quick line off things drawn over the page
+  (the ruler, panels, notices, toolbars). BOOX's pen library ignores an
+  empty list of such areas and keeps the previous ones, so once the last of
+  them had gone its area stayed blocked. Now the list is never empty: when
+  nothing is over the page, a tiny box in the window's corner replaces the
+  old areas. InkPages 0.35.6 alone fixes it with app 0.6.2 or 0.6.3 too,
+  and app 0.6.4 does it for older InkPages versions.
 - app 0.6.3 (with InkPages 0.35.5): a stroke started about 2 s after the
   previous one no longer vanishes until the pen lifts (the page flashed and
   the previous line disappeared for a moment). At that moment the app took
