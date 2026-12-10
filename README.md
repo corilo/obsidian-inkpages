@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/github/license/corilo/obsidian-inkpages?color=blue)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/corilo/obsidian-inkpages)](https://github.com/corilo/obsidian-inkpages/commits/main)
 [![Docs](https://img.shields.io/badge/docs-corilo.github.io%2Fobsidian--inkpages-111111)](https://corilo.github.io/obsidian-inkpages/)
-[![Donate with PayPal](https://img.shields.io/badge/donate-PayPal-0070ba?logo=paypal&logoColor=white)](https://paypal.me/YuriCorilo)
+[![Sponsor on GitHub](https://img.shields.io/badge/sponsor-GitHub_Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/corilo)
 
 **Write by hand or type, on the same page, and it all becomes part of your
 vault: real Obsidian tags, real links, real properties.** InkPages is a
@@ -75,7 +75,7 @@ BOOX, the [InkPages Pen app](android/README.md).
 
 > ❤️ **Help support the development and maintenance of InkPages by donating.** InkPages is free and open source, and every new
 > feature, fix and BOOX device test is done in spare time. A donation of any
-> size keeps it going: **[donate with PayPal](https://paypal.me/YuriCorilo)**.
+> size keeps it going: **[sponsor InkPages on GitHub](https://github.com/sponsors/corilo)**.
 
 ## Contents
 
@@ -115,7 +115,7 @@ BOOX, the [InkPages Pen app](android/README.md).
 - [Build from source](#build-from-source)
 
 Full guide, nicer to read: **[InkPages docs](https://corilo.github.io/obsidian-inkpages/)**.
-❤️ Help support the development and maintenance of InkPages by donating: **[paypal.me/YuriCorilo](https://paypal.me/YuriCorilo)**.
+❤️ Help support the development and maintenance of InkPages by donating: **[GitHub Sponsors](https://github.com/sponsors/corilo)**.
 
 ## Features
 
@@ -1222,10 +1222,12 @@ the time that goes into new features, bug fixes, keeping up with new
 Obsidian releases, and testing on BOOX and other tablets. If InkPages
 helps your notes, please consider giving what it is worth to you:
 
-**[Donate with PayPal: paypal.me/YuriCorilo](https://paypal.me/YuriCorilo)**
+**[Sponsor InkPages on GitHub: github.com/sponsors/corilo](https://github.com/sponsors/corilo)**
 
-The same link is behind GitHub's **Sponsor** button on this repository and
-Obsidian's **Donate** button on the plugin (Settings → Community plugins).
+GitHub Sponsors takes monthly or one-time sponsorships.
+
+The same link is behind the **Sponsor** button at the top of this repository
+and Obsidian's **Donate** button on the plugin (Settings → Community plugins).
 Bug reports, photos from your device and ideas help just as much: open an
 [issue](https://github.com/corilo/obsidian-inkpages/issues).
 
