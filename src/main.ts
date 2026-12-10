@@ -775,6 +775,12 @@ class InkPagesSettingTab extends PluginSettingTab {
     containerEl.createEl("h2", { text: "InkPages" });
 
     new Setting(containerEl)
+      .setName("Guide and support")
+      .setDesc("The full guide is online. InkPages is free; a donation helps keep it going.")
+      .addButton((b) => b.setButtonText("Open the guide").onClick(() => window.open("https://corilo.github.io/obsidian-inkpages/")))
+      .addButton((b) => b.setButtonText("♥ Donate").onClick(() => window.open("https://paypal.me/YuriCorilo")));
+
+    new Setting(containerEl)
       .setName("Stylus only (palm rejection)")
       .setDesc(
         "On: the pen draws, and fingers pan/pinch-zoom the page (recommended for Boox). " +

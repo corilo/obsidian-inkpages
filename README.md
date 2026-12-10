@@ -7,6 +7,8 @@
 [![Runs on](https://img.shields.io/badge/runs_on-BOOX_%7C_Android_%7C_iPad_%7C_Windows_%7C_macOS_%7C_Linux-555555)](#install-manual)
 [![License: MIT](https://img.shields.io/github/license/corilo/obsidian-inkpages?color=blue)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/corilo/obsidian-inkpages)](https://github.com/corilo/obsidian-inkpages/commits/main)
+[![Docs](https://img.shields.io/badge/docs-corilo.github.io%2Fobsidian--inkpages-111111)](https://corilo.github.io/obsidian-inkpages/)
+[![Donate with PayPal](https://img.shields.io/badge/donate-PayPal-0070ba?logo=paypal&logoColor=white)](https://paypal.me/YuriCorilo)
 
 **Write by hand or type, on the same page, and it all becomes part of your
 vault: real Obsidian tags, real links, real properties.** InkPages is a
@@ -48,6 +50,9 @@ your pen.
 **Get it:** [install the plugin](#install-manual) (three files) and, on
 BOOX, the [InkPages Pen app](android/README.md).
 
+📖 **Guide:** [corilo.github.io/obsidian-inkpages](https://corilo.github.io/obsidian-inkpages/)
+· ☕ **Support InkPages:** [donate with PayPal](https://paypal.me/YuriCorilo)
+
 ## Contents
 
 - [Why InkPages](#why-inkpages)
@@ -80,9 +85,11 @@ BOOX, the [InkPages Pen app](android/README.md).
   - [Fixes in v0.36](#fixes-in-v036)
   - [Settings](#settings)
 - [Notes & current limits (v0.1)](#notes--current-limits-v01)
+- [Support InkPages](#support-inkpages)
 - [Build from source](#build-from-source)
 
 Full guide, nicer to read: **[InkPages docs](https://corilo.github.io/obsidian-inkpages/)**.
+Like InkPages? **[Support it with a donation](#support-inkpages)**.
 
 ## Features
 
@@ -1108,6 +1115,18 @@ screen shows what it is using.
 - Built and type-checked, and the PDF export path is tested headlessly, but the
   on-device stylus feel hasn't been tested on a physical Boox yet. Report how it
   behaves and I'll tune pressure/smoothing and the e-ink refresh.
+
+## Support InkPages
+
+InkPages is free and open source, built in spare time. If it helps your
+notes, you can support its development with a donation:
+
+**[paypal.me/YuriCorilo](https://paypal.me/YuriCorilo)**
+
+The same link is behind GitHub's **Sponsor** button on this repository and
+Obsidian's **Donate** button on the plugin (Settings → Community plugins).
+Bug reports, photos from your device and ideas help just as much: open an
+[issue](https://github.com/corilo/obsidian-inkpages/issues).
 
 ## Build from source
 ```bash

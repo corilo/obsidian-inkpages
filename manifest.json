@@ -6,5 +6,6 @@
   "description": "Boox-style handwriting notebooks: write on imported PDFs, add template pages with a custom ruling designer, typed text boxes, lasso editing, shapes, handwritten tags, Bible-verse insertion, and flattened PDF export.",
   "author": "Yuri Corilo",
   "authorUrl": "https://github.com/corilo",
+  "fundingUrl": "https://paypal.me/YuriCorilo",
   "isDesktopOnly": false
 }
