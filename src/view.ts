@@ -58,6 +58,9 @@ import {
 } from "./ink";
 import { withTimeout, errText } from "./util";
 import { drawPageImage } from "./pagedraw";
+import { typedValue, obsidianPropType, propText } from "./props";
+import { attachSuggest } from "./suggest";
+import { askSend, dailyNotePath, ensureNote, appendToNote, sendBlock } from "./send";
 import {
   buildIndexBlock,
   upsertBlock,
@@ -589,6 +592,7 @@ export class InkPagesView extends TextFileView {
     this.panel = new PagesPanel(root, this.panelHost());
     this.split = new SplitPane(this.splitHost(), work);
     this.updateToolButtons();
+    this.watchCompanion();
     await this.loadCompanionMeta();
     await this.renderPage();
     this.split.restore();
@@ -5555,6 +5559,8 @@ export class InkPagesView extends TextFileView {
     m.addItem((i) => i.setTitle("Copy").setIcon("copy").onClick(() => this.copySelection()));
     m.addItem((i) => i.setTitle("Cut").setIcon("scissors").onClick(() => this.cutSelection()));
     m.addItem((i) => i.setTitle("Save as PNG").setIcon("image").onClick(() => void this.exportSelectionPng()));
+    if (this.selection.length)
+      m.addItem((i) => i.setTitle("Send to a note…").setIcon("send").onClick(() => void this.sendSelectionFlow()));
     m.addSeparator();
     const colours = ["#111111", "#444444", "#808080", "#c62828", "#1f61c4", "#2e7d32", "#ef6c00", "#7b1fa2"];
     for (const hex of colours)
@@ -5810,7 +5816,7 @@ export class InkPagesView extends TextFileView {
           const props: Record<string, string> = {};
           for (const k of Object.keys(fm)) {
             if (k === "tags" || k === "position") continue;
-            props[k] = String(fm[k]);
+            props[k] = propText(fm[k]);
           }
           this.nb.props = props;
         }
@@ -5898,6 +5904,7 @@ export class InkPagesView extends TextFileView {
       });
       chip.onclick = (e) => {
         const m = new Menu();
+        m.addItem((i) => i.setTitle("Edit value…").setIcon("pencil").onClick(() => void this.editPropFlow(k)));
         m.addItem((i) =>
           i.setTitle("Remove property").onClick(() => this.removeProp(k))
         );
@@ -5968,13 +5975,48 @@ export class InkPagesView extends TextFileView {
       new Notice("Save the notebook first, then add properties.");
       return;
     }
+    const shown = await this.writeProp(f, cleanKey, val);
+    new Notice(`Set ${cleanKey}: ${shown}`);
+  }
+  // Stored as the type Obsidian knows for the property (v0.39): a number, a
+  // list, a date, a checkbox… Returns the value as the chip shows it.
+  private async writeProp(f: TFile, key: string, raw: string): Promise<string> {
+    const v = typedValue(raw, obsidianPropType(this.app, key));
     await this.app.fileManager.processFrontMatter(f, (fm) => {
-      fm[cleanKey] = val;
+      fm[key] = v;
     });
-    (this.nb.props ?? (this.nb.props = {}))[cleanKey] = val;
+    const shown = propText(v);
+    (this.nb.props ?? (this.nb.props = {}))[key] = shown;
     this.markDirty();
     this.refreshMeta();
-    new Notice(`Set ${cleanKey}: ${val}`);
+    return shown;
+  }
+  private async editPropFlow(key: string) {
+    const f = await this.getCompanionFile(false);
+    if (!f) return;
+    const cur = this.app.metadataCache.getFileCache(f)?.frontmatter?.[key];
+    const val = await captureHandwrittenText(this.app, this.plugin, {
+      title: `Value for "${key}"`,
+      initial: propText(cur),
+      applyLabel: "Set",
+    });
+    if (val === null) return;
+    await this.writeProp(f, key, val);
+  }
+  // The index note changed (its Properties panel, another device, by hand):
+  // show its tags and properties in the open notebook at once (v0.39).
+  private metaReloadTimer: number | null = null;
+  private watchCompanion() {
+    this.registerEvent(
+      this.app.metadataCache.on("changed", (f) => {
+        if (!this.file || f.path !== this.companionPath()) return;
+        if (this.metaReloadTimer != null) window.clearTimeout(this.metaReloadTimer);
+        this.metaReloadTimer = window.setTimeout(() => {
+          this.metaReloadTimer = null;
+          void this.loadCompanionMeta();
+        }, 150);
+      })
+    );
   }
   private async removeTag(tag: string) {
     const same = (t: unknown) => String(t).replace(/^#/, "").trim().toLowerCase() === tag.toLowerCase();
@@ -6312,6 +6354,95 @@ export class InkPagesView extends TextFileView {
     this.markDirty();
     await this.syncIndexNow();
   }
+  // ---- send handwriting to a note (v0.39) -------------------------------------
+  // The selected strokes as one clip: the clip they all share already, or a new one.
+  private selectionClip(p: Page, sel: Stroke[]): Clip {
+    const shared = (sel[0].cid || []).find(
+      (id) => sel.every((s) => s.cid?.includes(id)) && clipStrokes(p, id).length === sel.length
+    );
+    let c = shared ? (p.clips || []).find((x) => x.id === shared) : undefined;
+    if (!c) {
+      c = { id: uid(), tags: [], links: [], created: new Date().toISOString() };
+      (p.clips ?? (p.clips = [])).push(c);
+      for (const s of sel) (s.cid ?? (s.cid = [])).push(c.id);
+    }
+    return c;
+  }
+  private async sendSelectionFlow() {
+    const p = this.pageRef;
+    const sel = this.selection.slice();
+    if (!p || !sel.length || !this.file) {
+      new Notice("Select some handwriting first.");
+      return;
+    }
+    const strokes = writingStrokes(sel);
+    const ask = await askSend(this.app, strokes.length > 0);
+    if (!ask) return;
+    // where
+    let note: TFile | null = null;
+    try {
+      if ("daily" in ask.where) note = await ensureNote(this.app, dailyNotePath(this.app), true);
+      else {
+        const target = await this.pickLink("Send this handwriting to…");
+        if (!target) return;
+        if (/^(https?:|#)/.test(target)) {
+          new Notice("Pick a note to send it to.");
+          return;
+        }
+        const name = target.replace(/#.*$/, "");
+        const hit = this.app.metadataCache.getFirstLinkpathDest(name, this.file.path);
+        if (hit instanceof TFile) note = hit;
+        else {
+          const parent = (this.app.fileManager as any).getNewFileParent?.(this.file.path)?.path ?? "";
+          note = await ensureNote(this.app, normalizePath(`${parent && parent !== "/" ? parent + "/" : ""}${name}.md`));
+        }
+      }
+    } catch (e) {
+      new Notice("Could not open the note: " + errText(e));
+      return;
+    }
+    if (!note) return;
+    const send = async (text?: string) => {
+      const c = this.selectionClip(p, sel);
+      // the clip links to the note it went to: a 🔗 on the page, and the
+      // notebook in that note's backlinks
+      const lt = this.app.metadataCache.fileToLinktext(note!, this.file!.path, true);
+      const ls = c.links ?? (c.links = []);
+      if (!ls.includes(lt)) ls.push(lt);
+      const ink = this.app.metadataCache.fileToLinktext(this.file!, note!.path, false);
+      const idx = this.nb.pages.indexOf(p);
+      const block = sendBlock({
+        what: ask.what,
+        text,
+        embed: `![[${ink}#c=${c.id}]]`,
+        backLink: `${ink}#c=${c.id}`,
+        label: `${this.file!.basename} p.${idx + 1}`,
+      });
+      this.clearSelection();
+      this.renderClipLayer(p);
+      this.markDirty();
+      await this.flushSave(); // the note's embed reads the saved notebook
+      await appendToNote(this.app, note!, block);
+      await this.syncIndexNow();
+      new Notice(`Sent to ${note!.basename}.`);
+    };
+    if (ask.what === "picture") return void (await send());
+    this.ocrAllowed(async () => {
+      new Notice("Reading the handwriting…");
+      let text = "";
+      try {
+        text = await recognizeStrokes(strokes, this.ocrLang());
+      } catch (e) {
+        new Notice("Could not read it: " + errText(e));
+        return;
+      }
+      if (!text && ask.what === "text") {
+        new Notice("No text found in the selection.");
+        return;
+      }
+      await send(text);
+    });
+  }
   private async addClipLink(p: Page, c: Clip) {
     const target = await this.pickLink("Add a link to this selection…");
     if (!target) return;
@@ -6544,9 +6675,12 @@ export class InkPagesView extends TextFileView {
     this.indexSyncing = true;
     try {
       let snapChanged = false;
-      for (const p of this.nb.pages)
-        for (const c of p.clips || [])
-          if (clipActive(c)) snapChanged = (await this.ensureClipSnapshot(p, c)) || snapChanged;
+      const live = !!this.plugin.settings.indexEmbeds;
+      // live embeds draw from the notebook: no PNG snapshots to make
+      if (!live)
+        for (const p of this.nb.pages)
+          for (const c of p.clips || [])
+            if (clipActive(c)) snapChanged = (await this.ensureClipSnapshot(p, c)) || snapChanged;
       if (snapChanged) this.markDirty(false);
       let f = await this.getCompanionFile(false);
       if (!f) {
@@ -6554,7 +6688,7 @@ export class InkPagesView extends TextFileView {
         f = await this.getCompanionFile(true);
         if (!f) return;
       }
-      const block = buildIndexBlock(this.nb, this.inkLinkText(f.path));
+      const block = buildIndexBlock(this.nb, this.inkLinkText(f.path), { liveEmbeds: live });
       const cur = await this.app.vault.cachedRead(f);
       if (upsertBlock(cur, block) !== cur)
         await this.app.vault.process(f, (data) => upsertBlock(data, block));
@@ -6698,6 +6832,7 @@ export class InkPagesView extends TextFileView {
     applyTextStyle(body, tb);
     body.setText(tb.text);
 
+    attachSuggest(this.app, body, () => this.file?.path ?? ""); // [[ and # (v0.39)
     body.addEventListener("focusin", () => el.addClass("ip-text-active"));
     body.addEventListener("focusout", () => el.removeClass("ip-text-active"));
     body.addEventListener("input", () => {
@@ -7261,6 +7396,7 @@ export class InkPagesView extends TextFileView {
     return {
       scale: () => this.scale,
       typed: () => this.markDirty(false),
+      suggest: (cell: HTMLElement) => void attachSuggest(this.app, cell, () => this.file?.path ?? ""),
       changed: (t, before) => {
         const after = JSON.stringify(t);
         const set = (json: string) => {
@@ -8481,6 +8617,16 @@ export class InkPagesView extends TextFileView {
     }
     this.outlineCache = { path: src, items: out };
     return out;
+  }
+  // A page for a Markdown note (v0.39, "Insert a handwritten page here"): at
+  // the end, saved at once so the note's embed finds it. Returns its id.
+  async addPageForNote(): Promise<string> {
+    const page = this.makePage(this.nb.defaultTemplate || "lined");
+    this.nb.pages.push(page);
+    this.markDirty();
+    await this.flushSave();
+    this.panel?.refresh();
+    return page.id;
   }
   // Insert a fresh page (using the notebook's default template/ruling) at a
   // given index. Used by the overview's add buttons.

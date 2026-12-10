@@ -1,5 +1,7 @@
 import { PenHelper, helperSupported, HelperLook } from "./penhelper";
 import { registerInkEmbeds, inkEmbedPostProcessor } from "./embed";
+import { insertNotePage } from "./notepage";
+import { NotebookPageSwitcher } from "./switcher";
 import { writeBinaryChecked, mb, saveTest } from "./savefile";
 import { asciiPdf } from "./asciipdf";
 import { newFolder, intoOwnFolder, retargetNotebooks, tidyNotebook } from "./folders";
@@ -100,6 +102,11 @@ interface InkPagesSettings {
   penHelperQuietMs: number; // off this long after Obsidian stops talking
   defaultTemplate: TemplateId;
   defaultPageSize: PageSize;
+  // "Insert a handwritten page here": one notebook for every note (a path),
+  // or empty for one notebook per note (v0.39)
+  notePagesNotebook?: string;
+  // index notes show tagged selections as live embeds, not PNG files (v0.39)
+  indexEmbeds?: boolean;
   // a PDF notebook's files (the PDF, the notebook, its index note, exports)
   // live together in a folder named after the PDF
   pdfFolders: boolean;
@@ -243,6 +250,56 @@ export default class InkPagesPlugin extends Plugin {
         }
       },
     });
+
+    // every notebook and its titled / tagged / bookmarked pages (v0.39)
+    this.addCommand({
+      id: "inkpages-goto-page",
+      name: "Go to a notebook page…",
+      callback: () => new NotebookPageSwitcher(this.app).open(),
+    });
+
+    // A handwritten page inside a Markdown note (v0.39)
+    this.addCommand({
+      id: "inkpages-insert-note-page",
+      name: "Insert a handwritten page here",
+      editorCheckCallback: (checking, editor, ctx) => {
+        const note = ctx.file;
+        if (!note || note.extension !== "md") return false;
+        if (!checking)
+          void insertNotePage(
+            this.app,
+            editor,
+            note,
+            {
+              pageSize: this.settings.defaultPageSize,
+              template: this.settings.defaultTemplate,
+              single: this.settings.notePagesNotebook || "",
+            },
+            (path) => {
+              for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK)) {
+                const v = leaf.view as InkPagesView;
+                if (v.file?.path === path) return v;
+              }
+              return null;
+            }
+          );
+        return true;
+      },
+    });
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu, editor, info) => {
+        const note = info.file;
+        if (!note || note.extension !== "md") return;
+        menu.addItem((i) =>
+          i
+            .setTitle("Insert a handwritten page here")
+            .setIcon("pen-tool")
+            .onClick(() =>
+              (this.app as any).commands?.executeCommandById?.(`${this.manifest.id}:inkpages-insert-note-page`)
+            )
+        );
+      })
+    );
 
     this.addCommand({
       id: "inkpages-new-notebook",
@@ -1134,6 +1191,36 @@ class InkPagesSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.defaultPageSize)
           .onChange(async (v) => {
             this.plugin.settings.defaultPageSize = v as PageSize;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Live pictures in index notes")
+      .setDesc(
+        "Tagged and linked selections in a notebook's index note are shown straight from the notebook " +
+          "(always up to date, no picture files in InkPages/clips). Off: a PNG snapshot each, which also " +
+          "shows on devices without InkPages."
+      )
+      .addToggle((t) =>
+        t.setValue(!!this.plugin.settings.indexEmbeds).onChange(async (v) => {
+          this.plugin.settings.indexEmbeds = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Notebook for pages made in notes")
+      .setDesc(
+        "“Insert a handwritten page here” (in a Markdown note) adds the page to this notebook. " +
+          "Empty: each note gets its own, next to it (“Meeting (handwriting).ink”)."
+      )
+      .addText((t) =>
+        t
+          .setPlaceholder("one per note")
+          .setValue(this.plugin.settings.notePagesNotebook || "")
+          .onChange(async (v) => {
+            this.plugin.settings.notePagesNotebook = v.trim();
             await this.plugin.saveSettings();
           })
       );

@@ -2658,3 +2658,87 @@
 .ip-embed.is-problem .ip-embed-page {
   display: none;
 }
+
+/* ---- [[ and # suggestions on the page (v0.39) ---- */
+.ip-suggest {
+  position: fixed;
+  z-index: 1000;
+  max-height: 50vh;
+  overflow-y: auto;
+  background: var(--background-primary, #fff);
+  color: var(--text-normal, #111);
+  border: 2px solid var(--text-normal, #111);
+  font-size: var(--font-ui-medium, 16px);
+}
+.ip-suggest-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 12px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--background-modifier-border, #ccc);
+}
+.ip-suggest-item.is-active,
+.ip-suggest-item:active {
+  background: var(--text-normal, #111);
+  color: var(--background-primary, #fff);
+}
+.ip-suggest-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ip-suggest-detail {
+  font-size: var(--font-ui-smaller);
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 45%;
+}
+
+/* ---- Send to a note (v0.39) ---- */
+.ip-send .ip-send-q {
+  margin: 8px 0 6px;
+  font-weight: 600;
+}
+.ip-send-what,
+.ip-send-where {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ip-send-where {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+.ip-send-where button {
+  min-height: 48px;
+  flex: 1;
+}
+.ip-send-opt {
+  display: block;
+  height: auto;
+  min-height: 56px;
+  padding: 8px 12px;
+  text-align: left;
+  white-space: normal;
+  border: 2px solid var(--background-modifier-border, #ccc);
+  box-shadow: none;
+}
+.ip-send-opt.is-on {
+  border: 3px solid var(--text-normal, #111);
+  background: var(--background-primary, #fff);
+}
+.ip-send-opt.is-on .ip-send-opt-t::before {
+  content: "✓ ";
+}
+.ip-send-opt-t {
+  font-weight: 600;
+}
+.ip-send-opt-d {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}

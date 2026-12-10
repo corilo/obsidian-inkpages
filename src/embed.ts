@@ -212,7 +212,9 @@ export class InkEmbed extends Component {
         if (gen !== this.gen) return;
         const keep = this.nb !== null;
         this.nb = nb;
-        if (!keep || this.fixed) this.pickPage();
+        // a named page / selection is looked up again: it may have been
+        // added since (sent from the notebook before it saved)
+        if (!keep || this.fixed || this.subpath) this.pickPage();
         else this.idx = Math.min(this.idx, Math.max(0, nb.pages.length - 1));
       } catch (e) {
         this.showProblem("This notebook could not be read.");

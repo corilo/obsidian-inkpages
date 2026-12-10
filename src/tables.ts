@@ -220,6 +220,8 @@ export interface TableHost {
   changed(t: TableObj, before: string): void;
   typed(): void; // text typed (save soon; the undo step comes on leaving the cell)
   remove(t: TableObj): void;
+  // [[ and # suggestions for a cell (v0.39)
+  suggest?(cell: HTMLElement): void;
 }
 
 const snap = (t: TableObj) => JSON.stringify(t);
@@ -286,6 +288,7 @@ export function renderTableEl(
         cell.textContent = s;
         cell.setAttribute("contenteditable", "plaintext-only");
         cell.spellcheck = false;
+        host.suggest?.(cell);
         cell.addEventListener("focus", () => {
           at = [r, c];
           before = snap(t);

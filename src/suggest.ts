@@ -1,0 +1,223 @@
+// [[ and # suggestions while typing on the page (v0.39), in text boxes and
+// table cells, like Obsidian's editor: after "[[" your notes (and, after
+// "[[Note#", that note's headings), after "#" the tags in your vault.
+// Arrow keys + Enter / Tab, or tap a suggestion; Esc closes.
+import { App, TFile, prepareFuzzySearch } from "obsidian";
+
+interface Item {
+  label: string;
+  detail?: string;
+  insert: string; // replaces the typed "[[query" / "#query"
+}
+interface Query {
+  kind: "link" | "heading" | "tag";
+  text: string; // what was typed after the trigger
+  start: number; // offset of the trigger in the text before the caret
+  note?: TFile; // for headings
+}
+
+// Text from the start of `el` to the caret, or null when the caret isn't in it.
+function textBeforeCaret(el: HTMLElement): { text: string; range: Range } | null {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0);
+  if (!el.contains(r.startContainer)) return null;
+  const pre = document.createRange();
+  pre.selectNodeContents(el);
+  pre.setEnd(r.startContainer, r.startOffset);
+  return { text: pre.toString(), range: r };
+}
+
+export function findQuery(app: App, before: string, sourcePath: string): Query | null {
+  const link = /\[\[([^\]\n]*)$/.exec(before);
+  if (link) {
+    const q = link[1];
+    if (q.includes("|")) return null; // typing the shown text
+    const hash = q.indexOf("#");
+    if (hash >= 0) {
+      const note = app.metadataCache.getFirstLinkpathDest(q.slice(0, hash), sourcePath);
+      if (!note) return null;
+      return { kind: "heading", text: q.slice(hash + 1), start: link.index, note };
+    }
+    return { kind: "link", text: q, start: link.index };
+  }
+  const tag = /(^|[\s(])#([^\s#,.;:!?()[\]{}"'`]*)$/.exec(before);
+  if (tag && !/^\d+$/.test(tag[2] || "x")) return { kind: "tag", text: tag[2], start: tag.index + tag[1].length };
+  return null;
+}
+
+export function vaultTags(app: App): [string, number][] {
+  const raw: Record<string, number> = (app.metadataCache as any).getTags?.() || {};
+  return Object.entries(raw)
+    .map(([t, n]) => [t.replace(/^#/, ""), n] as [string, number])
+    .sort((a, b) => b[1] - a[1]);
+}
+
+export function itemsFor(app: App, q: Query, sourcePath: string, max = 8): Item[] {
+  const fuzzy = q.text ? prepareFuzzySearch(q.text) : null;
+  const ranked = <T>(xs: T[], key: (x: T) => string) => {
+    if (!fuzzy) return xs.slice(0, max);
+    const scored: [T, number][] = [];
+    for (const x of xs) {
+      const m = fuzzy(key(x));
+      if (m) scored.push([x, m.score]);
+    }
+    return scored.sort((a, b) => b[1] - a[1]).slice(0, max).map((s) => s[0]);
+  };
+  if (q.kind === "link") {
+    const files = app.vault.getMarkdownFiles().slice();
+    if (!fuzzy) files.sort((a, b) => b.stat.mtime - a.stat.mtime); // recent first
+    const out: Item[] = ranked(files, (f) => f.path.replace(/\.md$/, "")).map((f) => {
+      const lt = app.metadataCache.fileToLinktext(f, sourcePath, true);
+      return { label: f.basename, detail: f.parent && f.parent.path !== "/" ? f.parent.path : undefined, insert: `[[${lt}]]` };
+    });
+    if (q.text.trim() && !out.some((i) => i.label.toLowerCase() === q.text.trim().toLowerCase()))
+      out.push({ label: q.text.trim(), detail: "new note", insert: `[[${q.text.trim()}]]` });
+    return out;
+  }
+  if (q.kind === "heading" && q.note) {
+    const hs = app.metadataCache.getFileCache(q.note)?.headings || [];
+    const lt = app.metadataCache.fileToLinktext(q.note, sourcePath, true);
+    return ranked(hs, (h) => h.heading).map((h) => ({
+      label: h.heading,
+      detail: "H" + h.level,
+      insert: `[[${lt}#${h.heading}]]`,
+    }));
+  }
+  const tags = vaultTags(app);
+  const out: Item[] = ranked(tags, (t) => t[0]).map(([t, n]) => ({ label: "#" + t, detail: String(n), insert: `#${t} ` }));
+  return out;
+}
+
+// The text node and offset at character `pos` of el's text (Range.toString
+// counts only text nodes, and so does this).
+function pointAt(el: HTMLElement, pos: number): [Node, number] {
+  const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let last: Text | null = null;
+  while (tw.nextNode()) {
+    const n = tw.currentNode as Text;
+    if (pos <= n.length) return [n, pos];
+    pos -= n.length;
+    last = n;
+  }
+  return last ? [last, last.length] : [el, el.childNodes.length];
+}
+function caretOffset(el: HTMLElement): number | null {
+  const b = textBeforeCaret(el);
+  return b ? b.text.length : null;
+}
+
+// Replace `count` characters before the caret with `text`, caret after it.
+export function replaceBeforeCaret(el: HTMLElement, count: number, text: string) {
+  const end = caretOffset(el);
+  if (end == null) return;
+  const start = Math.max(0, end - count);
+  const r = document.createRange();
+  r.setStart(...pointAt(el, start));
+  r.setEnd(...pointAt(el, end));
+  r.deleteContents();
+  r.insertNode(document.createTextNode(text));
+  el.normalize();
+  const sel = window.getSelection()!;
+  const after = document.createRange();
+  after.setStart(...pointAt(el, start + text.length));
+  after.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(after);
+}
+
+export interface SuggestHandle {
+  close(): void;
+  isOpen(): boolean;
+}
+
+// Watch one contenteditable element. `sourcePath` is the notebook's path
+// (links are written relative to it, as Obsidian does).
+export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => string): SuggestHandle {
+  let pop: HTMLElement | null = null;
+  let items: Item[] = [];
+  let active = 0;
+  let query: Query | null = null;
+  let typedLen = 0;
+
+  const close = () => {
+    pop?.remove();
+    pop = null;
+    items = [];
+    query = null;
+  };
+  const choose = (i: number) => {
+    const it = items[i];
+    if (!it || !query) return close();
+    replaceBeforeCaret(el, typedLen, it.insert);
+    close();
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const draw = (caretRect: DOMRect | null) => {
+    if (!pop) {
+      pop = document.body.createDiv({ cls: "ip-suggest" });
+      pop.setAttribute("role", "listbox");
+      // keep the caret in the box while picking
+      pop.addEventListener("pointerdown", (e) => e.preventDefault());
+      pop.addEventListener("mousedown", (e) => e.preventDefault());
+    }
+    pop.empty();
+    items.forEach((it, i) => {
+      const row = pop!.createDiv({ cls: "ip-suggest-item" + (i === active ? " is-active" : "") });
+      row.setAttribute("role", "option");
+      row.createSpan({ cls: "ip-suggest-label", text: it.label });
+      if (it.detail) row.createSpan({ cls: "ip-suggest-detail", text: it.detail });
+      row.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        choose(i);
+      });
+    });
+    const r = caretRect && (caretRect.width || caretRect.height) ? caretRect : el.getBoundingClientRect();
+    const w = Math.min(360, window.innerWidth - 16);
+    pop.style.width = w + "px";
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + "px";
+    const below = r.bottom + 6;
+    const h = pop.offsetHeight;
+    pop.style.top = (below + h > window.innerHeight - 8 && r.top - h - 6 > 8 ? r.top - h - 6 : below) + "px";
+  };
+  const update = () => {
+    const b = textBeforeCaret(el);
+    if (!b) return close();
+    const q = findQuery(app, b.text, sourcePath());
+    if (!q) return close();
+    const list = itemsFor(app, q, sourcePath());
+    if (!list.length) return close();
+    query = q;
+    items = list;
+    typedLen = b.text.length - q.start;
+    active = Math.min(active, items.length - 1);
+    if (!pop) active = 0;
+    let rect: DOMRect | null = null;
+    try {
+      rect = b.range.getBoundingClientRect();
+    } catch (_) {}
+    draw(rect);
+  };
+
+  el.addEventListener("input", () => update());
+  el.addEventListener(
+    "keydown",
+    (e) => {
+      if (!pop) return;
+      const k = e.key;
+      if (k === "ArrowDown" || k === "ArrowUp") {
+        active = (active + (k === "ArrowDown" ? 1 : items.length - 1)) % items.length;
+        draw(null);
+        update();
+      } else if (k === "Enter" || k === "Tab") choose(active);
+      else if (k === "Escape") close();
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true
+  );
+  el.addEventListener("blur", () => window.setTimeout(() => document.activeElement !== el && close(), 150));
+  return { close, isOpen: () => !!pop };
+}

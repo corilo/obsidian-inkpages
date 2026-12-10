@@ -93,6 +93,7 @@
         <li><a href="#tags">Tags &amp; properties</a></li>
         <li><a href="#links">Links &amp; backlinks</a></li>
         <li><a href="#embeds">Pages in Markdown notes</a></li>
+        <li><a href="#roundtrip">Round trips</a></li>
         <li><a href="#search">Search your handwriting</a></li>
       </ol></li>
     <li><a href="#writing">Writing</a>
@@ -138,7 +139,7 @@
   <h2 id="why">Why InkPages</h2>
   <div class="cards">
     <div class="card"><h3>Part of your vault</h3><p>Tag a scribble and it is a real <code>#tag</code> in the Tags pane and search. Link a handwritten word to a note and it shows in that note's backlinks and in the graph. Notebook properties sit in the Properties panel and work with Dataview.</p></div>
-    <div class="card"><h3>Both ways</h3><p>Handwriting goes into Obsidian as tags, links and text. Your Markdown notes show handwritten pages with <code>![[Notebook.ink#p=…]]</code>, kept up to date as you write, and a tap opens the page.</p></div>
+    <div class="card"><h3>Both ways</h3><p>Handwriting goes into Obsidian as tags, links and text, or straight into today's daily note. Your Markdown notes show handwritten pages with <code>![[Notebook.ink#p=…]]</code>, kept up to date, and can start a new handwritten page right where you type.</p></div>
     <div class="card"><h3>A full notebook app</h3><p>PDFs, page templates and a ruling designer, text boxes, tables, pictures, layers, lasso, clean shapes, a ruler, bookmarks, split view, handwriting recognition, PDF / PNG / Markdown export.</p></div>
     <div class="card"><h3>No lag on e-ink</h3><p>On BOOX, the free InkPages Pen app draws your stroke with BOOX's own pen engine, under the nib the moment it touches. The side button erases, as in BOOX Notes.</p></div>
     <div class="card"><h3>Every drawing tablet</h3><p>Pressure-sensitive, low-latency ink on Android tablets, iPad, Surface and Wacom / Huion / XP-Pen tablets, with palm rejection.</p></div>
@@ -232,6 +233,17 @@ Romans/                 ← a PDF you write on gets a folder of its own
   </table>
   <p>You don't need to type ids: <em>⋯ → Links of this page… → Copy embed of this page</em>, or a selection's chip → <em>Copy embed of this selection</em>, then paste.</p>
 
+  <h3 id="roundtrip">Round trips between notes and notebooks <span class="tag">v0.39</span></h3>
+  <table>
+    <tr><th>You want to…</th><th>Do this</th></tr>
+    <tr><td>Put handwriting into a note</td><td>Lasso → <strong>⋯</strong> → <strong>Send to a note…</strong>. Pick <em>Picture and text</em>, <em>Picture</em> or <em>Text</em>, then <em>Today's daily note</em> or <em>Choose a note…</em>. It is added at the end with a link back to the exact spot, and the selection gets a 🔗 to the note.</td></tr>
+    <tr><td>Write by hand while in a note</td><td>Command <strong>Insert a handwritten page here</strong> (or right-click in the editor). A page is added to the note's own notebook (<code>Meeting (handwriting).ink</code>), its embed goes at the cursor, and the page opens beside the note.</td></tr>
+    <tr><td>Link while typing on the page</td><td>In a text box or table cell, type <code>[[</code> for notes, <code>[[Note#</code> for headings, <code>#</code> for tags. Arrows and Enter, or tap.</td></tr>
+    <tr><td>Edit properties anywhere</td><td>Change them in the index note's Properties panel and the open notebook follows at once; or tap a property chip → <em>Edit value…</em>. Numbers, lists, dates and checkboxes are saved as Obsidian's property types.</td></tr>
+    <tr><td>Jump to a page</td><td>Command <strong>Go to a notebook page…</strong>: every notebook and every titled, tagged or bookmarked page.</td></tr>
+    <tr><td>Keep index notes free of picture files</td><td>Setting <strong>Live pictures in index notes</strong>: tagged selections are shown straight from the notebook.</td></tr>
+  </table>
+
   <h3 id="search">Search your handwriting</h3>
   <p><em>Handwriting to text</em> reads a page, a selection or the whole notebook (online, with Google's handwriting recognizer, and only after you agree). The text is kept with the page, shown in <strong>Pages → Search</strong>, and written into the index note, so Obsidian's own search finds handwriting across notebooks. Turn on <strong>Keep handwriting searchable</strong> and it re-reads pages a few seconds after you stop writing.</p>
 
@@ -316,8 +328,8 @@ Romans/                 ← a PDF you write on gets a folder of its own
   <h2 id="roadmap">Roadmap</h2>
   <p>InkPages is built one shippable step at a time. The full list with notes is in <a href="https://github.com/corilo/obsidian-inkpages/blob/main/ROADMAP.md">ROADMAP.md</a>.</p>
   <div class="phase"><h3>Phase 1: a complete notebook app <span class="tag done">done · v0.1–0.37</span></h3><p>Everything above except embeds: pens, eraser, lasso, shapes, ruler, layers, templates, PDFs, text, tables, pictures, OCR, bookmarks, export, split view, InkPages Pen.</p></div>
-  <div class="phase"><h3>Phase 2: Obsidian, both ways <span class="tag">now · v0.38</span></h3><p>Pages in Markdown notes (shipped), properties both ways, <code>[[</code> and <code>#</code> suggestions on the page, send handwriting to a note, a handwritten page from a note, live embeds in the index note, pages in the Quick switcher.</p></div>
-  <div class="phase"><h3>Phase 3: speed &amp; devices</h3><p>Measured pen latency on real BOOX devices in every refresh mode, the page drawn at screen resolution when zoomed, very large notebooks, and the side button confirmed on more pens.</p></div>
+  <div class="phase"><h3>Phase 2: Obsidian, both ways <span class="tag done">done · v0.38–0.39</span></h3><p>Pages in Markdown notes, properties both ways, <code>[[</code> and <code>#</code> suggestions on the page, send handwriting to a note, a handwritten page from a note, live embeds in the index note, a notebook page switcher.</p></div>
+  <div class="phase"><h3>Phase 3: speed &amp; devices <span class="tag">next</span></h3><p>Measured pen latency on real BOOX devices in every refresh mode, the page drawn at screen resolution when zoomed, very large notebooks, and the side button confirmed on more pens.</p></div>
   <div class="phase"><h3>Phase 4: canvas &amp; workspace</h3><p>An expandable canvas, a movable toolbar with favourite tools, a rail that slides in from the edge, e-ink refresh control, and a shelf of notebooks with covers.</p></div>
   <div class="phase"><h3>Phase 5: privacy &amp; offline</h3><p>Offline handwriting recognition, a notebook lock with encryption, and one settings page where every online feature is off until you turn it on.</p></div>
   <div class="phase"><h3>Phase 6: ready to share</h3><p>This docs site (done), tagged releases with changelogs, a first-run tour, translations, and a review against Obsidian's plugin guidelines.</p></div>

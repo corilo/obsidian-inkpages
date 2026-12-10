@@ -32,6 +32,9 @@ your pen.
     tagged selection, inside any Markdown note with `![[Notebook.ink#p=…]]`.
     It redraws as you write, and a tap opens the notebook right there. Links
     like `[[Notebook.ink#p=…]]` jump to the page.
+  - *Round trips:* send a lasso selection to any note or today's daily
+    note; start a handwritten page from inside a note; type `[[` and `#` on
+    the page with Obsidian's suggestions; edit properties on either side.
 - **A full note-taking app, not a sketch pad.** Notebooks and PDFs, page
   templates and a ruling designer, text boxes, tables, pictures, layers,
   lasso editing, clean shapes, a ruler, bookmarks, split view, handwriting
@@ -75,6 +78,7 @@ BOOX, the [InkPages Pen app](android/README.md).
   - [Tags & properties](#tags--properties)
   - [Links](#links)
   - [Handwriting inside your Markdown notes (v0.38)](#handwriting-inside-your-markdown-notes-v038)
+  - [Notes and notebooks, both ways (v0.39)](#notes-and-notebooks-both-ways-v039)
   - [Text boxes](#text-boxes)
   - [Bible verses](#bible-verses)
   - [On the e-ink tablet (v0.28)](#on-the-e-ink-tablet-v028)
@@ -185,6 +189,10 @@ In the spirit of BOOX Notes:
 - **Handwriting in your Markdown notes** (v0.38) — `![[Notebook.ink#p=…]]`
   shows a page (or one selection) inside any note, kept up to date as you
   write; tap it to open the notebook there.
+- **Notes and notebooks, both ways** (v0.39) — properties that update both
+  ways, `[[` and `#` suggestions while typing on the page, *Send to a
+  note* (or today's daily note), *Insert a handwritten page here* from any
+  note, and a quick switcher for notebook pages.
 - **Palm rejection** (stylus-only mode) so your hand resting on the screen
   doesn't draw.
 - **Page management** — add, insert, duplicate, reorder, delete.
@@ -711,6 +719,43 @@ the correctly-named `inkpages/` folder — just unzip it into
   your ink. Tap the picture (or **Open**) to open the notebook on that page.
 - Works in Reading view and Live Preview. Only the pages on screen are drawn,
   so a note with many embeds stays quick.
+
+### Notes and notebooks, both ways (v0.39)
+- **Properties both ways**: change a notebook's tags or properties in its
+  index note (the Properties panel, by hand, or on another device) and the
+  open notebook shows them at once. Tap a property chip → **Edit value…**
+  to change it from the notebook. Values are saved as the type Obsidian has
+  for that property (Settings → Properties): `4` as a number, `a, b` as a
+  list, `25/12/2026` or `today` as a date, `yes` as a checkbox. A property
+  with no type yet saves numbers and `true` / `false` as themselves.
+- **`[[` and `#` while typing on the page**: in a text box or a table
+  cell, type `[[` for your notes (most recent first, then by name as you
+  type), `[[Note#` for that note's headings, or `#` for the tags in your
+  vault, most used first. Arrow keys and Enter or Tab pick one, or tap it;
+  Esc closes. A name that isn't a note yet is offered as a new note.
+- **Send handwriting to a note**: lasso → **⋯** → **Send to a note…**.
+  Choose what the note gets (**Picture and text**, **Picture**, or
+  **Text**) and where (**Today's daily note**, made from your Daily notes
+  settings if it isn't there yet, or **Choose a note…**, where a new name
+  makes a new note). It is added at the end of the note with
+  `— from [[Notebook.ink#c=…|Notebook p.3]]` under it. The picture is a
+  live embed, so it changes when you change the handwriting. The selection
+  gets a 🔗 to that note, so the notebook shows in the note's backlinks.
+  Text uses online recognition, as *Handwriting to text* does.
+- **A handwritten page from a note**: in a Markdown note, run **Insert a
+  handwritten page here** (command palette, or the editor's right-click
+  menu). InkPages adds a page to the note's own notebook (`Meeting
+  (handwriting).ink` next to `Meeting.md`, made the first time), puts the
+  page's embed at the cursor, and opens the page beside the note. Write,
+  and the note shows it. Prefer one notebook for all of them? Set
+  *Notebook for pages made in notes* in settings.
+- **Live pictures in index notes** (setting, off by default): tagged and
+  linked selections in a notebook's index note are shown straight from the
+  notebook, always up to date, with no PNG files in `InkPages/clips`. Off:
+  a PNG snapshot each, which also shows on devices without InkPages.
+- **Go to a notebook page…** (command): a quick switcher over every
+  notebook and every titled, tagged or bookmarked page in your vault.
+  Type a few letters of the notebook or the page title and press Enter.
 - Recognition is **off by default**. Flip the *Online handwriting recognition*
   switch inside the box (or in settings) to use it (it also powers
   **Handwriting to text**). Note that it sends the ink you write in the box to
@@ -1085,6 +1130,10 @@ screen shows what it is using.
   "not seen yet" after pressing the button while writing means BOOX didn't
   tell the app; check that BOOX's own settings don't give the side button
   another job.
+- **Live pictures in index notes** (v0.39, off) and **Notebook for pages
+  made in notes** (v0.39, empty = one per note): see *Notes and notebooks,
+  both ways*.
+- **Guide and support**: buttons for the online guide and donations.
 - **Keep each PDF notebook in its own folder** (v0.36, on) — see *PDF
   notebooks: one folder each*.
 - Default page size (A4 / Letter), default template, default pen width.

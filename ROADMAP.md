@@ -10,7 +10,7 @@ Legend: `[ ]` todo · `[~]` in progress · `[x]` done
 
 ## Build order (do these next, top to bottom)
 
-### Phase 2 — Obsidian, both ways (started Dec 2026, v0.38)
+### Phase 2 — Obsidian, both ways (v0.38–v0.39, done Dec 2026)
 The point of InkPages is that handwriting and typed notes are one system,
 inside Obsidian's tags, links and properties. Phase 1 (v0.1 → v0.37) built a
 complete notebook app and sent handwriting *into* Obsidian (tags, links,
@@ -24,24 +24,32 @@ feel like one app.
   PDF pages show the PDF; drawn only when on screen. Reading view and Live
   Preview (Obsidian's embed registry, with a Reading-view fallback).
   *Copy embed of this page / selection* in the menus. *(v0.38)*
-- [ ] **O2. Properties both ways** — edits made in the index note's
+- [x] **O2. Properties both ways** — edits made in the index note's
   Properties panel show in the open notebook at once (today they are read
   when it opens), and the notebook's property dialog knows Obsidian's types
   (text, list, number, checkbox, date).
-- [ ] **O3. `[[` and `#` suggestions while typing on the page** — in text
+- [x] **O3. `[[` and `#` suggestions while typing on the page** — in text
   boxes and tables: vault notes, headings and aliases after `[[`, existing
   tags after `#`, as in Obsidian's editor.
-- [ ] **O4. Send handwriting to a note** — lasso → *Send to note…*: append
+- [x] **O4. Send handwriting to a note** — lasso → *Send to note…*: append
   the recognised text, the embed, or both to a chosen note or today's daily
   note, with a link back to the page.
-- [ ] **O5. A handwritten page from a note** — command in a Markdown note:
+- [x] **O5. A handwritten page from a note** — command in a Markdown note:
   *Insert handwritten page here* makes a page (new notebook or the one set
   in settings), drops its embed at the cursor and opens it to write.
-- [ ] **O6. Index note with live embeds** — tagged selections in the index
+- [x] **O6. Index note with live embeds** — tagged selections in the index
   note shown with the O1 embed instead of a PNG snapshot (no more
   `InkPages/clips` files to sync), as a setting at first.
-- [ ] **O7. Notebook in Obsidian's search and Quick switcher** — page titles
+- [x] **O7. Notebook in Obsidian's search and Quick switcher** — page titles
   and bookmarks offered as `Notebook › page` entries that jump to the page.
+  *(v0.39: O2–O7 done. O2: the open notebook re-reads the index note when
+  Obsidian does; values saved as Obsidian's property type; Edit value… on
+  the chip. O3: in text boxes and table cells. O4: lasso ⋯ → Send to a
+  note… (picture / text / both; daily note or any note; link back; the
+  selection links to the note). O5: command and editor menu; one notebook
+  per note, or one for all. O6: setting "Live pictures in index notes".
+  O7: command "Go to a notebook page…", built from the page links Obsidian
+  already indexes.)*
 
 ### Phase 3 — speed & devices
 Make the feel on real hardware measurable, then fast everywhere.
