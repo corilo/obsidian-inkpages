@@ -131,7 +131,7 @@ import {
   newLayer,
   tidyLayers,
 } from "./layers";
-import { HelperState, Box, boxOf, clip, roundBox, HELPER_SHADES, helperLookOf } from "./penhelper";
+import { HelperState, Box, boxOf, clip, roundBox, HELPER_SHADES, helperLookOf, wallOf } from "./penhelper";
 import { openBibleInsert } from "./bible/modal";
 import type InkPagesPlugin from "./main";
 
@@ -440,6 +440,7 @@ export class InkPagesView extends TextFileView {
   // goes to the background or the notebook closes). `meta` = the change may
   // affect the index note (a plain new stroke doesn't).
   private markDirty(meta = true) {
+    if (!this.inkUnchanged) this.inkRev++;
     if (this.pageRef) this.touchPage(this.pageRef);
     this.scheduleAutoOcr();
     if (!this.savePending) this.saveSince = performance.now();
@@ -1877,6 +1878,7 @@ export class InkPagesView extends TextFileView {
       refresh: 600,
       quiet: 2500,
       inkAt: this.inkAt,
+      inkRev: this.inkRev,
     };
     const look = helperLookOf(this.plugin.settings);
     base.refresh = look.refresh;
@@ -3207,7 +3209,7 @@ export class InkPagesView extends TextFileView {
     const id = e.pointerId;
     const p = this.pageRef;
     const before = p ? p.strokes.length : 0;
-    const wall = Math.round(performance.timeOrigin + e.timeStamp);
+    const wall = wallOf(e.timeStamp);
     void h.penQuery(wall).then((r) => {
       if (!r || seq !== this.penSeq || this.pageRef !== p || !p) return;
       // the app's pen reader didn't see this pen-down, so it isn't drawing
@@ -4163,6 +4165,9 @@ export class InkPagesView extends TextFileView {
   }
   // when the last finished stroke was painted (wall-clock ms), for the app
   private inkAt = 0;
+  // changes to the ink other than a new stroke (see HelperState.inkRev)
+  private inkRev = 0;
+  private inkUnchanged = false; // a new stroke, or words read: the app's copy is still right
   private noteInkPainted() {
     // two frames: the canvas has been handed to the screen by then
     requestAnimationFrame(() =>
@@ -4192,7 +4197,12 @@ export class InkPagesView extends TextFileView {
       },
       do: () => insertStroke(p, stroke),
     });
-    this.markDirty(false);
+    this.inkUnchanged = true;
+    try {
+      this.markDirty(false);
+    } finally {
+      this.inkUnchanged = false;
+    }
     if (this.plugin.penHelper) this.noteInkPainted();
   }
 
@@ -6513,7 +6523,12 @@ export class InkPagesView extends TextFileView {
       this.autoOcrBusy = true;
       try {
         await this.readPage(p);
-        this.markDirty();
+        this.inkUnchanged = true;
+        try {
+          this.markDirty();
+        } finally {
+          this.inkUnchanged = false;
+        }
       } catch (_) {
         /* offline: try again after the next change */
       } finally {
@@ -8016,9 +8031,11 @@ export class InkPagesView extends TextFileView {
       let outPath = mk(` (${tag})`);
       let n = 2;
       while (await this.app.vault.adapter.exists(outPath)) outPath = mk(` (${tag} ${n++})`);
-      const ab = pdfBytes.buffer.slice(
-        pdfBytes.byteOffset,
-        pdfBytes.byteOffset + pdfBytes.byteLength
+      // (no second copy of a big book when the bytes already fill their buffer)
+      const ab = (
+        pdfBytes.byteOffset === 0 && pdfBytes.byteLength === pdfBytes.buffer.byteLength
+          ? pdfBytes.buffer
+          : pdfBytes.buffer.slice(pdfBytes.byteOffset, pdfBytes.byteOffset + pdfBytes.byteLength)
       ) as ArrayBuffer;
       const saved = await writeBinaryChecked(this.app, outPath, ab, "the PDF", () => asciiPdf(pdfBytes));
       // a write cut short leaves a PDF nothing can open: say so

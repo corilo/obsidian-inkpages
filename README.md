@@ -620,18 +620,23 @@ the correctly-named `inkpages/` folder — just unzip it into
   same, but every stroke is a standard PDF *ink annotation*, so NeoReader,
   Acrobat, Xodo… can show, move and erase it. Typed text, pictures and
   templates are still drawn into the page.
-- Saving PDFs on BOOX / Android (v0.35.4; exports and **Import a PDF from
-  this device**, any size): on BOOX, whatever is added to a file after its
-  first write never arrives. That covers Obsidian's own write past the first
-  1 MB, its "add to the file" call and Android's. So InkPages makes the file
-  with Obsidian's one write and reads it back from the disk. If it isn't
-  whole, the file is written again in the same place, whole and in a single
-  call, through Android's own file plugin. If that is missing, it is written
-  as a text-only copy of the PDF (same pages, about 25% bigger). The way
-  that worked is used first next time, and nothing is deleted along the way.
-  If it still fails, the message says how far each way got. The command
-  **Test saving PDFs on this device** saves a 3 MB file each possible way
-  into `InkPages save test/` and lists what arrived; send that list to the
+- Saving PDFs on BOOX / Android (v0.35.5; exports and **Import a PDF from
+  this device**, any size): on BOOX, whatever is added to a file in the
+  vault after its first write never arrives. That covers Obsidian's own
+  write past the first 1 MB, its "add to the file" call and Android's. So
+  InkPages makes the file with Obsidian's one write and reads it back from
+  the disk. If it isn't whole, it is written again in the same place:
+  - a PDF up to 12 MB in a single call through Android's own file plugin;
+  - a bigger one (a whole book) is put together in Obsidian's own app
+    storage, outside the vault, in 2 MB pieces, then Android copies it into
+    the vault in one go. Handing Android a whole book at once (v0.35.4) ran
+    Obsidian out of memory and closed it.
+
+  A big PDF is checked by reading pieces of it back from the disk, not a
+  second whole copy. The way that worked is used first next time. If it
+  still fails, the message says how far each way got. The command **Test
+  saving PDFs on this device** saves a 3 MB file each possible way into
+  `InkPages save test/` and lists what arrived; send that list to the
   developer.
 - v0.31.2: exporting a book (a PDF with embedded fonts) made a file many
   times the size of the book (one copy of the fonts for every page), which
@@ -755,6 +760,15 @@ InkPages tells the app where the pages are and which pen you hold, so:
   second while you write (without moving the area), the app never switches
   off while the pen is down, and its copy of your strokes is only redrawn
   between strokes.
+- app 0.6.3 (with InkPages 0.35.5): a stroke started about 2 s after the
+  previous one no longer vanishes until the pen lifts (the page flashed and
+  the previous line disappeared for a moment). At that moment the app took
+  its copy of the quick line away, and repainting it while BOOX drew the new
+  stroke wiped that stroke. Now InkPages tells the app when its ink changes
+  (undo, redo, erase…), and the app removes its copy then, or at BOOX's own
+  refresh after a stroke. InkPages also sends pen-down times on the wall
+  clock: its old clock stops while Android sleeps, so on a tablet left on
+  for days the app stopped recognising InkPages' strokes.
 - app 0.6.2 (with InkPages 0.35.1): fixes the quick line showing on only
   part of the page (for example the left half) and the rest of the stroke
   appearing only after lifting the pen. The app now checks what it learned

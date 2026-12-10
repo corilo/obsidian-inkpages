@@ -38,6 +38,10 @@ export interface HelperState {
   // wall-clock ms when InkPages last painted a finished stroke: the app keeps
   // its own copy of the strokes on screen until then (0.31.1)
   inkAt?: number;
+  // goes up whenever the ink changes other than by a new pen stroke (undo,
+  // erase, a moved selection…): the app then takes its copy of the quick
+  // line away at once, and otherwise only when BOOX itself refreshes
+  inkRev?: number;
 }
 export type HelperStyle = "pencil" | "fountain" | "marker" | "brush" | "charcoal";
 
@@ -180,7 +184,7 @@ export class PenHelper {
   // A pen touched down at this viewport point: lets the helper line its
   // screen coordinates up with ours (status bar, window insets).
   penDown(clientX: number, clientY: number, eventTimeStamp: number) {
-    this.pendingDown = { x: clientX, y: clientY, t: Math.round(performance.timeOrigin + eventTimeStamp) };
+    this.pendingDown = { x: clientX, y: clientY, t: wallOf(eventTimeStamp) };
   }
   // Something visible changed (tool, pen, zoom, menu…): send soon.
   poke() {
@@ -289,4 +293,12 @@ export function clip(a: Box, b: Box): Box | null {
 }
 export function roundBox(b: Box): Box {
   return [Math.floor(b[0]), Math.floor(b[1]), Math.ceil(b[2]), Math.ceil(b[3])];
+}
+
+// An event's time on the wall clock (what the app's pen reader uses).
+// Not performance.timeOrigin + timeStamp: that clock stops while Android
+// sleeps, so on a tablet left open for days it fell behind by minutes, and
+// the app no longer recognised InkPages' pen-downs.
+export function wallOf(eventTimeStamp: number): number {
+  return Math.round(Date.now() - Math.max(0, performance.now() - eventTimeStamp));
 }

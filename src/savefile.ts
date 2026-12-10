@@ -2,11 +2,12 @@ import { App, Notice, Platform, TFile, apiVersion, normalizePath } from "obsidia
 
 // Saving a PDF (an export, an imported book) so that it really arrives
 // whole. On a BOOX tablet every PDF over 0.5–1 MB came out cut short:
-// whatever is added to a file after its first write never gets there. So
-// on phones and tablets the file is made with Obsidian's one write, read
-// back from the disk, and — if it isn't whole — written again in place,
-// whole and in one call, through Android's file plugin, then (last) as a
-// text-only copy of the PDF. The way that worked goes first next time.
+// whatever is added to a file in the vault after its first write never gets
+// there. So on phones and tablets the file is made with Obsidian's one
+// write and read back from the disk; if it isn't whole it is written again
+// in place: in one call through Android's file plugin (small files), or put
+// together in Obsidian's own app storage and copied into the vault by
+// Android (any size). The way that worked goes first next time.
 
 const PIECE = 512 * 1024;
 
@@ -70,10 +71,14 @@ async function findFile(app: App, path: string): Promise<TFile | null> {
 
 // Android's own file plugin (Capacitor, which Obsidian's mobile app is built
 // on), for when Obsidian's appendBinary doesn't add anything (seen on BOOX).
+type CapOpts = { path: string; data: string; encoding?: string; directory?: string };
 type CapFs = {
-  writeFile(o: { path: string; data: string; encoding?: string }): Promise<unknown>;
-  appendFile(o: { path: string; data: string; encoding?: string }): Promise<unknown>;
-  stat?(o: { path: string }): Promise<unknown>;
+  writeFile(o: CapOpts): Promise<unknown>;
+  appendFile(o: CapOpts): Promise<unknown>;
+  stat?(o: { path: string; directory?: string }): Promise<unknown>;
+  getUri?(o: { path: string; directory: string }): Promise<{ uri: string }>;
+  copy?(o: { from: string; to: string }): Promise<unknown>;
+  deleteFile?(o: { path: string; directory?: string }): Promise<unknown>;
 };
 function capFs(): CapFs | null {
   const c = (window as unknown as { Capacitor?: { Plugins?: { Filesystem?: CapFs } } }).Capacitor;
@@ -135,12 +140,56 @@ async function readDisk(ad: Adapter, path: string): Promise<ArrayBuffer | null> 
 }
 async function check(ad: Adapter, path: string, want: Uint8Array): Promise<number> {
   const total = want.byteLength;
+  // a big file: compare samples read straight from the disk (a whole second
+  // copy of a big book in memory is too much for a tablet)
+  if (total > 8 * 1048576) {
+    const r = await sampled(ad, path, want);
+    if (r !== null) return r;
+  }
   const got = await readDisk(ad, path);
   if (!got) return Math.max(0, await sizeOf(ad, path));
   if (got.byteLength !== total) return got.byteLength;
   const b = new Uint8Array(got);
   for (let i = 0; i < total; i += 4096) if (want[i] !== b[i]) return -2;
   for (let i = Math.max(0, total - 256); i < total; i++) if (want[i] !== b[i]) return -2;
+  return total;
+}
+
+// 24 pieces of 64 KB spread over the file, and its end, through the web
+// view's own file server; null when it doesn't serve pieces.
+async function sampled(ad: Adapter, path: string, want: Uint8Array): Promise<number | null> {
+  let url: string;
+  try {
+    url = ad.getResourcePath(path);
+  } catch (_) {
+    return null;
+  }
+  if (!url || /^app:\/\//.test(url)) return null;
+  url += (url.includes("?") ? "&" : "?") + "ip=" + Date.now();
+  const total = want.byteLength;
+  const W = 65536;
+  const at: number[] = [];
+  for (let i = 0; i < 24; i++) at.push(Math.floor(((total - W) * i) / 23));
+  for (const a of at) {
+    let r: Response;
+    try {
+      r = await fetch(url, { headers: { Range: `bytes=${a}-${a + W - 1}` }, cache: "no-store" });
+    } catch (_) {
+      return null;
+    }
+    const cr = /bytes (\d+)-(\d+)\/(\d+)/.exec(r.headers.get("Content-Range") || "");
+    if (r.status !== 206 || !cr || +cr[1] !== a) {
+      void r.body?.cancel().catch(() => {});
+      return null;
+    }
+    if (+cr[3] !== total) {
+      void r.body?.cancel().catch(() => {});
+      return +cr[3];
+    }
+    const b = new Uint8Array(await r.arrayBuffer());
+    if (b.length !== W) return null;
+    for (let i = 0; i < W; i++) if (b[i] !== want[a + i]) return -2;
+  }
   return total;
 }
 
@@ -207,26 +256,36 @@ function base64(d: Uint8Array): Promise<string> {
   });
 }
 
-// The ways a file can be put on the disk from a plugin. The first three
-// write the whole file in ONE call: on BOOX, anything added to a file after
-// its first write (Obsidian's appendBinary, Android's appendFile — and
-// Obsidian's own writeBinary past 1 MB) never arrives. The last two add
-// pieces and are only in the save test, to show what the device does.
+// The ways a file can be put on the disk from a plugin. On BOOX, whatever
+// is added to a file in the vault after its first write never arrives
+// (Obsidian's appendBinary, Android's appendFile — and Obsidian's own
+// writeBinary past 1 MB), so no way here adds to a vault file:
+// - one write of the whole file (Obsidian, Android, or a text-only copy of
+//   the PDF): only up to ONE_CALL bytes — handing Android a whole big book
+//   at once ran Obsidian out of memory and closed it;
+// - any size: the file is put together in Obsidian's own app storage (not
+//   the vault), then Android copies it into the vault in one go.
+// The last two (pieces into the vault) are only in the save test.
+const ONE_CALL = 12 * 1048576;
+const CHUNK = 2 * 1048576;
 interface Way {
   id: string;
   label: string;
   text: boolean; // writes the text-only copy of the PDF
   test: boolean; // only in the save test
+  max: number; // biggest file it may be given
   can: (ad: Adapter) => boolean;
   run: (ad: Adapter, path: string, data: Uint8Array, show: (n: number) => void) => Promise<void>;
 }
 const ab = (u: Uint8Array, a: number, b: number) => u.slice(a, b).buffer;
+const capOk = (ad: Adapter) => !!capFs() && !!fullUri(ad, "x");
 export const WAYS: Way[] = [
   {
     id: "write",
     label: "Obsidian, one write",
     text: false,
     test: false,
+    max: Infinity,
     can: () => true,
     run: async (ad, path, d) => {
       await withTimeout(ad.writeBinary(path, ab(d, 0, d.length)), 180000);
@@ -237,10 +296,49 @@ export const WAYS: Way[] = [
     label: "Android, one write",
     text: false,
     test: false,
-    can: (ad) => !!capFs() && !!fullUri(ad, "x"),
+    max: ONE_CALL,
+    can: capOk,
     run: async (ad, path, d) => {
       const data = await base64(d);
       await withTimeout(capFs()!.writeFile({ path: fullUri(ad, path)!, data }), 180000);
+    },
+  },
+  {
+    id: "android-copy",
+    label: "Android, copied from the app's storage",
+    text: false,
+    test: false,
+    max: Infinity,
+    can: (ad) => {
+      const f = capFs();
+      return capOk(ad) && !!f && typeof f.getUri === "function" && typeof f.copy === "function" && typeof f.stat === "function";
+    },
+    run: async (ad, path, d, show) => {
+      const fs = capFs()!;
+      const name = `inkpages-saving-${Date.now().toString(36)}.bin`;
+      const at = { path: name, directory: "CACHE" };
+      try {
+        await withTimeout(fs.writeFile({ ...at, data: await base64(d.subarray(0, CHUNK)) }), 120000);
+        for (let o = CHUNK; o < d.length; o += CHUNK) {
+          show(o);
+          await withTimeout(fs.appendFile({ ...at, data: await base64(d.subarray(o, Math.min(o + CHUNK, d.length))) }), 120000);
+        }
+        show(d.length);
+        const st = (await fs.stat!(at)) as { size?: number };
+        if (st?.size !== d.length) throw new Error(`the app's storage kept ${mb(st?.size ?? 0)}`);
+        const { uri } = await fs.getUri!(at);
+        const to = fullUri(ad, path)!;
+        try {
+          await withTimeout(fs.copy!({ from: uri, to }), 180000);
+        } catch (e) {
+          // (some versions won't copy over a file: this one is our own, new)
+          if (!fs.deleteFile) throw e;
+          await fs.deleteFile({ path: to }).catch(() => {});
+          await withTimeout(fs.copy!({ from: uri, to }), 180000);
+        }
+      } finally {
+        await fs.deleteFile?.(at).catch(() => {});
+      }
     },
   },
   {
@@ -248,6 +346,7 @@ export const WAYS: Way[] = [
     label: "Obsidian, one text write",
     text: true,
     test: false,
+    max: ONE_CALL,
     can: () => true,
     run: async (ad, path, d) => {
       await withTimeout(ad.write(path, latin1.decode(d)), 180000);
@@ -258,6 +357,7 @@ export const WAYS: Way[] = [
     label: "Obsidian, in pieces",
     text: false,
     test: true,
+    max: Infinity,
     can: (ad) => typeof ad.appendBinary === "function",
     run: async (ad, path, d, show) => {
       await ad.writeBinary(path, ab(d, 0, PIECE));
@@ -272,7 +372,8 @@ export const WAYS: Way[] = [
     label: "Android, in pieces",
     text: false,
     test: true,
-    can: (ad) => !!capFs() && !!fullUri(ad, "x"),
+    max: Infinity,
+    can: capOk,
     run: async (ad, path, d, show) => {
       const fs = capFs()!;
       const uri = fullUri(ad, path)!;
@@ -306,8 +407,8 @@ export async function writeBinaryChecked(
   }
 
   // Phone / tablet. The file is made through Obsidian (so the vault knows
-  // it), then, if it isn't whole on the disk, written again in place —
-  // whole, in one call — another way. Nothing is ever deleted.
+  // it), then, if it isn't whole on the disk, written again in the same
+  // place another way (see WAYS). Every way is read back from the disk.
   const note = new Notice(`Saving ${what}…`, 0);
   const tried: string[] = [];
   let last = 0;
@@ -318,14 +419,16 @@ export async function writeBinaryChecked(
     } catch (_) {
       /* none */
     }
-    const order = WAYS.filter((w) => !w.test && w.can(ad));
-    // a way that worked before goes first; Obsidian's write still makes the file
+    // never hand a way more than it can take (a too-big single write closed Obsidian)
+    const order = WAYS.filter((w) => !w.test && w.can(ad) && total <= w.max);
+    // a way that worked before goes first; when that wasn't Obsidian's own
+    // write, Obsidian only makes the (empty) file, and its write comes last
+    const knownOther = !!remembered && remembered !== "write";
     order.sort((a, b) => +(b.id === remembered) - +(a.id === remembered));
-    const knownOther = remembered && remembered !== "write" && order[0]?.id === remembered;
+    if (knownOther) order.push(...order.splice(order.findIndex((w) => w.id === "write"), 1));
 
     let file: TFile | null = null;
     try {
-      // when another way is known to be needed, the file is only made here
       file = await withTimeout(app.vault.createBinary(path, knownOther ? new ArrayBuffer(0) : buf), 180000);
     } catch (e) {
       if (!(await ad.exists(path))) throw e;
@@ -342,6 +445,7 @@ export async function writeBinaryChecked(
       if (w.id === "write" && !knownOther) continue; // just tried
       let data = bin;
       if (w.text) {
+        if (total > w.max) continue;
         if (text === undefined) {
           note.setMessage(`Making a text-only copy of ${what}…`);
           text = asText ? await asText().catch(() => null) : null;
@@ -351,7 +455,7 @@ export async function writeBinaryChecked(
       }
       note.setMessage(`Saving ${what} (${w.label})…`);
       try {
-        await w.run(ad, path, data, () => {});
+        await w.run(ad, path, data, (n) => note.setMessage(`Saving ${what} (${w.label})… ${mb(n)} of ${mb(data.length)}`));
         const len = await waitWhole(ad, path, data, (n) =>
           note.setMessage(`Saving ${what} (${w.label})… ${mb(n)} of ${mb(data.length)}`)
         );

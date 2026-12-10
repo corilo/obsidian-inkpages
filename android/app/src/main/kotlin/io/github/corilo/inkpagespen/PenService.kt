@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.6.2"
+        const val VERSION = "0.6.3"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -141,6 +141,11 @@ class PenService : Service() {
     @Volatile private var lastPenUpAt = 0L // uptime ms
     private var lastPenUpWall = 0L
     private var pluginInkAt = 0L // wall ms: InkPages drew its last finished stroke
+    // InkPages 0.35.5+: goes up when its ink changes other than by a new
+    // stroke (undo, erase…); -1 for an older InkPages
+    @Volatile private var pluginRev = -1L
+    // the strokes in inkBmp, with when they ended (wall ms)
+    private val keptStrokes = ArrayList<Pair<FloatArray, Long>>()
     private val inkPaint = Paint().apply {
         isAntiAlias = true
         style = Paint.Style.STROKE
@@ -386,7 +391,11 @@ class PenService : Service() {
             // started, switching the quick line off now would cut it short
             if (penIsDown) return
             // our copy of the finished strokes goes up as BOOX's own goes
-            main.post { flushKept() }
+            // (without the ones InkPages has drawn meanwhile)
+            main.post {
+                dropDrawn()
+                flushKept()
+            }
             // let the app's own (finished) stroke show through again
             th?.setRawDrawingRenderEnabled(false)
             super.onPenUpRefresh(r)
@@ -402,9 +411,17 @@ class PenService : Service() {
             bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
             inkBmp = bmp
         }
+        keptStrokes.add(Pair(xy, System.currentTimeMillis()))
+        drawKept(Canvas(bmp!!), xy)
+        inkShown = true
+        // shown at the pen-up refresh (repainting this window while BOOX
+        // draws the next stroke could wipe that stroke off the screen)
+        keptDirty = true
+    }
+
+    private fun drawKept(c: Canvas, xy: FloatArray) {
         inkPaint.color = inkColor
         inkPaint.strokeWidth = inkWidth
-        val c = Canvas(bmp!!)
         if (xy.size == 2) {
             c.drawPoint(xy[0], xy[1], inkPaint)
         } else {
@@ -417,9 +434,21 @@ class PenService : Service() {
             }
             c.drawPath(path, inkPaint)
         }
-        inkShown = true
-        // shown at the pen-up refresh (repainting this window while BOOX
-        // draws the next stroke could wipe that stroke off the screen)
+    }
+
+    // At BOOX's pen-up refresh (the one safe moment to repaint): leave out
+    // the strokes InkPages has drawn by now; the newest stays until it has.
+    private fun dropDrawn() {
+        if (pluginRev < 0 || keptStrokes.isEmpty()) return
+        val left = keptStrokes.filter { it.second > pluginInkAt + 100 }
+        if (left.size == keptStrokes.size) return
+        keptStrokes.clear()
+        keptStrokes.addAll(left)
+        val bmp = inkBmp ?: return
+        bmp.eraseColor(Color.TRANSPARENT)
+        val c = Canvas(bmp)
+        for (k in keptStrokes) drawKept(c, k.first)
+        inkShown = keptStrokes.isNotEmpty()
         keptDirty = true
     }
 
@@ -436,6 +465,7 @@ class PenService : Service() {
 
     // InkPages' own ink is there (or the page moved): take ours away.
     private fun clearKept() {
+        keptStrokes.clear()
         if (!inkShown) return
         inkShown = false
         inkBmp?.eraseColor(Color.TRANSPARENT)
@@ -455,7 +485,13 @@ class PenService : Service() {
             if (inkShown && !penIsDown) {
                 val idle = SystemClock.uptimeMillis() - lastPenUpAt
                 val drawn = pluginInkAt >= lastPenUpWall - 100
-                if ((idle > 2000 && drawn) || idle > 4000) clearKept()
+                // Taking the copy away repaints this window, and if the next
+                // stroke starts just then BOOX wipes it (and the page flashes):
+                // with 2 s that happened to whoever writes with short pauses.
+                // A newer InkPages says when its ink changes, and strokes it has
+                // drawn go at the next pen-up refresh, so only a long rest here.
+                val soon = if (pluginRev >= 0) 15000L else 2000L
+                if ((idle > soon && drawn) || idle > soon + 2000) clearKept()
             }
             // (never in the middle of a stroke: InkPages holds its messages
             // while the pen is down, so a long stretch of writing looked
@@ -525,6 +561,14 @@ class PenService : Service() {
             learnOffset(it, dpr)
         }
         pluginInkAt = st.optLong("inkAt", pluginInkAt)
+        val rev = st.optLong("inkRev", -1L)
+        if (rev < 0) {
+            pluginRev = -1L
+        } else if (rev != pluginRev && !penIsDown) {
+            // undo, erase, a moved selection…: our copy may show ink that's gone
+            if (pluginRev >= 0) clearKept()
+            pluginRev = rev
+        }
         if (!st.optBoolean("active", false)) {
             areaCss = null
             why = st.optString("why", "not writing")
