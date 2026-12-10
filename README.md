@@ -301,6 +301,10 @@ the correctly-named `inkpages/` folder — just unzip it into
     every colour* turns it off.
   - **Clear all ink on this page…** (or *all red ink…* with a filter):
     asks first. Text boxes and images stay.
+  - **Text boxes** (v0.37.1): the eraser takes a whole text box or link
+    chip it touches (area / box eraser: whose middle is inside). With a
+    colour filter, only boxes of that colour. Undo brings the box back
+    together with the ink of the same swipe.
   - Each eraser swipe, loop, box or clear is **one undo step**.
   - The Erase button's icon shows the mode, and the pen's side button uses
     the same mode and colour filter.
@@ -606,6 +610,10 @@ the correctly-named `inkpages/` folder — just unzip it into
   Text tool is active, select a box to get its toolbar: **✥** drag to move,
   **A− / A+** font size, **B** bold, **I** italic, **Aa** style, **✕**
   delete, and the corner dot resizes width.
+- **Deleting a text box** (v0.37.1): tap **✕** on its toolbar (fixed: it
+  used to do nothing), or **Aa → Delete text box**, or rub it with the
+  **eraser**. A box you leave empty disappears by itself. Undo brings a
+  deleted box back.
 - **Aa** (v0.35): align left / centre / right, line spacing (tight, normal,
   1½, double), a see-through **highlight** behind the box (yellow, green,
   blue, pink, grey) and serif / sans-serif font. Styles apply to the whole

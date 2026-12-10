@@ -288,6 +288,7 @@ export class InkPagesView extends TextFileView {
   // ---- eraser ----
   private eraseColor: string | null = null; // only erase strokes of this colour
   private eraseRemoved: { index: number; stroke: Stroke }[] = []; // this swipe
+  private eraseTexts: { index: number; tb: TextBox }[] = []; // text boxes, this swipe
   // partial eraser: the page's strokes before this swipe cut any, the last
   // eraser spot (to fill the gaps between samples) and whether a tagged
   // stroke was cut
@@ -403,6 +404,7 @@ export class InkPagesView extends TextFileView {
   // text boxes picked up by the lasso (they move / resize / delete with it)
   private selTexts: TextBox[] = [];
   private textEls = new WeakMap<TextBox, HTMLElement>();
+  private textMade = new WeakMap<TextBox, UndoCmd>(); // undo step that added the box
   private lasso: number[][] | null = null;
   private moving = false;
   private moveLast: [number, number] = [0, 0];
@@ -3446,6 +3448,7 @@ export class InkPagesView extends TextFileView {
     this.tool = "eraser";
     this.drawing = true;
     this.eraseRemoved = [];
+    this.eraseTexts = [];
     this.eraseLast = null;
     if (this.eraserRubs()) for (const q of pts) this.eraseAt(q[0], q[1]);
     else this.eraseArea = this.eraserMode() === "box" ? [pts[0], pts[pts.length - 1]] : pts.map((q) => [q[0], q[1]]);
@@ -3978,6 +3981,7 @@ export class InkPagesView extends TextFileView {
     });
   }
   private eraseAt(x: number, y: number) {
+    this.eraseTextsAt([[x, y]]);
     if (this.eraserMode() === "partial") return this.cutAt(x, y);
     const p = this.pageRef!;
     const radius = 22 * (this.liveCanvas!.width / PAGE_PX.a4.w);
@@ -4015,6 +4019,7 @@ export class InkPagesView extends TextFileView {
       for (let k = 1; k <= n; k++) spots.push([last[0] + ((x - last[0]) * k) / (n + 1), last[1] + ((y - last[1]) * k) / (n + 1)]);
     }
     spots.push([x, y]);
+    if (spots.length > 1) this.eraseTextsAt(spots.slice(0, -1));
     const box: Rect = [Infinity, Infinity, -Infinity, -Infinity];
     for (const q of spots) {
       box[0] = Math.min(box[0], q[0] - r);
@@ -4061,6 +4066,56 @@ export class InkPagesView extends TextFileView {
       this.inkDirty = unionRect(this.inkDirty, dirty);
       this.queueInkRedraw();
     }
+  }
+  // The eraser takes a whole text box (or link) when it touches the box.
+  private textEraseOk(tb: TextBox) {
+    return !this.eraseColor || (tb.color || "").toLowerCase() === this.eraseColor;
+  }
+  private takeTexts(p: Page, pred: (tb: TextBox, r: [number, number, number, number]) => boolean) {
+    const texts = p.texts;
+    if (!texts?.length) return;
+    let hit = false;
+    for (let i = texts.length - 1; i >= 0; i--) {
+      const tb = texts[i];
+      if (!this.textEraseOk(tb) || !pred(tb, this.textRect(tb))) continue;
+      this.eraseTexts.push({ index: i, tb });
+      texts.splice(i, 1);
+      hit = true;
+    }
+    if (hit) {
+      if (this.selTexts?.length) this.selTexts = this.selTexts.filter((t) => texts.includes(t));
+      this.refreshTexts(p);
+    }
+  }
+  private eraseTextsAt(spots: number[][]) {
+    const p = this.pageRef;
+    if (!p?.texts?.length) return;
+    this.takeTexts(p, (_tb, r) => spots.some(([x, y]) => x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3]));
+  }
+  // Fold the text boxes this swipe took into its undo step (or make one).
+  private pushTextEraseUndo(p: Page, stackBefore: number) {
+    if (!this.eraseTexts.length) return;
+    const list = this.eraseTexts.slice();
+    this.eraseTexts = [];
+    const T = () => p.texts || (p.texts = []);
+    const prev = this.undoStack.length > stackBefore ? this.undoStack.pop()! : null;
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        list.slice().reverse().forEach((r) => T().splice(r.index, 0, r.tb));
+        this.refreshTexts(p);
+        prev?.undo();
+      },
+      do: () => {
+        prev?.do();
+        list.forEach((r) => {
+          const i = T().indexOf(r.tb);
+          if (i >= 0) T().splice(i, 1);
+        });
+        this.refreshTexts(p);
+      },
+    });
+    this.markDirty();
   }
   // One undo step for a partial-erase swipe: the strokes before and after.
   private pushCutUndo(p: Page) {
@@ -4127,6 +4182,7 @@ export class InkPagesView extends TextFileView {
   }
   // Pen-up (or a side-button change) ends an eraser gesture.
   private finishErase(p: Page) {
+    const stackBefore = this.undoStack.length;
     if (this.eraseArea) {
       const area = this.eraseArea;
       this.eraseArea = null;
@@ -4145,6 +4201,8 @@ export class InkPagesView extends TextFileView {
           return inside / s.points.length >= 0.5;
         });
         this.eraseRemoved.push(...removed);
+        // a text box goes if its middle is inside
+        this.takeTexts(p, (_tb, b) => this.pointInPoly(poly!, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2));
         let r: Rect | null = null;
         for (const x of removed) r = unionRect(r, strokeBounds(x.stroke));
         this.redrawInkRect(p, r, undefined, removed.some((x) => x.stroke.cid));
@@ -4169,6 +4227,7 @@ export class InkPagesView extends TextFileView {
       this.pushEraseUndo(p, this.eraseRemoved);
     }
     this.eraseRemoved = [];
+    this.pushTextEraseUndo(p, stackBefore);
   }
   private drawEraseArea() {
     const a = this.eraseArea;
@@ -4327,6 +4386,7 @@ export class InkPagesView extends TextFileView {
     if (this.tool === "eraser") {
       this.drawing = true;
       this.eraseRemoved = [];
+      this.eraseTexts = [];
       this.eraseLast = null;
       if (this.eraserRubs()) this.eraseAt(x, y);
       else {
@@ -6411,7 +6471,12 @@ export class InkPagesView extends TextFileView {
     const dec = bar.createSpan({ cls: "ip-th", text: "A−" });
     const inc = bar.createSpan({ cls: "ip-th", text: "A+" });
     // style (v0.35): bold, italic, and the rest under Aa
-    const keep = (b: HTMLElement) => b.addEventListener("pointerdown", (e) => e.preventDefault());
+    // A tap on a bar button must not take focus from the text: losing focus
+    // hides the bar before the tap lands (✕ used to do nothing).
+    const keep = (b: HTMLElement) => {
+      b.addEventListener("pointerdown", (e) => e.preventDefault());
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+    };
     const boldB = bar.createSpan({ cls: "ip-th ip-tb-b", text: "B", attr: { "aria-label": "Bold" } });
     const italB = bar.createSpan({ cls: "ip-th ip-tb-i", text: "I", attr: { "aria-label": "Italic" } });
     const styleB = bar.createSpan({ cls: "ip-th", text: "Aa", attr: { "aria-label": "Text style: alignment, spacing, highlight, font" } });
@@ -6437,7 +6502,8 @@ export class InkPagesView extends TextFileView {
       selWords = sel && body.contains(sel.anchorNode) ? sel.toString().trim() : "";
     });
     linkB.onclick = () => void this.linkTextFlow(p, tb, selWords, body);
-    const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕" });
+    const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕", attr: { "aria-label": "Delete this text box" } });
+    [dec, inc, tagB, del].forEach(keep);
 
     const body = el.createDiv({ cls: "ip-text-body" });
     body.setAttribute("contenteditable", "true");
@@ -6454,6 +6520,20 @@ export class InkPagesView extends TextFileView {
       this.markDirty();
     });
     body.addEventListener("focusout", () => this.renderClipLayer(p));
+    // an empty box (a stray tap with the Text tool) goes away when you leave it
+    body.addEventListener("focusout", () =>
+      setTimeout(() => {
+        if (!el.isConnected || el.contains(document.activeElement) || (tb.text || "").trim()) return;
+        if (!(p.texts || []).includes(tb)) return;
+        const made = this.textMade.get(tb);
+        if (made && this.undoStack[this.undoStack.length - 1] === made) {
+          this.undoStack.pop();
+          p.texts!.splice(p.texts!.indexOf(tb), 1);
+          this.renderTextLayer(p);
+          this.markDirty();
+        } else this.deleteTextBox(p, tb);
+      }, 0)
+    );
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
 
     dec.onclick = () => {
@@ -6549,6 +6629,8 @@ export class InkPagesView extends TextFileView {
         .setChecked(tb.serif === false)
         .onClick(() => this.styleTextBox(p, tb, { serif: false }))
     );
+    m.addSeparator();
+    m.addItem((i) => i.setTitle("Delete text box").setIcon("trash-2").onClick(() => this.deleteTextBox(p, tb)));
     m.showAtMouseEvent(e);
   }
   private attachBoxDrag(
@@ -6622,6 +6704,7 @@ export class InkPagesView extends TextFileView {
         this.renderTextLayer(p);
       },
     });
+    this.textMade.set(box, this.undoStack[this.undoStack.length - 1]);
     this.renderTextLayer(p);
     this.markDirty();
     setTimeout(() => {
@@ -6684,7 +6767,7 @@ export class InkPagesView extends TextFileView {
     };
     const bar = el.createDiv({ cls: "ip-text-bar" });
     const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
-    const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕" });
+    const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕", attr: { "aria-label": "Delete this link" } });
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
     del.onclick = () => this.deleteTextBox(p, tb);
     this.attachBoxDrag(move, el, tb, "move");
