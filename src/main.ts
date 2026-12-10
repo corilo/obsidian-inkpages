@@ -528,10 +528,12 @@ export default class InkPagesPlugin extends Plugin {
         const destPath = await this.uniquePath(base, "pdf");
         // createBinary returns the new file directly — don't look it up by path
         // (on mobile the vault index can lag behind the write).
-        const { size, file: tf } = await writeBinaryChecked(this.app, destPath, buf);
+        const { size, file: tf, why } = await writeBinaryChecked(this.app, destPath, buf);
         if ((size >= 0 && size !== buf.byteLength) || !tf) {
           new Notice(
-            `InkPages: the PDF wasn't copied into the vault completely (${mb(Math.max(0, size))} of ${mb(buf.byteLength)} MB). Is the storage full?`,
+            `InkPages: the PDF wasn't copied into the vault completely (${mb(Math.max(0, size))} of ${mb(buf.byteLength)}` +
+              (why ? `: ${why}` : "") +
+              "). Try again; if it keeps happening, check the free storage.",
             15000
           );
           return;

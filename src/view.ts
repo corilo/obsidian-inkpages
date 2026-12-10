@@ -8019,22 +8019,23 @@ export class InkPagesView extends TextFileView {
         pdfBytes.byteOffset,
         pdfBytes.byteOffset + pdfBytes.byteLength
       ) as ArrayBuffer;
-      const { size } = await writeBinaryChecked(this.app, outPath, ab);
-      // a write cut short (storage full, sync) leaves a PDF nothing can open
-      if (size >= 0 && size !== ab.byteLength) {
+      const saved = await writeBinaryChecked(this.app, outPath, ab);
+      // a write cut short leaves a PDF nothing can open: say so
+      if (saved.size >= 0 && saved.size !== ab.byteLength) {
         new Notice(
-          `The PDF wasn't saved completely (${mb(size)} of ${mb(ab.byteLength)} MB): ${outPath} won't open. ` +
-            "Is the storage full?",
-          15000
+          `The PDF wasn't saved completely (${mb(saved.size)} of ${mb(ab.byteLength)}: ${saved.why ?? "unknown"}). ` +
+            (saved.file ? `${outPath} won't open. ` : "Nothing was left in the vault. ") +
+            "Try again; if it keeps happening, check the free storage.",
+          20000
         );
         return;
       }
-      new Notice(`Exported → ${outPath}`);
-      const f = this.app.vault.getAbstractFileByPath(outPath);
+      new Notice(`Exported → ${outPath} (${mb(ab.byteLength)})`);
+      const f = saved.file ?? this.app.vault.getAbstractFileByPath(outPath);
       if (f instanceof TFile) this.app.workspace.getLeaf(true).openFile(f);
     } catch (e) {
       console.error("InkPages export failed", e);
-      new Notice("Export failed — see console.");
+      new Notice(`Export failed: ${errText(e)}`, 15000);
     }
   }
 }

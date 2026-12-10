@@ -620,11 +620,16 @@ the correctly-named `inkpages/` folder — just unzip it into
   same, but every stroke is a standard PDF *ink annotation*, so NeoReader,
   Acrobat, Xodo… can show, move and erase it. Typed text, pictures and
   templates are still drawn into the page.
-- Big exports (a whole book) on BOOX / Android (v0.35.1): if the system
-  stops after the first MB, InkPages notices and writes the PDF again in
-  small pieces (“Saving the PDF in pieces… %”), then checks the size. Only
-  if it still doesn't fit does it say *wasn't saved completely*: then the
-  storage really is full. Importing a big PDF is saved the same way.
+- Big exports (a whole book) on BOOX / Android (v0.35.2): Obsidian's
+  single big write could stop after the first MB, and the bytes of a write
+  can reach the disk seconds after Obsidian says it's done. So on a phone
+  or tablet a PDF over 4 MB is written in 512 KB pieces to a hidden
+  temporary file (“Saving the PDF… 12.0 of 84.1 MB”), InkPages waits until
+  all of it is on the disk, and only then gives it its name, so a
+  half-written PDF never appears in the vault. If it doesn't all arrive,
+  it says how far it got and leaves nothing behind. Needs Obsidian 1.12.3
+  or later on the tablet (older versions can't write in pieces; InkPages
+  says so). Importing a big PDF is saved the same way.
 - v0.31.2: exporting a book (a PDF with embedded fonts) made a file many
   times the size of the book (one copy of the fonts for every page), which
   a tablet could fail to save, leaving a PDF nothing could open. The export
