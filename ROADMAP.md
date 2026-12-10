@@ -40,8 +40,11 @@ feel like one app.
 - [x] **O6. Index note with live embeds** — tagged selections in the index
   note shown with the O1 embed instead of a PNG snapshot (no more
   `InkPages/clips` files to sync), as a setting at first.
-- [x] **O7. Notebook in Obsidian's search and Quick switcher** — page titles
+- [x] **O7. Notebook pages in search and a page switcher** — page titles
   and bookmarks offered as `Notebook › page` entries that jump to the page.
+  Obsidian's search finds them through the index note; Obsidian's own Quick
+  switcher has no way for a plugin to add entries, so pages get their own
+  switcher, *Go to a notebook page…* (give it a hotkey).
   *(v0.39: O2–O7 done. O2: the open notebook re-reads the index note when
   Obsidian does; values saved as Obsidian's property type; Edit value… on
   the chip. O3: in text boxes and table cells. O4: lasso ⋯ → Send to a
@@ -50,6 +53,14 @@ feel like one app.
   per note, or one for all. O6: setting "Live pictures in index notes".
   O7: command "Go to a notebook page…", built from the page links Obsidian
   already indexes.)*
+  *(v0.39.1: Phase 2 checked by hand in Obsidian 1.15 desktop. Fixed: the
+  `|400` width was ignored in Live Preview; property types were not read
+  or saved on Obsidian 1.15; `[[` now offers aliases and non-Markdown files
+  and no longer matches letters scattered along a folder path; the Send to
+  a note list offered the notebook's own pages first; Picture and text sent
+  nothing when recognition was offline; a second inserted page opened a
+  second pane; the Live pictures setting now rewrites open index notes at
+  once.)*
 
 ### Phase 3 — speed & devices
 Make the feel on real hardware measurable, then fast everywhere.

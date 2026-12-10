@@ -11,8 +11,27 @@ export function obsidianPropType(app: App, key: string): PropType | null {
   try {
     const m = (app as any).metadataTypeManager;
     if (!m) return null;
-    const t = m.getAssignedType?.(key) ?? m.getPropertyInfo?.(key.toLowerCase())?.type ?? m.properties?.[key.toLowerCase()]?.type;
-    return typeof t === "string" ? (t as PropType) : null;
+    // The API isn't public and has changed between versions: 1.4–1.8 had
+    // getAssignedType / .type, 1.9+ (checked on 1.15) has getAssignedWidget /
+    // .widget. Try each; the first string wins.
+    const k = key.toLowerCase();
+    const info = (x: any) => (x && typeof x === "object" ? x.widget ?? x.type : undefined);
+    const tries = [
+      () => m.getAssignedWidget?.(k),
+      () => m.getAssignedType?.(k),
+      () => info(m.getPropertyInfo?.(k)),
+      () => info(m.properties?.[k]),
+      () => m.getTypeInfo?.(k, false)?.expected?.type,
+    ];
+    for (const t of tries) {
+      try {
+        const v = t();
+        if (typeof v === "string" && v) return v as PropType;
+      } catch (_) {
+        /* next */
+      }
+    }
+    return null;
   } catch (_) {
     return null;
   }

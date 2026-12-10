@@ -109,6 +109,19 @@ export class InkEmbed extends Component {
   async loadFile() {
     this.build();
   }
+  // the |400 in ![[x.ink|400]]: from the host's width attribute, read when
+  // needed because Live Preview sets it after the embed is created
+  private shownW: number | undefined;
+  private width(): number | undefined {
+    return widthOf(this.ctx.containerEl) ?? this.ctx.width;
+  }
+  private applyWidth(): boolean {
+    const w = this.width();
+    if (w === this.shownW) return false;
+    this.shownW = w;
+    this.figure.style.width = w ? `${w}px` : "";
+    return true;
+  }
   private built = false;
   private build() {
     if (this.built) return;
@@ -116,7 +129,14 @@ export class InkEmbed extends Component {
     const host = this.ctx.containerEl;
     host.addClass("ip-embed-host");
     this.figure = host.createDiv({ cls: "ip-embed" });
-    if (this.ctx.width) this.figure.style.width = `${this.ctx.width}px`;
+    this.applyWidth();
+    // Live Preview sets the |400 width on the host after the embed is made
+    // (and again when the link is edited): follow it
+    const mo = new MutationObserver(() => {
+      if (this.applyWidth()) this.redrawSoon(false);
+    });
+    mo.observe(host, { attributes: true, attributeFilter: ["width"] });
+    this.register(() => mo.disconnect());
     this.canvas = this.figure.createEl("canvas", { cls: "ip-embed-page" });
     this.canvas.setAttr("aria-label", "Open in InkPages");
     this.caption = this.figure.createDiv({ cls: "ip-embed-caption" });
@@ -228,7 +248,8 @@ export class InkEmbed extends Component {
       return;
     }
     const region = this.region(p);
-    const cssW = this.ctx.width || this.figure.clientWidth || 640;
+    this.applyWidth();
+    const cssW = this.width() || this.figure.clientWidth || 640;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const pxW = Math.max(200, Math.min(2000, Math.round(cssW * dpr)));
     const regionW = region ? region[2] - region[0] : p.w;

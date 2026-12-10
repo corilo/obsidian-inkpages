@@ -1206,6 +1206,9 @@ class InkPagesSettingTab extends PluginSettingTab {
         t.setValue(!!this.plugin.settings.indexEmbeds).onChange(async (v) => {
           this.plugin.settings.indexEmbeds = v;
           await this.plugin.saveSettings();
+          // rewrite the index notes of open notebooks now, not at their next save
+          for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK))
+            void (leaf.view as InkPagesView).syncIndexNow?.();
         })
       );
 

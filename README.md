@@ -773,8 +773,10 @@ the correctly-named `inkpages/` folder — just unzip it into
 
 - **`[[` and `#` while typing on the page**: in a text box or a table
   cell, type `[[` for your notes (most recent first, then by name as you
-  type), `[[Note#` for that note's headings, or `#` for the tags in your
-  vault, most used first. Arrow keys and Enter or Tab pick one, or tap it;
+  type; a note's aliases too, inserted as `[[Note|alias]]`, and other files
+  such as notebooks, PDFs and pictures; type a `/` to match folders),
+  `[[Note#` for that note's headings, or `#` for the tags in your vault,
+  most used first. Arrow keys and Enter or Tab pick one, or tap it;
   Esc closes. A name that isn't a note yet is offered as a new note.
 <p align="center"><img src="docs/img/send-to-note.webp" alt="The Send to a note dialog" width="560"></p>
 <p align="center"><img src="docs/img/obsidian-daily-note.webp" alt="Today's daily note with the sent handwriting and a link back to the notebook" width="700"></p>
@@ -787,12 +789,16 @@ the correctly-named `inkpages/` folder — just unzip it into
   `— from [[Notebook.ink#c=…|Notebook p.3]]` under it. The picture is a
   live embed, so it changes when you change the handwriting. The selection
   gets a 🔗 to that note, so the notebook shows in the note's backlinks.
-  Text uses online recognition, as *Handwriting to text* does.
+  Text uses online recognition, as *Handwriting to text* does; with
+  **Picture and text** and no connection, the picture is still sent and a
+  notice says the text could not be read. The note list here shows only
+  notes, not the notebook's own pages.
 - **A handwritten page from a note**: in a Markdown note, run **Insert a
   handwritten page here** (command palette, or the editor's right-click
   menu). InkPages adds a page to the note's own notebook (`Meeting
   (handwriting).ink` next to `Meeting.md`, made the first time), puts the
-  page's embed at the cursor, and opens the page beside the note. Write,
+  page's embed at the cursor, and opens the page beside the note (or in
+  the pane that already shows that notebook). Write,
   and the note shows it. Prefer one notebook for all of them? Set
   *Notebook for pages made in notes* in settings.
 - **Live pictures in index notes** (setting, off by default): tagged and

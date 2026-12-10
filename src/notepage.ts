@@ -82,6 +82,15 @@ export async function insertNotePage(
   const line = editor.getLine(cur.line);
   const pre = line.trim() ? "\n" : "";
   editor.replaceSelection(`${pre}![[${lt}#p=${r.pageId}]]\n`);
-  // open the new page beside the note, ready to write
+  // open the new page, ready to write: in the pane that already shows this
+  // notebook if there is one, otherwise beside the note
+  const shown = app.workspace
+    .getLeavesOfType("inkpages-view")
+    .find((l) => (l.view as any).file?.path === r.path);
+  if (shown) {
+    app.workspace.revealLeaf(shown);
+    shown.view.setEphemeralState({ subpath: `#p=${r.pageId}` });
+    return;
+  }
   await app.workspace.openLinkText(`${r.path}#p=${r.pageId}`, note.path, "split" as any);
 }

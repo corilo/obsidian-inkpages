@@ -17,6 +17,9 @@ export interface PickLinkOpts {
   sourcePath: string; // the notebook's path (link text is relative to it)
   pages: { id: string; label: string }[]; // this notebook's pages
   title?: string;
+  // only Markdown notes (and a new note): for "Send to a note…", where a
+  // page of this notebook or a web address makes no sense
+  notesOnly?: boolean;
 }
 
 const URL_RE = /^(https?:\/\/|www\.)\S+$/i;
@@ -33,35 +36,50 @@ export class LinkPicker extends SuggestModal<Choice> {
     private resolve: (v: string | null) => void
   ) {
     super(app);
-    this.setPlaceholder(opts.title || "Link to a note, a page (p3), a new note or a web address…");
-    this.setInstructions([
-      { command: "↵", purpose: "link" },
-      { command: "p3", purpose: "a page of this notebook" },
-      { command: "esc", purpose: "cancel" },
-    ]);
+    this.setPlaceholder(
+      opts.title || (opts.notesOnly ? "Pick a note, or type a new name…" : "Link to a note, a page (p3), a new note or a web address…")
+    );
+    this.setInstructions(
+      opts.notesOnly
+        ? [
+            { command: "↵", purpose: "pick" },
+            { command: "esc", purpose: "cancel" },
+          ]
+        : [
+            { command: "↵", purpose: "link" },
+            { command: "p3", purpose: "a page of this notebook" },
+            { command: "esc", purpose: "cancel" },
+          ]
+    );
     this.limit = 40;
   }
 
   getSuggestions(query: string): Choice[] {
     const q = query.trim();
     const out: Choice[] = [];
-    if (URL_RE.test(q)) out.push({ kind: "url", url: q.startsWith("www.") ? "https://" + q : q });
+    const only = !!this.opts.notesOnly;
+    if (!only && URL_RE.test(q)) out.push({ kind: "url", url: q.startsWith("www.") ? "https://" + q : q });
 
-    // pages of this notebook: "p3", "page 3", or words from a page title
-    const pm = /^p(?:age)?\s*\.?\s*(\d+)$/i.exec(q);
+    // pages of this notebook: "p3" / "page 3" first; pages whose title
+    // matches come after the matching notes (below)
+    const pm = only ? null : /^p(?:age)?\s*\.?\s*(\d+)$/i.exec(q);
     if (pm) {
       const i = Number(pm[1]) - 1;
       const pg = this.opts.pages[i];
       if (pg) out.push({ kind: "page", id: pg.id, label: pg.label });
-    } else if (q.length >= 2) {
+    }
+    const titled: Choice[] = [];
+    if (!only && !pm && q.length >= 2) {
       const lq = q.toLowerCase();
       this.opts.pages
         .filter((p) => !/^p\.\d+$/.test(p.label) && p.label.toLowerCase().includes(lq))
         .slice(0, 5)
-        .forEach((p) => out.push({ kind: "page", id: p.id, label: p.label }));
+        .forEach((p) => titled.push({ kind: "page", id: p.id, label: p.label }));
     }
 
-    const files = this.app.vault.getFiles().filter((f) => f.path !== this.opts.sourcePath);
+    const files = this.app.vault
+      .getFiles()
+      .filter((f) => f.path !== this.opts.sourcePath && (!only || f.extension === "md"));
     if (!q) {
       // most recently modified first
       files
@@ -79,8 +97,9 @@ export class LinkPicker extends SuggestModal<Choice> {
     }
     scored.sort((a, b) => (b as any).score - (a as any).score);
     out.push(...scored.slice(0, 30));
+    out.push(...titled);
     const exact = files.some((f) => f.basename.toLowerCase() === q.toLowerCase());
-    if (!URL_RE.test(q) && !exact && !pm) out.push({ kind: "new", name: q });
+    if ((only || !URL_RE.test(q)) && !exact && !pm) out.push({ kind: "new", name: q });
     return out;
   }
 

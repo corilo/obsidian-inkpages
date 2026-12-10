@@ -6286,10 +6286,11 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- links: selections, typed text, pages -----------------------------------
-  private pickLink(title?: string): Promise<string | null> {
+  private pickLink(title?: string, notesOnly = false): Promise<string | null> {
     return pickLinkTarget(this.app, {
       sourcePath: this.file?.path ?? "",
       title,
+      notesOnly,
       pages: this.nb.pages.map((pg, i) => ({
         id: pg.id,
         label: `p.${i + 1}${pg.title ? " · " + pg.title : ""}`,
@@ -6383,7 +6384,7 @@ export class InkPagesView extends TextFileView {
     try {
       if ("daily" in ask.where) note = await ensureNote(this.app, dailyNotePath(this.app), true);
       else {
-        const target = await this.pickLink("Send this handwriting to…");
+        const target = await this.pickLink("Send this handwriting to…", true);
         if (!target) return;
         if (/^(https?:|#)/.test(target)) {
           new Notice("Pick a note to send it to.");
@@ -6433,7 +6434,12 @@ export class InkPagesView extends TextFileView {
       try {
         text = await recognizeStrokes(strokes, this.ocrLang());
       } catch (e) {
-        new Notice("Could not read it: " + errText(e));
+        // "Picture and text": the picture still goes (offline, recognizer
+        // down); "Text" alone has nothing to send
+        if (ask.what === "both") {
+          await send();
+          new Notice(`Sent the picture only: the text could not be read (${errText(e)}).`, 8000);
+        } else new Notice("Could not read it: " + errText(e));
         return;
       }
       if (!text && ask.what === "text") {

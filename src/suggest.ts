@@ -1,6 +1,7 @@
 // [[ and # suggestions while typing on the page (v0.39), in text boxes and
 // table cells, like Obsidian's editor: after "[[" your notes (and, after
-// "[[Note#", that note's headings), after "#" the tags in your vault.
+// "[[Note#", that note's headings; aliases and other files too), after "#"
+// the tags in your vault.
 // Arrow keys + Enter / Tab, or tap a suggestion; Esc closes.
 import { App, TFile, prepareFuzzySearch } from "obsidian";
 
@@ -14,6 +15,14 @@ interface Query {
   text: string; // what was typed after the trigger
   start: number; // offset of the trigger in the text before the caret
   note?: TFile; // for headings
+}
+
+// A note's aliases from its properties (a list, or one text).
+function aliasesOf(app: App, f: TFile): string[] {
+  const fm = app.metadataCache.getFileCache(f)?.frontmatter;
+  const raw = fm?.aliases ?? fm?.alias;
+  const xs = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
+  return xs.map((x) => String(x ?? "").trim()).filter(Boolean);
 }
 
 // Text from the start of `el` to the caret, or null when the caret isn't in it.
@@ -65,13 +74,35 @@ export function itemsFor(app: App, q: Query, sourcePath: string, max = 8): Item[
     return scored.sort((a, b) => b[1] - a[1]).slice(0, max).map((s) => s[0]);
   };
   if (q.kind === "link") {
-    const files = app.vault.getMarkdownFiles().slice();
-    if (!fuzzy) files.sort((a, b) => b.stat.mtime - a.stat.mtime); // recent first
-    const out: Item[] = ranked(files, (f) => f.path.replace(/\.md$/, "")).map((f) => {
-      const lt = app.metadataCache.fileToLinktext(f, sourcePath, true);
-      return { label: f.basename, detail: f.parent && f.parent.path !== "/" ? f.parent.path : undefined, insert: `[[${lt}]]` };
+    // like Obsidian's editor: notes by name, their aliases (inserted as
+    // [[Note|alias]]), and other files (notebooks, PDFs, pictures) with
+    // their extension
+    interface Cand { f: TFile; key: string; alias?: string }
+    const cands: Cand[] = [];
+    for (const f of app.vault.getFiles()) {
+      const md = f.extension === "md";
+      // match the name; the folder too only when a "/" is typed, so letters
+      // scattered along a path ("InkPages/clips/…png" for "atp") don't match
+      const name = md ? f.basename : f.name;
+      const full = md ? f.path.replace(/\.md$/, "") : f.path;
+      cands.push({ f, key: q.text.includes("/") ? full : name });
+      if (!md || !fuzzy) continue;
+      for (const a of aliasesOf(app, f)) cands.push({ f, key: a, alias: a });
+    }
+    let list: Cand[];
+    if (!fuzzy) {
+      list = cands.filter((c) => c.f.extension === "md" || c.f.extension === "ink");
+      list.sort((a, b) => b.f.stat.mtime - a.f.stat.mtime); // recent first
+    } else list = cands;
+    const out: Item[] = ranked(list, (c) => c.key).map((c) => {
+      const lt = app.metadataCache.fileToLinktext(c.f, sourcePath, true);
+      const folder = c.f.parent && c.f.parent.path !== "/" ? c.f.parent.path : undefined;
+      if (c.alias) return { label: c.alias, detail: `alias of ${c.f.basename}`, insert: `[[${lt}|${c.alias}]]` };
+      const label = c.f.extension === "md" ? c.f.basename : c.f.name;
+      return { label, detail: folder, insert: `[[${lt}]]` };
     });
-    if (q.text.trim() && !out.some((i) => i.label.toLowerCase() === q.text.trim().toLowerCase()))
+    const typed = q.text.trim().toLowerCase();
+    if (typed && !out.some((i) => i.label.toLowerCase() === typed))
       out.push({ label: q.text.trim(), detail: "new note", insert: `[[${q.text.trim()}]]` });
     return out;
   }
