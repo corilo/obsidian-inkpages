@@ -33,7 +33,7 @@ import {
 } from "./model";
 import { InkPagesView, VIEW_TYPE_INK } from "./view";
 import { TEMPLATE_LABELS, TEMPLATE_ORDER } from "./templates";
-import { BibleSuggest } from "./bible/suggest";
+import { BibleSuggest, placePassage } from "./bible/suggest";
 import { openBibleInsert } from "./bible/modal";
 import { Provider, PROVIDER_LABELS } from "./bible/providers";
 import { withTimeout, errText } from "./util";
@@ -140,7 +140,8 @@ interface InkPagesSettings {
   apiBibleKey: string;
   apiBibleId: string;
   webTranslation: string;
-  bibleFormat: "blockquote" | "inline";
+  bibleFormat: "blockquote" | "callout" | "inline";
+  bibleVerseNumbers: boolean;
   bibleIncludeRef: boolean;
   bibleIncludeTranslation: boolean;
   bibleIncludeCopyright: boolean;
@@ -196,6 +197,7 @@ const DEFAULTS: InkPagesSettings = {
   apiBibleId: "",
   webTranslation: "web",
   bibleFormat: "blockquote",
+  bibleVerseNumbers: true,
   bibleIncludeRef: true,
   bibleIncludeTranslation: true,
   bibleIncludeCopyright: true,
@@ -701,10 +703,11 @@ export default class InkPagesPlugin extends Plugin {
 
   private async insertBibleCommand() {
     const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
-    const initial = mdView?.editor?.getSelection() || "";
+    const editor = mdView?.editor;
+    const initial = editor?.getSelection() || "";
     const md = await openBibleInsert(this.app, this, initial);
     if (!md) return;
-    if (mdView?.editor) mdView.editor.replaceSelection(md + "\n");
+    if (editor) placePassage(editor, editor.getCursor("from"), editor.getCursor("to"), md, this.settings.bibleFormat === "inline");
     else {
       try {
         await navigator.clipboard.writeText(md);
@@ -714,6 +717,7 @@ export default class InkPagesPlugin extends Plugin {
       }
     }
   }
+
 
   // settings that change the view's layout: apply to the open notebooks
   refreshLayout() {
@@ -1771,15 +1775,17 @@ class InkPagesSettingTab extends PluginSettingTab {
       .addDropdown((d) =>
         d
           .addOption("blockquote", "Blockquote")
+          .addOption("callout", "Quote callout (> [!quote])")
           .addOption("inline", "Inline")
           .setValue(s.bibleFormat)
           .onChange(async (v) => {
-            s.bibleFormat = v as "blockquote" | "inline";
+            s.bibleFormat = v as "blockquote" | "callout" | "inline";
             await this.plugin.saveSettings();
           })
       );
 
     const toggles: [keyof typeof s, string][] = [
+      ["bibleVerseNumbers", "Verse numbers (when there is more than one verse)"],
       ["bibleIncludeRef", "Include the reference"],
       ["bibleIncludeTranslation", "Include the translation label"],
       ["bibleIncludeCopyright", "Include the copyright / attribution line"],
@@ -1791,6 +1797,10 @@ class InkPagesSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         })
       );
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "ESV and NLT always keep their initials, “(ESV)” / “(NLT)”, after each quotation: their publishers require it.",
+    });
 
     containerEl.createEl("h4", { text: "ESV (Crossway)" });
     new Setting(containerEl)
@@ -1806,7 +1816,7 @@ class InkPagesSettingTab extends PluginSettingTab {
     containerEl.createEl("h4", { text: "NLT (Tyndale)" });
     new Setting(containerEl)
       .setName("NLT API key")
-      .setDesc("From api.nlt.to. The demo key “TEST” works for light testing.")
+      .setDesc("From api.nlt.to (the demo key “TEST” works for up to 50 verses at a time). Tyndale closes the NLT API on 1 January 2027; after that InkPages gets the NLT from API.Bible with your API.Bible key below.")
       .addText((t) =>
         t.setValue(s.nltApiKey).onChange(async (v) => {
           s.nltApiKey = v.trim();
@@ -1818,7 +1828,7 @@ class InkPagesSettingTab extends PluginSettingTab {
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
-        "NIV has no free public API. If you have been granted access to an NIV (or other) Bible on scripture.api.bible, paste your key and that Bible's ID here. You are responsible for your licensing.",
+        "NIV has no free public API. If API.Bible (api.bible) has given your key access to the NIV or another Bible, paste the key and the Bible here: its ID, or just its abbreviation (e.g. NIV). You are responsible for your licensing.",
     });
     new Setting(containerEl).setName("API.Bible key").addText((t) =>
       t.setValue(s.apiBibleKey).onChange(async (v) => {
@@ -1826,7 +1836,7 @@ class InkPagesSettingTab extends PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
-    new Setting(containerEl).setName("API.Bible Bible ID").addText((t) =>
+    new Setting(containerEl).setName("API.Bible Bible (ID or abbreviation)").addText((t) =>
       t.setValue(s.apiBibleId).onChange(async (v) => {
         s.apiBibleId = v.trim();
         await this.plugin.saveSettings();
@@ -1836,7 +1846,7 @@ class InkPagesSettingTab extends PluginSettingTab {
     containerEl.createEl("h4", { text: "WEB / public-domain" });
     new Setting(containerEl)
       .setName("Public-domain translation code")
-      .setDesc("Used for the free option via bible-api.com, e.g. web, kjv, bbe, oeb-us.")
+      .setDesc("For the free option (bible-api.com): web, kjv, asv, bbe, bsb, oeb-us, webbe… and other languages; the list is at bible-api.com.")
       .addText((t) =>
         t.setValue(s.webTranslation).onChange(async (v) => {
           s.webTranslation = v.trim() || "web";

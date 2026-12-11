@@ -1,7 +1,7 @@
 {
   "id": "inkpages",
   "name": "InkPages",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "minAppVersion": "1.4.0",
   "description": "Handwriting notebooks for pen tablets and e-ink: write on PDFs, design ruled pages, mix in typed text boxes, shapes, tags and links, recognize handwriting, and export to PDF.",
   "author": "Yuri Corilo",

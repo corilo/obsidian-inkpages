@@ -2884,3 +2884,50 @@
   gap: 8px;
   margin-top: 16px;
 }
+
+/* ---- Insert Bible passage dialog (v0.45) ---- */
+:root body .ip-bible-modal .ip-bible-refrow {
+  display: flex;
+  gap: 6px;
+}
+:root body .ip-bible-modal .ip-bible-ref {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  height: 40px;
+}
+:root body .ip-bible-modal .ip-bible-hw {
+  min-width: 44px;
+  height: 40px;
+  font-size: 18px;
+}
+:root body .ip-bible-modal .ip-bible-status {
+  font-size: 13px;
+  margin: 6px 0 2px;
+  min-height: 1.3em;
+}
+:root body .ip-bible-modal .ip-bible-status.is-error {
+  color: var(--text-error, #b00020);
+}
+:root body .ip-bible-modal .ip-bible-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0;
+}
+:root body .ip-bible-modal .ip-bible-text {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+:root body .ip-bible-modal .ip-bible-preview {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+:root body .ip-bible-modal .ip-bible-preview.is-stale {
+  opacity: 0.45;
+}
+:root body .ip-bible-modal .ip-bible-preview .ip-bible-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}

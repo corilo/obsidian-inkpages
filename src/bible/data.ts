@@ -1,5 +1,6 @@
 // Offline Bible book data + reference parsing. No scripture text here — only
-// book names, abbreviations, OSIS codes and chapter counts (all factual).
+// book names, abbreviations, book codes and chapter counts (all factual).
+// The codes are the USFM / Paratext ones API.Bible uses (GEN, JHN, 1JN…).
 
 export interface Book {
   name: string;
@@ -29,10 +30,10 @@ const RAW: [string, string, number, string][] = [
   ["Nehemiah", "NEH", 13, "neh,ne"],
   ["Esther", "EST", 10, "esth,est,es"],
   ["Job", "JOB", 42, "job,jb"],
-  ["Psalms", "PSA", 150, "ps,psa,psalm,pslm,psm"],
+  ["Psalms", "PSA", 150, "ps,psa,psalm,pslm,psm,pss"],
   ["Proverbs", "PRO", 31, "prov,pro,prv,pr"],
-  ["Ecclesiastes", "ECC", 12, "eccl,ecc,ec,qoh"],
-  ["Song of Solomon", "SNG", 8, "song,sos,canticles,cant"],
+  ["Ecclesiastes", "ECC", 12, "eccl,ecc,ec,qoh,qoheleth,eccles"],
+  ["Song of Solomon", "SNG", 8, "song,sos,canticles,cant,song of songs,sng,ss,canticle of canticles"],
   ["Isaiah", "ISA", 66, "isa,is"],
   ["Jeremiah", "JER", 52, "jer,je,jr"],
   ["Lamentations", "LAM", 5, "lam,la"],
@@ -60,7 +61,7 @@ const RAW: [string, string, number, string][] = [
   ["2 Corinthians", "2CO", 13, "2cor,2co"],
   ["Galatians", "GAL", 6, "gal,ga"],
   ["Ephesians", "EPH", 6, "eph,ephes"],
-  ["Philippians", "PHP", 4, "phil,php,pp"],
+  ["Philippians", "PHP", 4, "phil,php,pp,philip"],
   ["Colossians", "COL", 4, "col,co"],
   ["1 Thessalonians", "1TH", 5, "1thess,1th"],
   ["2 Thessalonians", "2TH", 3, "2thess,2th"],
@@ -76,23 +77,24 @@ const RAW: [string, string, number, string][] = [
   ["2 John", "2JN", 1, "2john,2jn,2jo"],
   ["3 John", "3JN", 1, "3john,3jn,3jo"],
   ["Jude", "JUD", 1, "jude,jud,jd"],
-  ["Revelation", "REV", 22, "rev,re,rv,apocalypse"],
+  ["Revelation", "REV", 22, "rev,re,rv,apocalypse,revelations,revelation of john"],
 ];
 
+// "1 Jn", "I John", "First John", "1st John", "1John", "Matt." -> one key
 export function normalizeKey(s: string): string {
-  let t = s.toLowerCase().replace(/\./g, "").trim();
-  t = t.replace(/^(iii|ii|i)\s+/, (_m, g) => ({ i: "1", ii: "2", iii: "3" } as any)[g] + " ");
+  let t = s.toLowerCase().replace(/\./g, " ").replace(/\s+/g, " ").trim();
+  t = t.replace(/^(first|1st|i)\s+/, "1 ").replace(/^(second|2nd|ii)\s+/, "2 ").replace(/^(third|3rd|iii)\s+/, "3 ");
   return t.replace(/\s+/g, "");
 }
 
 export const BOOKS: Book[] = RAW.map(([name, osis, chapters, abbr]) => {
   const abbrs = abbr.split(",").map((a) => a.trim()).filter(Boolean);
-  const keys = Array.from(
-    new Set([normalizeKey(name), ...abbrs.map(normalizeKey)])
-  );
+  const keys = Array.from(new Set([normalizeKey(name), ...abbrs.map(normalizeKey)]));
   return { name, osis, chapters, abbr: abbrs, keys };
 });
 
+// Books whose name or abbreviation starts with what was typed; an exact
+// name or abbreviation first.
 export function matchBooks(prefixRaw: string, limit = 8): Book[] {
   const q = normalizeKey(prefixRaw);
   if (!q) return [];
@@ -109,58 +111,150 @@ export function matchBooks(prefixRaw: string, limit = 8): Book[] {
   return scored.slice(0, limit).map((s) => s.b);
 }
 
+// The book meant, or null when it's unknown or could be several ("Jo").
 export function resolveBook(token: string): Book | null {
   const q = normalizeKey(token);
   if (!q) return null;
   for (const b of BOOKS) if (b.keys.includes(q)) return b;
-  const m = matchBooks(token, 1);
-  return m[0] || null;
+  const m = matchBooks(token, 3);
+  return m.length === 1 ? m[0] : null;
+}
+
+// One stretch of text: whole chapter(s) when v1 is missing.
+export interface Span {
+  c1: number;
+  v1?: number;
+  c2: number;
+  v2?: number;
 }
 
 export interface BibleRef {
   book: Book;
-  chapter: number;
-  versesRaw?: string; // "16", "16-18", "16,18"
-  verseStart?: number;
-  verseEnd?: number;
-  human: string; // "John 3:16-18"
-  osisStart: string; // "JHN.3.16"
-  osisEnd?: string; // "JHN.3.18"
+  spans: Span[];
+  chapter: number; // first chapter
+  human: string; // "John 3:16-18", "Jude 3", "Psalm 23"
+  query: string; // what the APIs are sent: "John 3:16-18", "Jude 1:3"
 }
 
-const REF_RE = /^\s*((?:[1-3]|iii|ii|i)\s*)?([a-z][a-z]*(?:\s+of\s+[a-z]+)?[a-z\s]*?)\s*(\d+)?\s*(?::\s*(\d+(?:\s*-\s*\d+)?(?:\s*,\s*\d+(?:\s*-\s*\d+)?)*))?\s*$/i;
+// ok: `ref` is set; otherwise `error` says what's wrong and `books` lists
+// the books it could be
+export interface ParseResult {
+  ok: boolean;
+  ref?: BibleRef;
+  error?: string;
+  books?: Book[];
+}
+
+// book part, then the numbers (if any)
+const BOOK_RE =
+  /^((?:(?:[123]|1st|2nd|3rd)\s*|(?:first|second|third|iii|ii|i)\s+)?[a-z][a-z.]*(?:\s+[a-z][a-z.]*)*?)\s*(\d[\d\s:.,;\-–—v]*)?$/i;
+const NUMS_RE = /^\d+(?::\d+)?(?:-\d+(?::\d+)?)?(?:[,;]\d+(?::\d+)?(?:-\d+(?::\d+)?)?)*$/;
+
+function cleanNumbers(raw: string): string {
+  return raw
+    .replace(/[–—]/g, "-")
+    .replace(/(\d)\s*vv?\s*\.?\s*(\d)/gi, "$1:$2") // "3 v16", "3 vv. 16-18"
+    .replace(/(\d)\s*\.\s*(\d)/g, "$1:$2") // "3.16" (British / OSIS style)
+    .replace(/\s+/g, "")
+    .replace(/[,;:.-]+$/, "");
+}
+
+function parseSpans(nums: string, book: Book): Span[] | string {
+  const single = book.chapters === 1;
+  // "Jude 3", "Philemon 4-6": in a one-chapter book a lone number is a verse
+  const text = single && !nums.includes(":") ? nums.replace(/(^|[,;-])(\d+)/g, "$11:$2") : nums;
+  const spans: Span[] = [];
+  let curCh = 0;
+  let verses = false; // the last part named verses: "16, 18" stay in its chapter
+  for (const part of text.split(/(?=[,;])/)) {
+    const sep = part[0] === "," || part[0] === ";" ? part[0] : "";
+    if (sep === ";") verses = false;
+    const [a, b] = part.replace(/^[,;]/, "").split("-");
+    const pa = a.split(":").map(Number);
+    let c1: number, v1: number | undefined;
+    if (pa.length === 2) [c1, v1] = pa;
+    else if (verses) [c1, v1] = [curCh, pa[0]];
+    else c1 = pa[0];
+    let c2 = c1,
+      v2 = v1;
+    if (b != null) {
+      const pb = b.split(":").map(Number);
+      if (pb.length === 2) [c2, v2] = pb;
+      else if (v1 != null) v2 = pb[0];
+      else c2 = pb[0];
+      if (v1 == null && v2 != null) return "Write a range like 3:16-4:2.";
+    }
+    for (const c of [c1, c2])
+      if (!(c >= 1 && c <= book.chapters))
+        return `${book.name} has ${book.chapters} chapter${book.chapters > 1 ? "s" : ""}.`;
+    if ((v1 != null && v1 < 1) || (v2 != null && v2 < 1)) return "Verses start at 1.";
+    if (c2 < c1 || (c2 === c1 && v1 != null && v2! < v1)) return "The range goes backwards.";
+    spans.push(v1 == null ? { c1, c2 } : { c1, v1, c2, v2 });
+    curCh = c2;
+    verses = v1 != null;
+  }
+  return spans;
+}
+
+function spanText(s: Span, prev: Span | null, omitChapter: boolean): string {
+  const ch = (c: number) => (omitChapter ? "" : c + ":");
+  if (s.v1 == null) return s.c2 !== s.c1 ? `${s.c1}-${s.c2}` : `${s.c1}`;
+  let out = prev && prev.v1 != null && prev.c2 === s.c1 ? `${s.v1}` : `${ch(s.c1)}${s.v1}`;
+  if (s.c2 !== s.c1) out += `-${s.c2}:${s.v2}`;
+  else if (s.v2 !== s.v1) out += `-${s.v2}`;
+  return out;
+}
+function refText(book: Book, spans: Span[], forApi: boolean): string {
+  const omit = book.chapters === 1 && !forApi;
+  let name = book.name;
+  // "Psalm 23", but "Psalms 23-24"
+  if (book.osis === "PSA" && spans.length === 1 && spans[0].c1 === spans[0].c2) name = "Psalm";
+  let out = name + " ";
+  spans.forEach((s, i) => {
+    const prev = i ? spans[i - 1] : null;
+    if (prev) out += prev.v1 != null && s.v1 != null && prev.c2 === s.c1 ? ", " : "; ";
+    out += spanText(s, prev, omit);
+  });
+  return out;
+}
+
+export function parseRefDetailed(input: string): ParseResult {
+  const raw = (input || "").trim().replace(/[.,;:]+$/, "");
+  const m = BOOK_RE.exec(raw);
+  if (!m) return { ok: false, error: "Write a book and a chapter, e.g. “Romans 8:28”." };
+  const bookTxt = m[1].trim();
+  const book = resolveBook(bookTxt);
+  if (!book) {
+    const books = matchBooks(bookTxt);
+    return books.length
+      ? { ok: false, error: `Which book? ${books.map((b) => b.name).join(", ")}`, books }
+      : { ok: false, error: `No book called “${bookTxt}”.` };
+  }
+  if (!m[2]) return { ok: false, error: `Add a chapter${book.chapters === 1 ? " or verse" : ""}: ${book.name} …`, books: [book] };
+  const nums = cleanNumbers(m[2]);
+  if (!NUMS_RE.test(nums)) return { ok: false, error: "Write chapter:verse, e.g. 3:16, 3:16-18 or 3:16-4:2." };
+  const spans = parseSpans(nums, book);
+  if (typeof spans === "string") return { ok: false, error: spans, books: [book] };
+  return {
+    ok: true,
+    ref: { book, spans, chapter: spans[0].c1, human: refText(book, spans, false), query: refText(book, spans, true) },
+  };
+}
 
 export function parseReference(input: string): BibleRef | null {
-  const m = REF_RE.exec(input);
-  if (!m) return null;
-  const lead = (m[1] || "").trim();
-  const letters = (m[2] || "").trim();
-  if (!letters) return null;
-  const token = (lead ? lead + " " : "") + letters;
-  const book = resolveBook(token);
-  if (!book) return null;
-  if (!m[3]) {
-    // book only — not a full reference yet
-    return null;
+  const r = parseRefDetailed(input);
+  return r.ok ? r.ref! : null;
+}
+
+// API.Bible ids for a span: a chapter ("JHN.3") or a passage ("JHN.3.16-JHN.4.2")
+export function apiBibleIds(ref: BibleRef): { kind: "chapter" | "passage"; id: string }[] {
+  const o = ref.book.osis;
+  const out: { kind: "chapter" | "passage"; id: string }[] = [];
+  for (const s of ref.spans) {
+    if (s.v1 == null) for (let c = s.c1; c <= s.c2; c++) out.push({ kind: "chapter", id: `${o}.${c}` });
+    else out.push({ kind: "passage", id: `${o}.${s.c1}.${s.v1}-${o}.${s.c2}.${s.v2}` });
   }
-  const chapter = parseInt(m[3], 10);
-  const versesRaw = m[4] ? m[4].replace(/\s+/g, "") : undefined;
-  let verseStart: number | undefined;
-  let verseEnd: number | undefined;
-  if (versesRaw) {
-    const nums = versesRaw.match(/\d+/g)?.map(Number) || [];
-    if (nums.length) {
-      verseStart = nums[0];
-      verseEnd = nums[nums.length - 1];
-    }
-  }
-  const human =
-    `${book.name} ${chapter}` + (versesRaw ? `:${versesRaw}` : "");
-  const osisStart = `${book.osis}.${chapter}.${verseStart ?? 1}`;
-  const osisEnd = verseEnd && verseEnd !== verseStart
-    ? `${book.osis}.${chapter}.${verseEnd}`
-    : undefined;
-  return { book, chapter, versesRaw, verseStart, verseEnd, human, osisStart, osisEnd };
+  return out;
 }
 
 export type Analysis =

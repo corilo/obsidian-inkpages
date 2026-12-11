@@ -1,33 +1,54 @@
-import { App, Modal, Notice, Setting } from "obsidian";
-import { parseReference } from "./data";
-import {
-  Provider,
-  PROVIDER_LABELS,
-  fetchPassage,
-  BibleConfig,
-} from "./providers";
+import { App, Modal, Notice, Platform, Setting } from "obsidian";
+import { parseRefDetailed, BibleRef } from "./data";
+import { Provider, PROVIDER_LABELS, PROVIDERS, fetchPassage, BibleConfig, PassageResult, providerProblem } from "./providers";
 import { formatPassage, formatPassagePlain, BibleFormatOpts } from "./format";
+import { captureHandwrittenText } from "../capture";
 import type InkPagesPlugin from "../main";
 
+export function bibleConfig(plugin: InkPagesPlugin): BibleConfig {
+  const s = plugin.settings;
+  return {
+    esvApiKey: s.esvApiKey,
+    nltApiKey: s.nltApiKey,
+    apiBibleKey: s.apiBibleKey,
+    apiBibleId: s.apiBibleId,
+    webTranslation: s.webTranslation,
+  };
+}
+export function bibleFormatOpts(plugin: InkPagesPlugin): BibleFormatOpts {
+  const s = plugin.settings;
+  return {
+    format: (s.bibleFormat as BibleFormatOpts["format"]) || "blockquote",
+    includeRef: s.bibleIncludeRef,
+    includeTranslation: s.bibleIncludeTranslation,
+    includeCopyright: s.bibleIncludeCopyright,
+    verseNumbers: s.bibleVerseNumbers !== false,
+  };
+}
+
+// The translation picked last in this session (the setting is the default).
+let lastProvider: Provider | null = null;
+
 // Opens a modal to look up a passage; resolves with the formatted text (or null
-// if cancelled). When `plain` is true, returns plain text (for canvas text
-// boxes); otherwise markdown.
-export function openBibleInsert(
-  app: App,
-  plugin: InkPagesPlugin,
-  initialRef = "",
-  plain = false
-): Promise<string | null> {
+// if cancelled). When `plain` is true, returns plain text (for a notebook's
+// text boxes); otherwise Markdown.
+export function openBibleInsert(app: App, plugin: InkPagesPlugin, initialRef = "", plain = false): Promise<string | null> {
   return new Promise((resolve) => {
     new BibleInsertModal(app, plugin, initialRef, plain, resolve).open();
   });
 }
 
-class BibleInsertModal extends Modal {
+export class BibleInsertModal extends Modal {
   private refInput!: HTMLInputElement;
   private provider: Provider;
   private preview!: HTMLElement;
-  private lastMd: string | null = null;
+  private status!: HTMLElement;
+  private chips!: HTMLElement;
+  private insertBtn!: HTMLButtonElement;
+  // the text shown in the preview, and what it was made from: Insert uses it
+  // only if the reference and translation are still the same
+  private shown: { key: string; text: string } | null = null;
+  private seq = 0;
   private settled = false;
 
   constructor(
@@ -38,98 +59,155 @@ class BibleInsertModal extends Modal {
     private resolve: (v: string | null) => void
   ) {
     super(app);
-    this.provider = plugin.settings.bibleDefault as Provider;
+    this.provider = lastProvider || (plugin.settings.bibleDefault as Provider) || "web";
   }
 
-  private cfg(): BibleConfig {
-    const s = this.plugin.settings;
-    return {
-      esvApiKey: s.esvApiKey,
-      nltApiKey: s.nltApiKey,
-      apiBibleKey: s.apiBibleKey,
-      apiBibleId: s.apiBibleId,
-      webTranslation: s.webTranslation,
-    };
-  }
-  private fmt(): BibleFormatOpts {
-    const s = this.plugin.settings;
-    return {
-      format: s.bibleFormat as any,
-      includeRef: s.bibleIncludeRef,
-      includeTranslation: s.bibleIncludeTranslation,
-      includeCopyright: s.bibleIncludeCopyright,
-    };
+  private key(ref: BibleRef) {
+    const c = bibleConfig(this.plugin);
+    return `${this.provider}|${c.webTranslation}|${c.apiBibleId}|${ref.query}|${JSON.stringify(bibleFormatOpts(this.plugin))}`;
   }
 
   onOpen() {
     const { contentEl } = this;
+    contentEl.addClass("ip-bible-modal");
     contentEl.createEl("h3", { text: "Insert Bible passage" });
 
-    new Setting(contentEl).setName("Reference").addText((t) => {
-      this.refInput = t.inputEl;
-      t.setPlaceholder("e.g. John 3:16-17").setValue(this.initialRef);
-      t.inputEl.style.width = "100%";
-      t.inputEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter") this.doFetch();
+    const row = contentEl.createDiv({ cls: "ip-bible-refrow" });
+    this.refInput = row.createEl("input", { type: "text", cls: "ip-bible-ref" });
+    this.refInput.placeholder = "e.g. John 3:16-18, Ps 23, Rom 8:28";
+    this.refInput.value = this.initialRef.trim();
+    this.refInput.setAttr("spellcheck", "false");
+    const hw = row.createEl("button", { text: "✍", cls: "ip-bible-hw" });
+    hw.setAttr("aria-label", "Handwrite the reference");
+    hw.onclick = async () => {
+      const t = await captureHandwrittenText(this.app, this.plugin, {
+        title: "Write the reference (e.g. John 3:16)",
+        initial: this.refInput.value,
+        applyLabel: "Use",
       });
-    });
+      if (t != null) {
+        this.refInput.value = t;
+        this.onRefChange();
+      }
+    };
+    this.status = contentEl.createDiv({ cls: "ip-bible-status" });
+    this.chips = contentEl.createDiv({ cls: "ip-bible-chips" });
 
     new Setting(contentEl).setName("Translation").addDropdown((d) => {
-      (["web", "esv", "nlt", "apibible"] as Provider[]).forEach((p) =>
-        d.addOption(p, PROVIDER_LABELS[p])
-      );
-      d.setValue(this.provider).onChange((v) => (this.provider = v as Provider));
+      const cfg = bibleConfig(this.plugin);
+      for (const p of PROVIDERS) d.addOption(p, PROVIDER_LABELS[p] + (providerProblem(p, cfg) ? " — set up in settings" : ""));
+      d.setValue(this.provider).onChange((v) => {
+        this.provider = v as Provider;
+        lastProvider = this.provider;
+        this.onRefChange();
+      });
     });
-
-    const row = contentEl.createDiv({ cls: "ip-capture-row" });
-    row.createEl("button", { text: "Preview", cls: "mod-cta" }).onclick = () =>
-      this.doFetch();
 
     this.preview = contentEl.createDiv({ cls: "ip-bible-preview" });
 
     const foot = contentEl.createDiv({ cls: "ip-capture-foot" });
     foot.createEl("button", { text: "Cancel" }).onclick = () => this.finish(null);
+    foot.createEl("button", { text: "Preview" }).onclick = () => void this.doFetch();
     foot.createEl("button", { text: "Copy" }).onclick = async () => {
-      const md = await this.ensureMd();
-      if (md) {
-        await navigator.clipboard.writeText(md);
-        new Notice("Copied passage to clipboard.");
+      const t = await this.ensureText();
+      if (t) {
+        await navigator.clipboard.writeText(t);
+        new Notice("Copied the passage.");
       }
     };
-    foot.createEl("button", { text: "Insert", cls: "mod-cta" }).onclick =
-      async () => {
-        const md = await this.ensureMd();
-        if (md) this.finish(md);
-      };
+    this.insertBtn = foot.createEl("button", { text: "Insert", cls: "mod-cta" });
+    this.insertBtn.onclick = async () => {
+      const t = await this.ensureText();
+      if (t) this.finish(t);
+    };
+
+    this.refInput.addEventListener("input", () => this.onRefChange());
+    this.refInput.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      // Enter: preview; Enter again on the same preview: insert
+      const r = parseRefDetailed(this.refInput.value);
+      if (r.ok && this.shown?.key === this.key(r.ref!)) this.insertBtn.click();
+      else void this.doFetch();
+    });
+    this.onRefChange();
+    if (!Platform.isMobile) setTimeout(() => this.refInput.focus(), 50);
+    else if (this.initialRef.trim()) void this.doFetch();
   }
 
-  private async ensureMd(): Promise<string | null> {
-    if (this.lastMd) return this.lastMd;
+  // Says at once what the reference reads as (or what's wrong with it).
+  private onRefChange() {
+    const raw = this.refInput.value.trim();
+    this.chips.empty();
+    this.status.removeClass("is-error");
+    if (!raw) {
+      this.status.setText("");
+      return;
+    }
+    const r = parseRefDetailed(raw);
+    const problem = providerProblem(this.provider, bibleConfig(this.plugin));
+    if (r.ok) {
+      this.status.setText(problem ? `→ ${r.ref!.human} · ${problem}` : `→ ${r.ref!.human}`);
+      this.status.toggleClass("is-error", !!problem);
+    } else {
+      this.status.setText(r.error || "");
+      this.status.addClass("is-error");
+      // "Jo 3:16": tap the book meant
+      if (r.books && r.books.length > 1) {
+        const rest = /\s(\d[\d\s:.,;\-–—v]*)$/i.exec(raw)?.[1] || "";
+        for (const b of r.books) {
+          const chip = this.chips.createEl("button", { cls: "ip-chip", text: b.name });
+          chip.onclick = () => {
+            this.refInput.value = `${b.name} ${rest}`.trim();
+            this.onRefChange();
+            if (rest) void this.doFetch();
+            else this.refInput.focus();
+          };
+        }
+      }
+    }
+    // a preview of another reference or translation is out of date
+    if (this.shown && !(r.ok && this.shown.key === this.key(r.ref!))) {
+      this.preview.addClass("is-stale");
+    } else this.preview.removeClass("is-stale");
+  }
+
+  private async ensureText(): Promise<string | null> {
+    const r = parseRefDetailed(this.refInput.value);
+    if (r.ok && this.shown?.key === this.key(r.ref!)) return this.shown.text;
     return this.doFetch();
   }
 
   private async doFetch(): Promise<string | null> {
-    const ref = parseReference(this.refInput.value);
-    if (!ref) {
-      new Notice("Couldn't read that reference. Try e.g. “Romans 8:28”.");
+    const r = parseRefDetailed(this.refInput.value);
+    if (!r.ok) {
+      new Notice(r.error || "");
       return null;
     }
+    const ref = r.ref!;
+    const mine = ++this.seq;
+    this.preview.removeClass("is-stale");
     this.preview.setText("Loading…");
+    let res: PassageResult;
     try {
-      const res = await fetchPassage(this.provider, ref, this.cfg());
-      const md = this.plain
-        ? formatPassagePlain(ref, res, this.fmt())
-        : formatPassage(ref, res, this.fmt());
-      this.lastMd = md;
-      this.preview.empty();
-      this.preview.createEl("div", { cls: "ip-bible-title", text: ref.human + ` (${res.short})` });
-      this.preview.createEl("div", { text: res.text });
-      return md;
+      res = await fetchPassage(this.provider, ref, bibleConfig(this.plugin));
     } catch (e: any) {
+      if (mine !== this.seq) return null;
       this.preview.setText("");
-      new Notice(`Bible: ${e?.message || "lookup failed"}`);
+      this.status.setText(e?.message || "Lookup failed.");
+      this.status.addClass("is-error");
       return null;
     }
+    if (mine !== this.seq) return null; // a newer request is on its way
+    const opts = bibleFormatOpts(this.plugin);
+    const text = this.plain ? formatPassagePlain(ref, res, opts) : formatPassage(ref, res, opts);
+    this.shown = { key: this.key(ref), text };
+    // the preview shows the passage as it will read
+    this.preview.empty();
+    this.preview.createDiv({ cls: "ip-bible-title", text: `${ref.human} (${res.short})` });
+    this.preview.createDiv({ cls: "ip-bible-text", text: formatPassagePlain(ref, res, { ...opts, includeRef: false, includeTranslation: false, includeCopyright: false }) });
+    if (res.attribution) this.preview.createDiv({ cls: "ip-bible-note", text: res.attribution });
+    return text;
   }
 
   private finish(v: string | null) {

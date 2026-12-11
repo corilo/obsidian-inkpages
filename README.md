@@ -932,30 +932,54 @@ the correctly-named `inkpages/` folder — just unzip it into
   tool, or use the zoom buttons, to navigate.)
 
 ### Bible verses
-- Type a reference like `John 3:16` in **any markdown note**. As you type a
-  book name it autocompletes; once you add `chapter:verse` a suggestion appears
-  to **insert the passage** in your chosen translation.
-- Command **"InkPages: Insert Bible passage…"** inserts into the focused note.
-  **Insert → Bible verse…** drops the passage into a **text
-  box on the current page** (position it with the Text tool).
-- Supports ranges (`Rom 8:28-30`), compact forms (`1cor13:4`), roman numerals
-  (`ii tim 2:15`), and all 66 books with abbreviations.
-- Optional **trigger prefix** in settings (e.g. `+`) if you want recognition
-  only after a marker instead of on every book-like word.
+- Type a reference like `John 3:16` in **any markdown note**: a suggestion
+  appears to **insert the passage** in a translation you can use (the
+  default first). Plain book names (*Mark*, *job*, *Acts*, *James*) never
+  open suggestions, so Enter after an ordinary word is just Enter. Nothing
+  is recognized inside code, `[[links]]`, web addresses or the frontmatter.
+- Command **"InkPages: Insert Bible passage…"** opens a dialog (it starts
+  from the selected text). It shows at once how it reads your reference
+  (`→ Isaiah 53:5`) or what's wrong (`John has 21 chapters`), offers the
+  books when the name could be several (`Jo 3:16` → tap John), has **✍** to
+  handwrite the reference, and previews the passage as it will be inserted.
+  Enter previews; Enter again inserts. **Insert → Bible verse…** in a
+  notebook drops the passage into a **text box on the current page**, with
+  superscript verse numbers.
+- References: ranges (`Rom 8:28-30`), across chapters (`John 3:16-4:2`),
+  whole chapters (`Ps 23`, `John 3-4`), lists (`John 3:16, 18; 4:1`),
+  one-chapter books (`Jude 3`), `8.28` and `3 v16`, abbreviations with or
+  without dots (`Matt. 5:3`, `1Jn 1:9`), `I`/`II`, `1st`/`First`, *Song of
+  Songs*, *Revelations*.
+- **Insert style**: blockquote, Obsidian **quote callout** (`> [!quote]`),
+  or inline. Verse numbers when there's more than one verse (setting),
+  poetry a line each. A quote placed after other words goes on lines of
+  its own, with a blank line after it. While a passage loads, a ⏳ marker
+  holds its place, so you can keep typing; if the lookup fails, your
+  reference is put back.
+- Optional **trigger prefix** in settings (e.g. `+`): then only `+John 3:16`
+  is recognized, and `+Mar` also completes book names.
 
   **Copyright — read this:** ESV, NIV and NLT are copyrighted; their text is
   **not** bundled. Instead it's fetched at run time from official/licensed APIs
   with **your own key**, entered in settings:
-  - **ESV** — free key from `api.esv.org` (Crossway usage limits apply).
-  - **NLT** — key from `api.nlt.to` (the demo key `TEST` works for light use).
-  - **NIV / others** — no free public API. If you've been granted an NIV (or
-    any) Bible on `scripture.api.bible`, enter that key + Bible ID; you are
-    responsible for your own licensing.
-  - **WEB** (World English Bible, public domain) works with **no key** via
-    `bible-api.com` and is the default. You can also set `kjv`, `bbe`, etc.
+  - **ESV**: free key from `api.esv.org` (Crossway's limits: 500 verses per
+    query or half a book).
+  - **NLT**: `api.nlt.to` (the demo key `TEST` works for up to 50 verses).
+    **Tyndale closes that API on 1 January 2027** and moves the NLT to
+    API.Bible; from then on InkPages fetches the NLT through API.Bible with
+    your API.Bible key (also if api.nlt.to stops answering earlier).
+  - **NIV / others**: no free public API. If API.Bible (`api.bible`) gives
+    your key access to the NIV or another Bible, enter the key and the
+    Bible's **ID or just its abbreviation** (`NIV`); you are responsible
+    for your own licensing.
+  - **Public domain** (WEB by default) works with **no key** via
+    `bible-api.com`. Set another code for KJV, ASV, BSB, BBE, OEB… or other
+    languages.
 
-  Attribution lines required by ESV/NLT are added automatically (toggle off in
-  settings if you must).
+  The full notices are added when *Include the copyright line* is on (for
+  ESV with the link to esv.org its terms ask for). **(ESV)** and **(NLT)**
+  always follow the quotation, even with every label turned off: Crossway
+  and Tyndale require their initials with each quotation.
 
 **Export** (top strip) opens a menu:
 - **Export PDF** writes `<name> (export).pdf` next to the notebook, merging
@@ -1252,6 +1276,34 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.45.0 (Bible passages, reviewed)
+- **Wrong passages fixed**: `Isa 53` and `Is 53:5` gave **1 Samuel**;
+  `Isaiah 53:5`, `Matt. 5:3`, `Rom 8:28.`, `Song of Songs`, `First John`
+  and cross-chapter ranges weren't read at all; `Jude 3` asked for a
+  chapter 3; with API.Bible a whole chapter gave only its first verse, and
+  `John 3:16, 18` gave 16-18.
+- **NLT text fixed**: the page title “NLT API”, blank lines, the heading,
+  footnote text in the middle of the verse (“He gave3:16 Or…”) and verse
+  numbers stuck to words (“17God”) were inserted. The NLT is now read as
+  HTML: just the verses, LORD in capitals, poetry a line each.
+- **ESV**: poetry came indented with four spaces, which turns a Psalm into a
+  code block inside a quote; now a line each, no indent.
+- The same layout for every translation (verse numbers, poetry, chapter
+  changes as `4:1`), and lists/chapter ranges fetched part by part (the
+  free service refused them).
+- **In notes**: everyday words no longer take over Enter; nothing happens
+  in code, links or URLs; typing elsewhere while a passage loads no longer
+  puts it in the wrong place; a quote after other words gets its own lines.
+- **Dialog**: changing the reference after Preview then Insert gave the old
+  passage; now it fetches the new one. Live reading of the reference, book
+  choices, ✍ handwriting, translations without a key marked.
+- **API.Bible**: its current address (`rest.api.bible`), Bible by ID or
+  abbreviation, its abbreviation as the label (not the ID).
+- **NLT after 1 Jan 2027** through API.Bible (see above); ESV and NLT
+  initials always kept; quote **callout** style; clear messages (no
+  connection, key refused, not found, too many requests); a passage isn't
+  fetched twice.
 
 ### Changes in v0.44.0
 - **Property name and value suggestions**, like Obsidian's Properties

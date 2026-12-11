@@ -465,5 +465,7 @@ stay as they are.
 - [x] **Pages panel** (v0.21, replaces the overview): rendered thumbnails,
       PDF outline, tags; per-page title / insert / duplicate / move / delete.
 - [x] **Bible reference recognition** → insert verses (ESV/NLT/WEB via API; NIV
-      via licensed API.Bible). No copyrighted text bundled.
+      via licensed API.Bible). No copyrighted text bundled. *(v0.45: reviewed
+      against the live services: parser rewritten, NLT/ESV text cleaned,
+      NLT via API.Bible after api.nlt.to closes on 1 Jan 2027.)*
 - [x] **Typed text boxes** on the page; scripture inserted into a text box.
