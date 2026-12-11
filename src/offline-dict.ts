@@ -13,6 +13,7 @@
 import type { DataAdapter } from "obsidian";
 import type { DictResult, DictSense } from "./dict";
 import { baseForms, cleanWord } from "./dict";
+import { withTimeout } from "./util";
 
 export const WORDNET_URL = "https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/dictionaries/en-wordnet-3.1.ipd.gz";
 export const WORDNET_ID = "en-wordnet-3.1";
@@ -25,6 +26,8 @@ export interface OfflineDictInfo {
   count: number;
   kind: "wordnet" | "stardict";
   added: number; // ms
+  dir?: string; // its folder (v0.43.1)
+  parts?: number; // files per shard (v0.43.1)
 }
 
 // one word's entry, as stored
@@ -98,37 +101,49 @@ export function markupToText(s: string): string {
     .trim();
 }
 
-// Collects entries into shards and writes them out in pieces.
+// Collects entries into shards, then writes each shard file once. Only the
+// file operations InkPages has always used on tablets (exists, mkdir,
+// write, read, remove): appending, renaming folders and deleting whole
+// folders behave differently in Obsidian's Android app (0.43.0 stalled
+// there). Each write has a time limit, so a stall becomes a message.
+const SHARD_NAMES = Array.from({ length: SHARDS }, (_, i) => i.toString(16).padStart(2, "0"));
+const PART_CHARS = 32_000_000; // WordNet (24 M) fits in one part
+const WRITE_MS = 30_000;
+const yieldUI = () => new Promise<void>((r) => window.setTimeout(r, 0)); // let the screen update
+const partFile = (dir: string, shard: string, part: number) => `${dir}/${shard}${part ? "-" + part : ""}.txt`;
+export type Say = (msg: string) => void;
+
 class ShardWriter {
   private buf = new Map<string, string[]>();
-  private size = new Map<string, number>();
   private total = 0;
+  parts = 0; // parts written
   count = 0;
-  constructor(private adapter: DataAdapter, private dir: string) {}
-  async start() {
-    if (await this.adapter.exists(this.dir)) await this.adapter.rmdir(this.dir, true);
-    await this.adapter.mkdir(this.dir);
-  }
-  async add(key: string, entryJson: string) {
+  constructor(private adapter: DataAdapter, readonly dir: string, private say: Say) {}
+  add(key: string, entryJson: string) {
     const s = shardOf(key);
     const line = `${key}\t${entryJson}\n`;
     const b = this.buf.get(s);
     if (b) b.push(line);
     else this.buf.set(s, [line]);
-    this.size.set(s, (this.size.get(s) || 0) + line.length);
     this.total += line.length;
     this.count++;
-    if (this.total > 16_000_000) await this.flush(); // few, large writes: fast on tablets too
+  }
+  get full() {
+    return this.total > PART_CHARS;
   }
   async flush() {
-    for (const [s, lines] of this.buf) {
-      if (!lines.length) continue;
-      const p = `${this.dir}/${s}.txt`;
-      const text = lines.join("");
-      if (await this.adapter.exists(p)) await this.adapter.append(p, text);
-      else await this.adapter.write(p, text);
+    if (!this.buf.size) return;
+    const part = this.parts++;
+    const names = [...this.buf.keys()].sort();
+    for (let i = 0; i < names.length; i++) {
+      const text = this.buf.get(names[i])!.join("");
+      this.buf.delete(names[i]);
+      await withTimeout(this.adapter.write(partFile(this.dir, names[i], part), text), WRITE_MS, `saving file ${i + 1} of ${names.length} took over 30 s`);
+      if (i % 8 === 7 || i === names.length - 1) {
+        this.say(`Saving… ${i + 1} / ${names.length} files`);
+        await yieldUI();
+      }
     }
-    this.buf.clear();
     this.total = 0;
   }
 }
@@ -152,49 +167,87 @@ export class OfflineDicts {
     } catch (_) {}
     return (this.listCache = []);
   }
-  private async saveList(l: OfflineDictInfo[]) {
+  private async ensureRoot() {
     if (!(await this.adapter.exists(this.root))) await this.adapter.mkdir(this.root);
+  }
+  private async saveList(l: OfflineDictInfo[]) {
+    await this.ensureRoot();
     await this.adapter.write(this.indexPath, JSON.stringify(l, null, 1));
     this.listCache = l;
   }
   private dirOf(id: string) {
     return `${this.root}/${id.replace(/[^\w.-]+/g, "_")}`;
   }
-  async remove(id: string) {
-    const d = this.dirOf(id);
-    if (await this.adapter.exists(d)) await this.adapter.rmdir(d, true);
-    await this.saveList((await this.list()).filter((x) => x.id !== id));
-    this.shardCache.clear();
+  private dirFor(d: OfflineDictInfo) {
+    return d.dir || this.dirOf(d.id); // 0.43.0 kept no dir
   }
-  private async register(info: OfflineDictInfo) {
+  // a dictionary's files, one by one; then its (empty) folder if possible
+  private async removeFiles(dir: string, parts: number, say?: Say) {
+    if (!(await this.adapter.exists(dir))) return;
+    for (let part = 0; part < Math.max(1, parts); part++)
+      for (let i = 0; i < SHARD_NAMES.length; i++) {
+        const f = partFile(dir, SHARD_NAMES[i], part);
+        try {
+          if (await this.adapter.exists(f)) await withTimeout(this.adapter.remove(f), WRITE_MS, "removing a file took over 30 s");
+        } catch (_) {}
+        if (i % 32 === 31) {
+          say?.(`Removing old files… ${i + 1} / ${SHARD_NAMES.length}`);
+          await yieldUI();
+        }
+      }
+    try {
+      await withTimeout(this.adapter.rmdir(dir, false), 10_000, "removing a folder took over 10 s"); // an empty folder left is harmless
+    } catch (_) {}
+  }
+  async remove(id: string) {
+    const d = (await this.list()).find((x) => x.id === id);
+    await this.saveList((await this.list()).filter((x) => x.id !== id)); // out of use at once
+    this.shardCache.clear();
+    if (d) await this.removeFiles(this.dirFor(d), d.parts || 1);
+  }
+  private async register(info: OfflineDictInfo, say?: Say) {
+    const old = (await this.list()).find((x) => x.id === info.id);
     const l = (await this.list()).filter((x) => x.id !== info.id);
     // WordNet first; StarDict ones in the order they were added
     l.push(info);
     l.sort((a, b) => (a.kind === b.kind ? a.added - b.added : a.kind === "wordnet" ? -1 : 1));
     await this.saveList(l);
     this.shardCache.clear();
+    // the copy it replaces, now unused
+    if (old && this.dirFor(old) !== info.dir) await this.removeFiles(this.dirFor(old), old.parts || 1, say);
+  }
+  // a new copy goes into its own folder; the old one stays in use until
+  // the new one is complete
+  private async startInstall(id: string, say: Say): Promise<ShardWriter> {
+    await this.ensureRoot();
+    await this.removeFiles(this.dirOf(id) + ".new", 1, say); // left by 0.43.0
+    const dir = `${this.dirOf(id)}-${Date.now().toString(36)}`;
+    await this.adapter.mkdir(dir);
+    return new ShardWriter(this.adapter, dir, say);
   }
 
   // An InkPages dictionary file (.ipd.gz): a header line, then key\tentry lines.
-  async installIpd(data: ArrayBuffer, progress?: (n: number) => void): Promise<OfflineDictInfo> {
-    return this.cleanOnError(() => this.ipd(data, progress));
+  async installIpd(data: ArrayBuffer, say: Say = () => {}): Promise<OfflineDictInfo> {
+    const ref: { w?: ShardWriter } = {};
+    return this.cleanOnError(ref, () => this.ipd(data, say, ref));
   }
-  async installStarDict(ifoPath: string, progress?: (msg: string) => void): Promise<OfflineDictInfo> {
-    return this.cleanOnError(() => this.starDict(ifoPath, progress));
+  async installStarDict(ifoPath: string, say: Say = () => {}): Promise<OfflineDictInfo> {
+    const ref: { w?: ShardWriter } = {};
+    return this.cleanOnError(ref, () => this.starDict(ifoPath, say, ref));
   }
   // a failed install leaves nothing behind (and the old copy as it was)
-  private async cleanOnError<T>(f: () => Promise<T>): Promise<T> {
+  private async cleanOnError<T>(ref: { w?: ShardWriter }, f: () => Promise<T>): Promise<T> {
     try {
       return await f();
     } catch (e) {
-      try {
-        if (await this.adapter.exists(this.root))
-          for (const d of (await this.adapter.list(this.root)).folders) if (d.endsWith(".new")) await this.adapter.rmdir(d, true);
-      } catch (_) {}
+      if (ref.w)
+        try {
+          await this.removeFiles(ref.w.dir, ref.w.parts + 1);
+        } catch (_) {}
       throw e;
     }
   }
-  private async ipd(data: ArrayBuffer, progress?: (n: number) => void): Promise<OfflineDictInfo> {
+  private async ipd(data: ArrayBuffer, say: Say, ref: { w?: ShardWriter }): Promise<OfflineDictInfo> {
     const bytes = new Uint8Array(data);
     if (!isGzip(bytes)) throw new Error("the download is not a dictionary file");
     const dec = new TextDecoder("utf-8");
@@ -206,14 +259,17 @@ export class OfflineDicts {
       if (!header) {
         header = JSON.parse(line);
         if (header?.format !== "inkpages-dict" || typeof header.id !== "string") throw new Error("not an InkPages dictionary");
-        w = new ShardWriter(this.adapter, this.dirOf(header.id) + ".new");
-        await w.start();
+        w = ref.w = await this.startInstall(header.id, say);
         return;
       }
       const t = line.indexOf("\t");
       if (t <= 0) return;
-      await w!.add(line.slice(0, t), line.slice(t + 1));
-      if (progress && w!.count % 5000 === 0) progress(w!.count);
+      w!.add(line.slice(0, t), line.slice(t + 1));
+      if (w!.count % 5000 === 0) {
+        say(`Unpacking… ${w!.count.toLocaleString()} words`);
+        await yieldUI();
+      }
+      if (w!.full) await w!.flush();
     };
     try {
       for await (const chunk of gunzipChunks(bytes)) {
@@ -233,8 +289,9 @@ export class OfflineDicts {
     const writer = w as ShardWriter;
     if (header.count && writer.count !== header.count) throw new Error(`the download is incomplete (${writer.count} of ${header.count} words)`);
     await writer.flush();
-    await this.swapIn(header.id);
     const info: OfflineDictInfo = {
+      dir: writer.dir,
+      parts: writer.parts,
       id: header.id,
       name: String(header.name || header.id),
       lang: header.lang,
@@ -243,19 +300,14 @@ export class OfflineDicts {
       kind: header.id === WORDNET_ID ? "wordnet" : "stardict",
       added: Date.now(),
     };
-    await this.register(info);
+    await this.register(info, say);
     return info;
-  }
-  // the new copy replaces the old one only once it is complete
-  private async swapIn(id: string) {
-    const d = this.dirOf(id);
-    if (await this.adapter.exists(d)) await this.adapter.rmdir(d, true);
-    await this.adapter.rename(d + ".new", d);
   }
 
   // A StarDict dictionary from the vault: the .ifo file's path; the .idx
   // (or .idx.gz), .dict (or .dict.dz) and optional .syn sit next to it.
-  private async starDict(ifoPath: string, progress?: (msg: string) => void): Promise<OfflineDictInfo> {
+  private async starDict(ifoPath: string, say: Say, ref: { w?: ShardWriter }): Promise<OfflineDictInfo> {
+    const progress = say;
     const a = this.adapter;
     const base = ifoPath.replace(/\.ifo$/i, "");
     const ifo = parseIfo(await a.read(ifoPath));
@@ -278,8 +330,7 @@ export class OfflineDicts {
     const syn = synPath ? parseSyn(new Uint8Array(await a.readBinary(synPath))) : [];
 
     const id = "sd-" + slug(ifo.bookname);
-    const w = new ShardWriter(a, this.dirOf(id) + ".new");
-    await w.start();
+    const w = (ref.w = await this.startInstall(id, say));
     // definitions, read in the order they are stored (one pass through the
     // file, without unpacking it whole)
     const order = words.map((_, i) => i).sort((x, y) => words[x].off - words[y].off);
@@ -295,8 +346,10 @@ export class OfflineDicts {
           yield dictBytes;
         })();
     const flushEntries = async () => {
-      for (const [key, e] of texts) await w.add(key, JSON.stringify(e));
+      for (const [key, e] of texts) w.add(key, JSON.stringify(e));
       texts.clear();
+      if (w.full) await w.flush();
+      await yieldUI();
     };
     const consume = async (final: boolean) => {
       while (k < order.length) {
@@ -337,11 +390,12 @@ export class OfflineDicts {
       const target = words[s.i];
       const key = dictKey(s.word);
       if (!target || !key || key === dictKey(target.word)) continue;
-      await w.add(key, JSON.stringify({ w: s.word, r: [dictKey(target.word)] }));
+      w.add(key, JSON.stringify({ w: s.word, r: [dictKey(target.word)] }));
     }
     await w.flush();
-    await this.swapIn(id);
     const info: OfflineDictInfo = {
+      dir: w.dir,
+      parts: w.parts,
       id,
       name: ifo.bookname,
       lang: ifo.lang,
@@ -350,24 +404,28 @@ export class OfflineDicts {
       kind: "stardict",
       added: Date.now(),
     };
-    await this.register(info);
+    await this.register(info, say);
     return info;
   }
 
-  private async shard(id: string, key: string): Promise<string> {
-    const p = `${this.dirOf(id)}/${shardOf(key)}.txt`;
+  private async shard(d: OfflineDictInfo, key: string): Promise<string> {
+    const dir = this.dirFor(d);
+    const p = partFile(dir, shardOf(key), 0);
     const hit = this.shardCache.get(p);
     if (hit !== undefined) return hit;
     let text = "";
-    try {
-      if (await this.adapter.exists(p)) text = await this.adapter.read(p);
-    } catch (_) {}
+    for (let part = 0; part < (d.parts || 1); part++) {
+      const f = partFile(dir, shardOf(key), part);
+      try {
+        if (await this.adapter.exists(f)) text += await this.adapter.read(f);
+      } catch (_) {}
+    }
     this.shardCache.set(p, text);
     if (this.shardCache.size > 12) this.shardCache.delete(this.shardCache.keys().next().value as string);
     return text;
   }
-  private async entries(id: string, key: string): Promise<Entry[]> {
-    const text = await this.shard(id, key);
+  private async entries(d: OfflineDictInfo, key: string): Promise<Entry[]> {
+    const text = await this.shard(d, key);
     const out: Entry[] = [];
     const needle = key + "\t";
     let i = text.startsWith(needle) ? 0 : text.indexOf("\n" + needle);
@@ -394,7 +452,7 @@ export class OfflineDicts {
     const hits: DictResult[] = [];
     for (const d of dicts) {
       for (const t of tries) {
-        const found = await this.entries(d.id, t);
+        const found = await this.entries(d, t);
         if (!found.length) continue;
         const r = await this.toResult(d, found);
         if (r) {
@@ -434,7 +492,7 @@ export class OfflineDicts {
     for (const e of found) addEntry(e);
     // an irregular or other form: the base word's meanings too
     for (const b of bases)
-      for (const be of await this.entries(d.id, b)) {
+      for (const be of await this.entries(d, b)) {
         if (!ownMeaning && bases.length === 1) word = be.w;
         addEntry(be, ownMeaning || bases.length > 1 ? be.w : undefined);
       }

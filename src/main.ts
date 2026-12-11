@@ -274,32 +274,100 @@ export default class InkPagesPlugin extends Plugin {
     }
   }
 
-  async downloadEnglishDictionary(): Promise<void> {
-    const n = new Notice("Downloading the English dictionary (6.4 MB)…", 0);
+  // An offline dictionary being installed: what it is doing now (shown in
+  // a notice and in Settings), and who wants to know.
+  dictBusy: string | null = null;
+  dictWatchers = new Set<() => void>();
+  private dictStatus(msg: string | null, n?: Notice) {
+    this.dictBusy = msg;
+    if (msg && n) n.setMessage(msg);
+    for (const f of this.dictWatchers) f();
+  }
+
+  // The download, with its progress. fetch() gives the progress (GitHub
+  // allows it from any page); if it can't be used, Obsidian's requestUrl.
+  private async fetchDictionary(url: string, say: (m: string) => void): Promise<ArrayBuffer> {
+    let status = 0;
     try {
-      const r = await requestUrl({ url: this.dictUrl, method: "GET", throw: false });
+      const ctl = new AbortController();
+      let timer = window.setTimeout(() => ctl.abort(), 60_000);
+      const res = await fetch(url, { signal: ctl.signal, cache: "no-store" });
+      status = res.status;
+      if (!res.ok || !res.body) throw new Error(`the server answered ${res.status}`);
+      const total = Number(res.headers.get("content-length")) || 0;
+      const reader = res.body.getReader();
+      const parts: Uint8Array[] = [];
+      let n = 0;
+      let shown = -1;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => ctl.abort(), 60_000); // 60 s without data: give up
+        parts.push(value);
+        n += value.length;
+        const pct = total ? Math.floor((n * 100) / total) : -1;
+        if (pct !== shown) {
+          shown = pct;
+          say(total ? `Downloading… ${pct}%` : `Downloading… ${mb(n)}`);
+        }
+      }
+      window.clearTimeout(timer);
+      const out = new Uint8Array(n);
+      let o = 0;
+      for (const p of parts) {
+        out.set(p, o);
+        o += p.length;
+      }
+      return out.buffer;
+    } catch (e) {
+      if (status && status !== 200) throw e; // the server said no: requestUrl won't do better
+      say("Downloading…");
+      const r = await withTimeout(requestUrl({ url, method: "GET", throw: false }), 180_000, "the download took over 3 minutes");
       if (r.status !== 200) throw new Error(`the server answered ${r.status}`);
-      n.setMessage("Installing the English dictionary…");
-      const info = await this.dicts.installIpd(r.arrayBuffer, (k) => n.setMessage(`Installing the English dictionary… ${k.toLocaleString()} words`));
+      return r.arrayBuffer;
+    }
+  }
+
+  async downloadEnglishDictionary(): Promise<void> {
+    if (this.dictBusy) return;
+    const n = new Notice("Downloading the English dictionary (6.4 MB)…", 0);
+    const say = (m: string) => this.dictStatus(m, n);
+    const t0 = Date.now();
+    try {
+      say("Downloading…");
+      const data = await this.fetchDictionary(this.dictUrl, say);
+      const info = await this.dicts.installIpd(data, say);
       n.hide();
-      new Notice(`Offline dictionary ready: ${info.name}, ${info.count.toLocaleString()} words. Define now works without a connection.`, 8000);
+      new Notice(`Offline dictionary ready: ${info.name}, ${info.count.toLocaleString()} words (${Math.round((Date.now() - t0) / 1000)} s). Define now works without a connection.`, 8000);
     } catch (e) {
       n.hide();
       new Notice(`The English dictionary wasn't installed: ${errText(e).replace(/\.$/, "")}. Check the connection and try again.`, 12000);
       throw e;
+    } finally {
+      this.dictStatus(null);
     }
   }
 
-  async addStarDict(ifo: TFile): Promise<void> {
-    const n = new Notice(`Adding ${ifo.basename}…`, 0);
+  // a dictionary file from the vault: StarDict (.ifo, with its other files
+  // next to it) or an InkPages dictionary (.ipd.gz, e.g. downloaded by hand)
+  async addDictionaryFile(f: TFile): Promise<void> {
+    if (this.dictBusy) return;
+    const n = new Notice(`Adding ${f.name}…`, 0);
+    const say = (m: string) => this.dictStatus(m, n);
     try {
-      const info = await this.dicts.installStarDict(ifo.path, (m) => n.setMessage(m));
+      say(`Adding ${f.name}…`);
+      const info = /\.ipd\.gz$/i.test(f.name)
+        ? await this.dicts.installIpd(await this.app.vault.adapter.readBinary(f.path), say)
+        : await this.dicts.installStarDict(f.path, say);
       n.hide();
       new Notice(`Offline dictionary added: ${info.name} (${info.count.toLocaleString()} words). You can delete its files from the vault now.`, 9000);
     } catch (e) {
       n.hide();
       new Notice(`That dictionary wasn't added: ${errText(e)}`, 12000);
       throw e;
+    } finally {
+      this.dictStatus(null);
     }
   }
 
@@ -916,7 +984,7 @@ export default class InkPagesPlugin extends Plugin {
 class IfoPickerModal extends FuzzySuggestModal<TFile> {
   constructor(app: App, private files: TFile[], private onPick: (f: TFile) => void) {
     super(app);
-    this.setPlaceholder("Pick the dictionary's .ifo file…");
+    this.setPlaceholder("Pick the dictionary's .ifo (or .ipd.gz) file…");
   }
   getItems() {
     return this.files;
@@ -1555,9 +1623,24 @@ class InkPagesSettingTab extends PluginSettingTab {
     const st = this.plugin.settings;
     containerEl.createEl("h3", { text: "Dictionary" });
     const sec = containerEl.createDiv();
+    // an install running: its step, live (also after reopening Settings)
+    let busyEl: HTMLElement | null = null;
+    let wasBusy = !!this.plugin.dictBusy;
+    const watch = () => {
+      if (!sec.isConnected) return void this.plugin.dictWatchers.delete(watch);
+      const busy = this.plugin.dictBusy;
+      if (busy && busyEl) busyEl.setText(busy);
+      if (!!busy !== wasBusy) {
+        wasBusy = !!busy;
+        void draw(); // started or finished: buttons as they should be now
+      }
+    };
+    this.plugin.dictWatchers.add(watch);
     const draw = async () => {
       sec.empty();
       const dicts = await this.plugin.dicts.list();
+      const busy = this.plugin.dictBusy;
+      busyEl = busy ? sec.createDiv({ cls: "setting-item-description ip-dict-busy", text: busy }) : null;
       new Setting(sec)
         .setName("Look words up")
         .setDesc(
@@ -1582,16 +1665,16 @@ class InkPagesSettingTab extends PluginSettingTab {
             : "WordNet 3.1 (Princeton University): about 150,000 English words and phrases, with examples. A 6.4 MB download, once; about 25 MB on the device."
         )
         .addButton((b) => {
-          b.setButtonText(wn ? "Remove" : "Download");
-          if (!wn) b.setCta();
+          b.setButtonText(busy ? "Working…" : wn ? "Remove" : "Download");
+          if (!wn && !busy) b.setCta();
+          b.setDisabled(!!busy);
           b.onClick(async () => {
             b.setDisabled(true);
             try {
-              if (wn) await this.plugin.dicts.remove(wn.id);
-              else {
-                b.setButtonText("Downloading…");
-                await this.plugin.downloadEnglishDictionary();
-              }
+              if (wn) {
+                b.setButtonText("Removing…");
+                await this.plugin.dicts.remove(wn.id);
+              } else await this.plugin.downloadEnglishDictionary();
             } catch (_) {}
             void draw();
           });
@@ -1600,33 +1683,41 @@ class InkPagesSettingTab extends PluginSettingTab {
         .setName("Add a dictionary (any language)")
         .setDesc(
           "A StarDict dictionary, the format BOOX and many reading apps use: copy its files (.ifo, .idx, .dict or .dict.dz, " +
-            "and .syn if there is one) into your vault, then pick its .ifo file here. It is converted once and kept with InkPages."
+            "and .syn if there is one) into your vault, then pick its .ifo file here. It is converted once and kept with InkPages. " +
+            "The English one can be added this way too: put en-wordnet-3.1.ipd.gz (from the InkPages repository) in the vault."
         )
         .addButton((b) =>
-          b.setButtonText("Add…").onClick(() => {
-            const ifos = this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === "ifo");
-            if (!ifos.length) {
-              new Notice("No .ifo file in the vault. Copy the dictionary's files into the vault first (any folder).", 8000);
-              return;
-            }
-            new IfoPickerModal(this.app, ifos, async (f) => {
-              try {
-                await this.plugin.addStarDict(f);
-              } catch (_) {}
-              void draw();
-            }).open();
-          })
+          b
+            .setButtonText("Add…")
+            .setDisabled(!!busy)
+            .onClick(() => {
+              const files = this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === "ifo" || /\.ipd\.gz$/i.test(f.name));
+              if (!files.length) {
+                new Notice("No .ifo (or .ipd.gz) file in the vault. Copy the dictionary's files into the vault first (any folder).", 8000);
+                return;
+              }
+              new IfoPickerModal(this.app, files, async (f) => {
+                try {
+                  await this.plugin.addDictionaryFile(f);
+                } catch (_) {}
+                void draw();
+              }).open();
+            })
         );
       for (const d of dicts.filter((x) => x.id !== WORDNET_ID))
         new Setting(sec)
           .setName(d.name)
           .setDesc(`${d.count.toLocaleString()} words · added ${new Date(d.added).toLocaleDateString()}`)
           .addButton((b) =>
-            b.setButtonText("Remove").onClick(async () => {
-              b.setDisabled(true);
-              await this.plugin.dicts.remove(d.id);
-              void draw();
-            })
+            b
+              .setButtonText("Remove")
+              .setDisabled(!!busy)
+              .onClick(async () => {
+                b.setDisabled(true);
+                b.setButtonText("Removing…");
+                await this.plugin.dicts.remove(d.id);
+                void draw();
+              })
           );
     };
     void draw();

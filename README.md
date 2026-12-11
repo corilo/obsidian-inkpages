@@ -108,6 +108,7 @@ BOOX, the [InkPages Pen app](android/README.md).
   - [Bible verses](#bible-verses)
   - [On the e-ink tablet (v0.28)](#on-the-e-ink-tablet-v028)
   - [Instant ink on BOOX (InkPages Pen app)](#instant-ink-on-boox-inkpages-pen-app)
+  - [Fixes in v0.43.1 (offline dictionary on BOOX)](#fixes-in-v0431-offline-dictionary-on-boox)
   - [Offline dictionary (v0.43)](#offline-dictionary-v043)
   - [Changes in v0.42.4](#changes-in-v0424)
   - [Fixes in v0.42.3 (keyboard band on BOOX, found from a measurement photo)](#fixes-in-v0423-keyboard-band-on-boox-found-from-a-measurement-photo)
@@ -1234,6 +1235,23 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Fixes in v0.43.1 (offline dictionary on BOOX)
+- **Installing shows where it is.** On a BOOX the English dictionary did
+  install, but the screen stayed on "installing" the whole time. The work
+  now pauses regularly so the screen can redraw, and both the notice and
+  *Settings → Dictionary* show the step: *Downloading… 45%*, *Unpacking…
+  80,000 words*, *Saving… 128 / 256 files*. The settings update when it's
+  done, also if you closed and reopened them meanwhile.
+- **Only file operations InkPages has always used on tablets.** The
+  install no longer appends to files, renames folders or deletes whole
+  folders (each behaves differently in Obsidian's Android app). Each file
+  is written once, with a 30 s limit: if a step stalls, you get a message
+  saying which one instead of a wait. A dictionary installed by 0.43.0
+  keeps working; installing again tidies its files.
+- **Install from a file**: *Add…* also takes `en-wordnet-3.1.ipd.gz` put
+  in the vault by hand (from this repository's `dictionaries` folder), for
+  a tablet that can't download it.
 
 ### Offline dictionary (v0.43)
 
