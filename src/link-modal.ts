@@ -1,7 +1,9 @@
 // "Link to…" picker: a note/file in the vault, a new note, a web address, or
 // another page of this notebook. Resolves to a link target string:
 //   - vault file  -> Obsidian link text (e.g. "Photosynthesis", "Bio.ink")
-//   - new note    -> created first, then its link text
+//   - new note    -> just its name, like [[New note]] in Obsidian: the note
+//                    is made when the link is first opened (v0.44); or
+//                    created now ("Create note … now", and "Send to a note…")
 //   - URL         -> "https://…"
 //   - page        -> "#p=<page id>" (inside this notebook)
 
@@ -9,7 +11,8 @@ import { App, SuggestModal, TFile, Notice, normalizePath, prepareFuzzySearch } f
 
 type Choice =
   | { kind: "file"; file: TFile; score: number }
-  | { kind: "new"; name: string }
+  | { kind: "new"; name: string } // create the note now
+  | { kind: "unres"; name: string } // link only; the note comes when opened
   | { kind: "url"; url: string }
   | { kind: "page"; id: string; label: string };
 
@@ -20,6 +23,11 @@ export interface PickLinkOpts {
   // only Markdown notes (and a new note): for "Send to a note…", where a
   // page of this notebook or a web address makes no sense
   notesOnly?: boolean;
+}
+
+// A note name that works as a file name on every system (and in a link).
+function cleanName(s: string): string {
+  return s.replace(/[\\/:*?"<>|#^[\]]/g, " ").replace(/\s+/g, " ").trim();
 }
 
 const URL_RE = /^(https?:\/\/|www\.)\S+$/i;
@@ -99,7 +107,10 @@ export class LinkPicker extends SuggestModal<Choice> {
     out.push(...scored.slice(0, 30));
     out.push(...titled);
     const exact = files.some((f) => f.basename.toLowerCase() === q.toLowerCase());
-    if ((only || !URL_RE.test(q)) && !exact && !pm) out.push({ kind: "new", name: q });
+    if ((only || !URL_RE.test(q)) && !exact && !pm) {
+      if (!only && cleanName(q)) out.push({ kind: "unres", name: q });
+      out.push({ kind: "new", name: q });
+    }
     return out;
   }
 
@@ -108,7 +119,11 @@ export class LinkPicker extends SuggestModal<Choice> {
       el.createDiv({ text: c.file.extension === "md" ? c.file.basename : c.file.name });
       if (c.file.parent && c.file.parent.path !== "/")
         el.createDiv({ cls: "ip-lp-path", text: c.file.parent.path });
-    } else if (c.kind === "new") el.createDiv({ text: `＋ Create note “${c.name}”` });
+    } else if (c.kind === "unres") {
+      el.createDiv({ text: `🔗 Link to “${cleanName(c.name)}”` });
+      el.createDiv({ cls: "ip-lp-path", text: "No note yet: Obsidian makes it when you open the link" });
+    } else if (c.kind === "new")
+      el.createDiv({ text: this.opts.notesOnly ? `＋ Create note “${c.name}”` : `＋ Create note “${c.name}” now` });
     else if (c.kind === "url") el.createDiv({ text: `🌐 ${c.url}` });
     else el.createDiv({ text: `📄 This notebook: ${c.label}` });
   }
@@ -120,8 +135,10 @@ export class LinkPicker extends SuggestModal<Choice> {
       if (c.kind === "page") return this.resolve(`#p=${c.id}`);
       if (c.kind === "file")
         return this.resolve(this.app.metadataCache.fileToLinktext(c.file, this.opts.sourcePath, true));
+      // a link to a note that doesn't exist yet (unresolved, as in Obsidian)
+      if (c.kind === "unres") return this.resolve(cleanName(c.name));
       // new note, in Obsidian's default location for new notes
-      const name = c.name.replace(/[\\/:*?"<>|#^[\]]/g, " ").trim() || "Untitled";
+      const name = cleanName(c.name) || "Untitled";
       const parent = this.app.fileManager.getNewFileParent(this.opts.sourcePath);
       let path = normalizePath(`${parent.path === "/" ? "" : parent.path + "/"}${name}.md`);
       let n = 2;

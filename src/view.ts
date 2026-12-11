@@ -78,6 +78,7 @@ import {
 } from "./index-note";
 import { editTags } from "./tag-modal";
 import { pickLinkTarget } from "./link-modal";
+import { editProperty } from "./prop-modal";
 import {
   loadVaultImage,
   drawPageBackground,
@@ -880,6 +881,7 @@ export class InkPagesView extends TextFileView {
     this.split = new SplitPane(this.splitHost(), work);
     this.updateToolButtons();
     this.watchCompanion();
+    this.watchLinkTargets();
     await this.loadCompanionMeta();
     await this.renderPage();
     this.split.restore();
@@ -6687,25 +6689,20 @@ export class InkPagesView extends TextFileView {
     this.refreshMeta();
     new Notice(`Added #${tag}`);
   }
+  // Name and value with suggestions from the vault (v0.44); typing or ✍.
   private async addPropertyFlow() {
-    const key = await captureHandwrittenText(this.app, this.plugin, {
-      title: "Property name (e.g. subject, status)",
-      applyLabel: "Next",
+    const r = await editProperty(this.app, this.plugin, {
+      current: { ...(this.nb.props || {}) },
+      sourcePath: this.companionPath() || this.file?.path || "",
     });
-    if (!key) return;
-    const cleanKey = key.trim().replace(/\s+/g, "_");
-    const val = await captureHandwrittenText(this.app, this.plugin, {
-      title: `Value for "${cleanKey}"`,
-      applyLabel: "Set",
-    });
-    if (val === null) return;
+    if (!r) return;
     const f = await this.getCompanionFile(true);
     if (!f) {
       new Notice("Save the notebook first, then add properties.");
       return;
     }
-    const shown = await this.writeProp(f, cleanKey, val);
-    new Notice(`Set ${cleanKey}: ${shown}`);
+    const shown = await this.writeProp(f, r.key, r.value);
+    new Notice(`Set ${r.key}: ${shown}`);
   }
   // Stored as the type Obsidian knows for the property (v0.39): a number, a
   // list, a date, a checkbox… Returns the value as the chip shows it.
@@ -6724,13 +6721,14 @@ export class InkPagesView extends TextFileView {
     const f = await this.getCompanionFile(false);
     if (!f) return;
     const cur = this.app.metadataCache.getFileCache(f)?.frontmatter?.[key];
-    const val = await captureHandwrittenText(this.app, this.plugin, {
-      title: `Value for "${key}"`,
-      initial: propText(cur),
-      applyLabel: "Set",
+    const r = await editProperty(this.app, this.plugin, {
+      key,
+      value: propText(cur === true ? "true" : cur === false ? "false" : cur),
+      current: { ...(this.nb.props || {}) },
+      sourcePath: f.path,
     });
-    if (val === null) return;
-    await this.writeProp(f, key, val);
+    if (!r) return;
+    await this.writeProp(f, key, r.value);
   }
   // The index note changed (its Properties panel, another device, by hand):
   // show its tags and properties in the open notebook at once (v0.39).
@@ -6940,7 +6938,12 @@ export class InkPagesView extends TextFileView {
     };
     const linkPills = (r: HTMLElement, links: string[]) => {
       for (const t of links)
-        pill(r, "🔗 " + this.linkText(t), "ip-linkpill", () => this.openLink(t)).setAttr("aria-label", "Open " + t);
+      {
+        const el = pill(r, "🔗 " + this.linkText(t), "ip-linkpill", () => this.openLink(t));
+        const un = this.linkUnresolved(t);
+        el.toggleClass("is-unresolved", un);
+        el.setAttr("aria-label", un ? `Create and open “${this.linkText(t)}”` : "Open " + t);
+      }
     };
     for (const c of p.clips || []) {
       if (!clipActive(c)) continue;
@@ -7815,6 +7818,40 @@ export class InkPagesView extends TextFileView {
     const vy = Math.max(0, -this.pan.y / this.scale) + 40;
     return [Math.round(vx), Math.round(vy)];
   }
+  // A note was made, renamed or deleted (here, in another view of this
+  // notebook, anywhere): links to it stop or start looking unresolved.
+  private linkStateTimer: number | null = null;
+  private watchLinkTargets() {
+    const kick = () => {
+      if (this.linkStateTimer != null) window.clearTimeout(this.linkStateTimer);
+      this.linkStateTimer = window.setTimeout(() => {
+        this.linkStateTimer = null;
+        this.updateLinkStates();
+      }, 300);
+    };
+    this.app.workspace.onLayoutReady(() => {
+      this.registerEvent(this.app.vault.on("create", kick));
+      this.registerEvent(this.app.vault.on("delete", kick));
+      this.registerEvent(this.app.vault.on("rename", kick));
+    });
+  }
+  private updateLinkStates() {
+    const p = this.pageRef;
+    if (!p) return;
+    // link chips: just their look (a text box being edited is left alone)
+    for (const tb of p.texts || []) {
+      if (!tb.link) continue;
+      this.textEls.get(tb)?.querySelector(".ip-linkchip")?.toggleClass("is-unresolved", this.linkUnresolved(tb.link));
+    }
+    // tag / link pills of selections
+    if (this.clipLayer?.querySelector(".ip-linkpill")) this.renderClipLayer(p);
+  }
+  // A link to a note that doesn't exist (yet): opening it creates the note.
+  private linkUnresolved(target: string): boolean {
+    if (!target || target.startsWith("#p=") || /^https?:\/\//i.test(target)) return false;
+    const path = target.split("#")[0].split("|")[0];
+    return !!path && !this.app.metadataCache.getFirstLinkpathDest(path, this.file?.path ?? "");
+  }
   private openLink(target: string) {
     if (target.startsWith("#p=")) {
       this.pendingJump = { pageId: target.slice(3) };
@@ -7825,7 +7862,9 @@ export class InkPagesView extends TextFileView {
       window.open(target, "_blank");
       return;
     }
-    this.app.workspace.openLinkText(target, this.file?.path ?? "", true);
+    // a note that doesn't exist yet is made, as in Obsidian (in the folder
+    // set for new notes); the vault watcher above then updates the chips
+    void this.app.workspace.openLinkText(target, this.file?.path ?? "", true);
   }
   private renderLinkBox(p: Page, tb: TextBox) {
     const el = this.textLayer!.createDiv({ cls: "ip-text ip-linkbox" });
@@ -7835,6 +7874,8 @@ export class InkPagesView extends TextFileView {
     const chip = el.createDiv({ cls: "ip-linkchip" });
     chip.style.fontSize = tb.size + "px";
     chip.setText("🔗 " + (tb.text || tb.link!));
+    // a note that doesn't exist yet: faded, as Obsidian shows such links
+    chip.toggleClass("is-unresolved", this.linkUnresolved(tb.link!));
     chip.onclick = (e) => {
       e.stopPropagation();
       if (this.tool === "text") return; // in edit mode, dragging takes over

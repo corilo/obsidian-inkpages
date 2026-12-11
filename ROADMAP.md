@@ -61,6 +61,9 @@ feel like one app.
   nothing when recognition was offline; a second inserted page opened a
   second pane; the Live pictures setting now rewrites open index notes at
   once.)*
+  *(v0.44: property names and values suggested from the vault, as in the
+  Properties panel; links to notes that don't exist yet, made when opened,
+  as with `[[New note]]` in Obsidian.)*
 
 ### Phase 3 — speed & devices
 Make the feel on real hardware measurable, then fast everywhere.

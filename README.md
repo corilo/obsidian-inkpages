@@ -790,6 +790,16 @@ the correctly-named `inkpages/` folder — just unzip it into
 - **Tag the whole notebook / set a property**: *Insert → Tag this notebook…*
   and *Insert → Property…* (e.g. `subject: biology`). They go into the index
   note's frontmatter.
+- **Property suggestions** (v0.44): the property dialog works like
+  Obsidian's Properties panel. The **name** suggests the property names your
+  vault already uses, most used first, with their type (Text, List, Date…);
+  type a few letters to narrow them down. The **value** suggests the values
+  that property has in your other notes (`draft · 2 notes`), ✓/✗ for a
+  checkbox, Today / Tomorrow for a date, and notes after `[[`. For a list
+  property, each tap adds one more (comma separated). Tap a suggestion, type,
+  or **✍** to handwrite either field. On a tablet the keyboard stays down
+  until you tap a field. Tap a property chip → *Edit value…* to change it
+  with the same suggestions.
 - All of these appear in the notebook's **index note** (see *How notebooks
   live in your vault*), so they're searchable everywhere in Obsidian.
 
@@ -800,7 +810,10 @@ the correctly-named `inkpages/` folder — just unzip it into
 <p align="center"><img src="docs/img/obsidian-graph.webp" alt="The graph view with the notebook, its index note, the linked notes and the tags" width="640"></p>
 - **Link a selection of handwriting**: **Select** (lasso) → **🔗 Link** in
   the selection bar, then pick a note. The picker searches your vault
-  (fuzzy), offers **＋ Create note “…”** for a new one, accepts a web
+  (fuzzy), offers **🔗 Link to “…”** for a note that doesn't exist yet (as
+  `[[New note]]` in Obsidian: nothing is made until you open the link, then
+  Obsidian creates it in your folder for new notes) or **＋ Create note “…”
+  now**, accepts a web
   address, and `p3` (or words from a page title) links to another page of
   this notebook. The selection gets a **🔗 pill**: tap it to open the target.
   A selection can have tags *and* links. Tap its tag chip (or **⋯**) to add
@@ -814,6 +827,10 @@ the correctly-named `inkpages/` folder — just unzip it into
   the page tags under the top bar. Tap one to open it.
 - **Link boxes** (*Insert → Link to a note*) still drop a tappable link
   card on the page.
+- A link to a note that doesn't exist yet shows with a **dashed** outline
+  (Obsidian fades such links). Tap it and Obsidian makes the note and opens
+  it; the link turns solid. Such links are listed in the index note too, so
+  they appear in Obsidian's unlinked/unresolved lists and the graph.
 - Every link is written into the index note, so the target note's
   **backlinks** list the notebook (with the page), and the **graph** connects
   them.
@@ -1235,6 +1252,21 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.44.0
+- **Property name and value suggestions**, like Obsidian's Properties
+  panel: names from your vault with their type, values that property has in
+  other notes, ✓/✗ for checkboxes, Today/Tomorrow for dates, notes after
+  `[[`, several values for a list. One dialog for the name and the value
+  (it was two handwriting boxes); ✍ still handwrites either field. See
+  *Tags & properties*.
+- **Links to notes that don't exist yet.** The link picker offers
+  **🔗 Link to “…”**, which only writes the link (like typing `[[New note]]`
+  in Obsidian); the note is created the first time you open the link.
+  **＋ Create note “…” now** is still there. *Send to a note…* still creates
+  the note, since the handwriting has to go somewhere.
+- Links to missing notes look dashed, and update by themselves when the
+  note is made, renamed or deleted.
 
 ### Fixes in v0.43.1 (offline dictionary on BOOX)
 - **Installing shows where it is.** On a BOOX the English dictionary did

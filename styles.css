@@ -2815,3 +2815,72 @@
   font-weight: 600;
   padding: 6px 0;
 }
+
+/* ---- links to notes not created yet (v0.44): dashed, as Obsidian fades them ---- */
+:root body .ip-linkchip.is-unresolved,
+:root body .ip-linkpill.is-unresolved {
+  border-style: dashed;
+  text-decoration-style: dotted;
+  color: #555555;
+}
+:root body.theme-dark .ip-linkchip.is-unresolved,
+:root body.theme-dark .ip-linkpill.is-unresolved {
+  color: var(--text-muted);
+}
+
+/* ---- property dialog (v0.44) ---- */
+:root body .ip-propmodal .ip-pm-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 12px;
+}
+:root body .ip-propmodal .ip-pm-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+:root body .ip-propmodal .ip-pm-row input {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  height: 40px;
+}
+:root body .ip-propmodal .ip-pm-hw {
+  min-width: 44px;
+  height: 40px;
+  font-size: 18px;
+}
+:root body .ip-propmodal .ip-pm-type,
+:root body .ip-propmodal .ip-pm-hint,
+:root body .ip-propmodal .ip-pm-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 4px;
+}
+:root body .ip-propmodal .ip-pm-sug {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+:root body .ip-propmodal .ip-pm-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 34px;
+  height: auto;
+}
+:root body .ip-propmodal .ip-pm-chipnote {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+:root body .ip-propmodal .ip-pm-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
