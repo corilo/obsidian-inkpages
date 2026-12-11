@@ -108,6 +108,7 @@ BOOX, the [InkPages Pen app](android/README.md).
   - [Bible verses](#bible-verses)
   - [On the e-ink tablet (v0.28)](#on-the-e-ink-tablet-v028)
   - [Instant ink on BOOX (InkPages Pen app)](#instant-ink-on-boox-inkpages-pen-app)
+  - [Fixes in v0.42.3 (keyboard band on BOOX, found from a measurement photo)](#fixes-in-v0423-keyboard-band-on-boox-found-from-a-measurement-photo)
   - [Fixes in v0.42.2 (from testing on a BOOX)](#fixes-in-v0422-from-testing-on-a-boox)
   - [Fixes in v0.37.4 (with InkPages Pen 0.6.6)](#fixes-in-v0374-with-inkpages-pen-066)
   - [Fixes in v0.37.3](#fixes-in-v0373)
@@ -1229,6 +1230,21 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Fixes in v0.42.3 (keyboard band on BOOX, found from a measurement photo)
+- **No more blank band above the keyboard.** Obsidian pads the bottom of
+  every view by the screen's "safe area" (at least 32 px). On BOOX tablets
+  Android counts the open keyboard as part of that safe area, so the page
+  box did reach the keyboard, but the footer inside it stood a whole
+  keyboard height above it. InkPages now leaves no padding under its
+  footer while you type (and only the real gesture-bar inset otherwise;
+  on desktop the footer now sits on the window's edge).
+- **The ⇕ fit to keyboard tab sits on the footer's top edge.** It used to
+  hang just under the page, which on BOOX is under the keyboard's own
+  toolbar row, so you couldn't see it.
+- The keyboard measurements line also shows where the footer ends
+  (`footBot`), the padding under it (`padB`) and the safe area Obsidian
+  reports (`sab`).
 
 ### Fixes in v0.42.2 (from testing on a BOOX)
 - **The quick line no longer draws on the split view's divider.** The

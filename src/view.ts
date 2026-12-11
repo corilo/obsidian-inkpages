@@ -946,6 +946,7 @@ export class InkPagesView extends TextFileView {
       this.kbPinned = false;
       root.removeClass("ip-kb-pinned");
       for (const k of ["position", "top", "left", "width", "height", "zIndex"] as const) root.style[k] = "";
+      root.style.removeProperty("padding-bottom");
     };
     // the keyboard's height as Obsidian's app knows it (on some devices,
     // BOOX among them, the window doesn't shrink, so the visible area alone
@@ -1035,6 +1036,11 @@ export class InkPagesView extends TextFileView {
       root.style.width = `${Math.round(width)}px`;
       root.style.height = `${Math.max(200, Math.round(bottom - top))}px`;
       root.style.zIndex = "20";
+      // Obsidian pads the bottom of every view by its "safe area", and on
+      // BOOX (Android) that safe area includes the keyboard: our footer then
+      // stood a whole keyboard height above it, a blank band in between.
+      // The pinned box already ends at the keyboard: no padding under it.
+      root.style.setProperty("padding-bottom", "0px", "important");
       // a transformed parent moves "fixed" with it: correct by what it moved
       const got = root.getBoundingClientRect();
       if (Math.abs(got.top - top) > 2) root.style.top = `${Math.round(2 * top - got.top)}px`;
@@ -1114,8 +1120,12 @@ export class InkPagesView extends TextFileView {
   private placeKbGrip() {
     const g = this.kbGrip;
     if (!g) return;
+    // on the top edge of the footer, reaching up into the page: always on
+    // screen (just under the page it would sit under the keyboard's own bar)
     const r = this.contentEl.getBoundingClientRect();
-    g.style.top = `${Math.round(r.bottom)}px`;
+    const f = this.contentEl.querySelector(":scope > .ip-footer")?.getBoundingClientRect();
+    const edge = f && f.height > 0 ? f.top : r.bottom;
+    g.style.top = `${Math.round(edge - 22)}px`;
     g.style.left = `${Math.round(r.left + r.width / 2)}px`;
   }
   private showKbGrip() {
@@ -1183,7 +1193,9 @@ export class InkPagesView extends TextFileView {
     if (!this.kbDebugEl || !this.kbDebugEl.isConnected)
       this.kbDebugEl = document.body.createDiv({ cls: "ip-kb-debug" });
     const r = this.contentEl.getBoundingClientRect();
-    const d = { ...this.kbDebug, rootTop: Math.round(r.top), rootBot: Math.round(r.bottom), leafBot: Math.round(this.containerEl.getBoundingClientRect().bottom), pinned: this.kbPinned, unclipped: this.kbUnclipped.length };
+    const f = this.contentEl.querySelector(":scope > .ip-footer")?.getBoundingClientRect();
+    const sab = getComputedStyle(document.body).getPropertyValue("--safe-area-inset-bottom").trim() || "-";
+    const d = { ...this.kbDebug, rootTop: Math.round(r.top), rootBot: Math.round(r.bottom), footBot: f ? Math.round(f.bottom) : "-", padB: getComputedStyle(this.contentEl).paddingBottom, sab, leafBot: Math.round(this.containerEl.getBoundingClientRect().bottom), pinned: this.kbPinned, unclipped: this.kbUnclipped.length };
     this.kbDebugEl.setText(Object.entries(d).map(([k, v]) => `${k} ${v}`).join(" · "));
   }
   private kbFocusHandler?: () => void;

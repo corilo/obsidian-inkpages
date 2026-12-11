@@ -40,6 +40,15 @@
   --input-shadow-hover: none;
 }
 
+/* Obsidian pads the bottom of views by max(safe area, 32px); on Android the
+   safe area can include the open keyboard. Our footer is the bottom bar:
+   only the real screen inset (gesture bar) below it, nothing more. */
+:root body .view-content.inkpages-root {
+  padding-bottom: 0;
+}
+:root body.is-mobile .view-content.inkpages-root {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
 :root body .inkpages-root {
   position: relative;
   display: flex;
@@ -2620,7 +2629,7 @@
   justify-content: center;
   background: #111111;
   color: #ffffff;
-  border-radius: 0 0 8px 8px;
+  border-radius: 8px 8px 0 0;
   font-size: 14px;
   line-height: 1;
   cursor: ns-resize;
