@@ -1050,7 +1050,13 @@ export class InkPagesView extends TextFileView {
       // WebViews get even the "exact" one wrong: the grip under the page is
       // always there to drag it down (or up) to the keyboard.
       this.kbOrient = orient;
-      this.showKbGrip();
+      // the tab is optional (Settings → Show the fit to keyboard tab); a fit
+      // made with it still applies when it is hidden
+      if (st.kbGrip) this.showKbGrip();
+      else {
+        this.kbGrip?.remove();
+        this.kbGrip = null;
+      }
       this.showKbDebug();
     };
     this.kbApply = apply;
@@ -1090,6 +1096,10 @@ export class InkPagesView extends TextFileView {
   private kbOrient: "p" | "l" = "p";
   private kbBases: { w: number; h: number; leaf: number }[] = [];
   private kbApply?: () => void;
+  /** Re-fit to the keyboard now (after a keyboard setting changed). */
+  refreshKeyboardFit() {
+    this.kbApply?.();
+  }
   private kbApplied = { kh: 0, top: 0, vvBottom: 0, base: 0 };
   // Parents that would clip the pinned editor: overflow / containment off
   // while the keyboard is up, put back after.

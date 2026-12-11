@@ -82,6 +82,8 @@ interface InkPagesSettings {
   // ...or, from v0.42.2, an offset in px from the automatic keyboard top,
   // portrait (p) and landscape (l)
   kbNudge?: { p?: number; l?: number };
+  // show the "⇕ fit to keyboard" tab while typing (off: hidden)
+  kbGrip?: boolean;
   // two pages side by side when the screen is in landscape
   spreadView: boolean;
   deskColor: "auto" | "light" | "medium" | "dark";
@@ -1216,11 +1218,24 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
     new Setting(containerEl)
+      .setName("Show the fit to keyboard tab")
+      .setDesc(
+        "While you type, a ⇕ tab on top of the footer lets you drag the page's bottom to the keyboard's top " +
+          "(remembered; double-tap it for the automatic fit). Turn it on only if the page and the keyboard don't line up."
+      )
+      .addToggle((t) =>
+        t.setValue(!!this.plugin.settings.kbGrip).onChange(async (v) => {
+          this.plugin.settings.kbGrip = v;
+          await this.plugin.saveSettings();
+          for (const lf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK)) (lf.view as InkPagesView).refreshKeyboardFit?.();
+        })
+      );
+    new Setting(containerEl)
       .setName("Keyboard fit")
       .setDesc(
         this.plugin.settings.kbScale || this.plugin.settings.kbNudge
-          ? "Fitted by hand (the ⇕ grip under the page while typing). Reset to go back to the automatic fit."
-          : "Automatic. If the page doesn't reach the keyboard while typing, drag the ⇕ grip under it down to the keyboard; that is remembered."
+          ? "Fitted by hand with the ⇕ tab (applies even while the tab is hidden). Reset to go back to the automatic fit."
+          : "Automatic. If the page doesn't reach the keyboard while typing, turn on the tab above and drag it to the keyboard."
       )
       .addButton((b) =>
         b

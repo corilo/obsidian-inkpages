@@ -108,6 +108,7 @@ BOOX, the [InkPages Pen app](android/README.md).
   - [Bible verses](#bible-verses)
   - [On the e-ink tablet (v0.28)](#on-the-e-ink-tablet-v028)
   - [Instant ink on BOOX (InkPages Pen app)](#instant-ink-on-boox-inkpages-pen-app)
+  - [Changes in v0.42.4](#changes-in-v0424)
   - [Fixes in v0.42.3 (keyboard band on BOOX, found from a measurement photo)](#fixes-in-v0423-keyboard-band-on-boox-found-from-a-measurement-photo)
   - [Fixes in v0.42.2 (from testing on a BOOX)](#fixes-in-v0422-from-testing-on-a-boox)
   - [Fixes in v0.37.4 (with InkPages Pen 0.6.6)](#fixes-in-v0374-with-inkpages-pen-066)
@@ -1230,6 +1231,13 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.42.4
+- **The ⇕ fit to keyboard tab is hidden unless you want it.** Now that the
+  page fits the keyboard on its own, the tab only shows while you type if
+  *Settings → Show the fit to keyboard tab* is on. A fit you made with it
+  earlier still applies while it's hidden (*Settings → Keyboard fit →
+  Reset* clears it).
 
 ### Fixes in v0.42.3 (keyboard band on BOOX, found from a measurement photo)
 - **No more blank band above the keyboard.** Obsidian pads the bottom of
