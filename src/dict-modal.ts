@@ -29,11 +29,14 @@ export class DictModal extends Modal {
   private async run(query: string, words: string[], body: HTMLElement, foot: HTMLElement) {
     let r: DictResult | null = null;
     let offline = false;
+    let why = "";
     try {
       r = await this.lookup(query);
       if (!r && words.length > 1 && query !== words[0]) r = await this.lookup(words[0]);
-    } catch (_) {
+    } catch (e) {
       offline = true;
+      const m = e instanceof Error ? e.message : "";
+      if (m && m !== "no connection") why = m;
     }
     body.empty();
     const btn = (label: string, fn: () => void) => {
@@ -45,7 +48,7 @@ export class DictModal extends Modal {
       body.createDiv({
         cls: "ip-dict-none",
         text: offline
-          ? "No connection: the dictionary needs the internet."
+          ? why || "No connection: the dictionary needs the internet."
           : `No dictionary entry for “${cleanWord(query) || query}”.`,
       });
       btn("Search Wiktionary", () => window.open(wiki));
@@ -73,16 +76,28 @@ export class DictModal extends Modal {
     };
     const list = body.createDiv();
     render(false);
-    const more = all.length > MAX_SENSES || all.some((s) => s.defs.length > MAX_DEFS);
+    let more = all.length > MAX_SENSES || all.some((s) => s.defs.length > MAX_DEFS);
+    // free text (StarDict dictionaries): the start, then the rest on request
+    const MAX_TEXT = 900;
+    const text = r.text || "";
+    const textEl = text ? body.createDiv({ cls: "ip-dict-text" }) : null;
+    const showText = (full: boolean) => {
+      if (!textEl) return;
+      const cut = !full && text.length > MAX_TEXT ? text.lastIndexOf("\n", MAX_TEXT) : -1;
+      textEl.setText(full || text.length <= MAX_TEXT ? text : text.slice(0, cut > MAX_TEXT / 2 ? cut : MAX_TEXT) + " …");
+    };
+    showText(false);
+    if (text.length > MAX_TEXT) more = true;
     if (more) {
       const m = body.createEl("button", { cls: "ip-dict-more", text: "Show all meanings" });
       m.onclick = () => {
         render(true);
+        showText(true);
         m.remove();
       };
     }
     body.createDiv({ cls: "ip-dict-src", text: `From ${r.source}.` });
-    btn("Open in Wiktionary", () => window.open(r!.url));
+    btn(r.offline ? "Wiktionary (online)" : "Open in Wiktionary", () => window.open(r!.url));
     btn("Copy", () => this.copy(this.text));
     btn("Close", () => this.close());
   }

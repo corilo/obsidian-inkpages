@@ -1,4 +1,5 @@
-// Dictionary look-up for a selected word (online, only when you tap Define).
+// Dictionary look-up for a selected word (online, only when you tap Define;
+// offline dictionaries: offline-dict.ts).
 // English: Free Dictionary API (dictionaryapi.dev); other languages and
 // anything it doesn't know: Wiktionary's definitions (all languages, glossed
 // in English). Only the word itself is sent.
@@ -16,6 +17,8 @@ export interface DictResult {
   senses: DictSense[];
   source: string;
   url: string; // to read more
+  text?: string; // free text (offline StarDict dictionaries)
+  offline?: boolean;
 }
 
 // "Grace," -> "grace"; keeps inner apostrophes and hyphens.

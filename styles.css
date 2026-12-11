@@ -2804,3 +2804,10 @@
 :root body .ip-touch .ip-split-grip { flex-basis: 26px; }
 :root body .ip-touch .ip-split-grip::after { left: 11px; }
 :root body .ip-touch .ip-split-below .ip-split-grip::after { left: 50%; top: 11px; }
+
+/* offline dictionaries: free-text entries (StarDict) */
+.ip-dict-modal .ip-dict-text {
+  white-space: pre-wrap;
+  line-height: 1.45;
+  margin: 6px 0 10px;
+}

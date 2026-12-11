@@ -8889,7 +8889,7 @@ export class InkPagesView extends TextFileView {
   private defineSelection() {
     const text = this.selectedPdfText();
     if (!text) return;
-    new DictModal(this.app, text, (s) => void this.copyText(s, "Text")).open();
+    new DictModal(this.app, text, (s) => void this.copyText(s, "Text"), (w) => this.plugin.lookupWord(w)).open();
   }
   // A marker stroke over each line of the selected words (one undo step).
   private highlightWordSel() {

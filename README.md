@@ -108,6 +108,7 @@ BOOX, the [InkPages Pen app](android/README.md).
   - [Bible verses](#bible-verses)
   - [On the e-ink tablet (v0.28)](#on-the-e-ink-tablet-v028)
   - [Instant ink on BOOX (InkPages Pen app)](#instant-ink-on-boox-inkpages-pen-app)
+  - [Offline dictionary (v0.43)](#offline-dictionary-v043)
   - [Changes in v0.42.4](#changes-in-v0424)
   - [Fixes in v0.42.3 (keyboard band on BOOX, found from a measurement photo)](#fixes-in-v0423-keyboard-band-on-boox-found-from-a-measurement-photo)
   - [Fixes in v0.42.2 (from testing on a BOOX)](#fixes-in-v0422-from-testing-on-a-boox)
@@ -158,8 +159,10 @@ In the spirit of BOOX Notes:
   with the **pen** in **Select**. Keep holding and drag to take in more
   words. A **loop** with the lasso around printed words picks them too
   (when there's no ink of the current layer inside, so it works on an
-  empty layer). The bar above the words has **Define** (the meaning, from
-  the Free Dictionary API / Wiktionary: online, and only the word is sent),
+  empty layer). The bar above the words has **Define** (the meaning: from an
+  **offline dictionary** on the device, v0.43, see *Offline dictionary*;
+  or online from the Free Dictionary API / Wiktionary, and only the word
+  is sent),
   **Copy**, and **Highlight** (a marker stroke over the words, on the
   current layer, one undo step), **# Tag** and **🔗 Link** (v0.31.3: the
   words are highlighted and become a tagged / linked selection, like
@@ -1232,6 +1235,33 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
+### Offline dictionary (v0.43)
+
+**Define** works without a connection once you have an offline dictionary.
+*Settings → InkPages → Dictionary*:
+
+- **English offline dictionary → Download**: WordNet 3.1 (Princeton
+  University), about 150,000 English words and phrases with examples. One
+  6.4 MB download (from this repository's
+  [`dictionaries`](dictionaries/) folder), about 25 MB on the device,
+  kept in the plugin's folder. It knows irregular forms (*ran* → *run*,
+  *mice* → *mouse*) and InkPages also tries the plain form of what you
+  picked (*graces* → *grace*, *carried* → *carry*).
+- **Add a dictionary (any language)**: a **StarDict** dictionary, the
+  format BOOX and many reading apps use. Copy its files into your vault
+  (`.ifo`, `.idx`, `.dict` or `.dict.dz`, and `.syn` if there is one; any
+  folder), tap **Add…** and pick its `.ifo` file. It is converted once
+  (seconds), then you can delete the copied files. HTML and other markup
+  in its entries is shown as plain text.
+- **Look words up**: *Offline first, then online* (the default: words the
+  offline dictionaries don't have are looked up online), *Offline only*
+  (nothing is ever sent), or *Online only*.
+
+When several dictionaries have the word, Define shows each one's entry
+(WordNet first), with their names at the bottom. **Remove** deletes a
+dictionary's files. An install that fails (a cut-off download, missing
+files) leaves the dictionaries you had as they were.
+
 ### Changes in v0.42.4
 - **The ⇕ fit to keyboard tab is hidden unless you want it.** Now that the
   page fits the keyboard on its own, the tab only shows while you type if
@@ -1345,6 +1375,9 @@ screen shows what it is using.
 - **Live pictures in index notes** (v0.39, off) and **Notebook for pages
   made in notes** (v0.39, empty = one per note): see *Notes and notebooks,
   both ways*.
+- **Dictionary** (v0.43): *Look words up* (offline first / offline only /
+  online only), *English offline dictionary* (download / remove), *Add a
+  dictionary* (StarDict, any language): see *Offline dictionary*.
 - **Guide and support**: buttons for the online guide and donations.
 - **Keep each PDF notebook in its own folder** (v0.36, on) — see *PDF
   notebooks: one folder each*.

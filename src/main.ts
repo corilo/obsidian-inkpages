@@ -18,6 +18,7 @@ import {
   FuzzySuggestModal,
   Modal,
   normalizePath,
+  requestUrl,
 } from "obsidian";
 import {
   Notebook,
@@ -39,6 +40,8 @@ import { withTimeout, errText } from "./util";
 import { PenPreset, defaultPresets, sanitizePresets } from "./presets";
 import { Backups } from "./backup";
 import { DeviceCheckModal } from "./devicecheck";
+import { OfflineDicts, WORDNET_URL, WORDNET_ID } from "./offline-dict";
+import { lookupWord as lookupOnline, DictResult } from "./dict";
 
 interface InkPagesSettings {
   penColor: string;
@@ -121,6 +124,9 @@ interface InkPagesSettings {
   // live together in a folder named after the PDF
   pdfFolders: boolean;
   onlineOCR: boolean;
+  // Define: "auto" = offline dictionary first, then online; "offline" =
+  // never online; "online" = online only (v0.43)
+  dictMode?: "auto" | "offline" | "online";
   ocrLang: string;
   // read pages automatically after writing (keeps handwriting searchable)
   autoOcr: boolean;
@@ -203,6 +209,8 @@ export default class InkPagesPlugin extends Plugin {
   inkClipboard: { strokes: any[]; texts: any[] } | null = null;
   // backup copies of notebooks (S5)
   backups!: Backups;
+  dicts!: OfflineDicts;
+  dictUrl = WORDNET_URL; // where the English offline dictionary comes from
 
   // Start/stop the link to the InkPages Pen app (BOOX, Android only). It
   // follows whichever InkPages notebook is the active tab.
@@ -243,9 +251,62 @@ export default class InkPagesPlugin extends Plugin {
     }).open();
   }
 
+  // Define: the meaning of a word, from the offline dictionaries and/or
+  // online (Settings → Dictionary). Throws a message to show when it can't.
+  async lookupWord(raw: string): Promise<DictResult | null> {
+    const mode = this.settings.dictMode || "auto";
+    const have = (await this.dicts.list()).length > 0;
+    if (mode !== "online" && have) {
+      const r = await this.dicts.lookup(raw);
+      if (r || mode === "offline") return r;
+    }
+    if (mode === "offline") throw new Error("No offline dictionary yet: download one in Settings → InkPages → Dictionary.");
+    try {
+      return await lookupOnline(raw);
+    } catch (_) {
+      throw new Error(
+        have && mode === "auto"
+          ? "Not in your offline dictionary, and there is no connection to look further."
+          : have
+            ? "No connection: the online dictionary needs the internet. Your offline dictionary works without one (Settings → InkPages → Dictionary → Look words up)."
+            : "No connection: the online dictionary needs the internet. For look-ups without one, download the offline dictionary (Settings → InkPages → Dictionary)."
+      );
+    }
+  }
+
+  async downloadEnglishDictionary(): Promise<void> {
+    const n = new Notice("Downloading the English dictionary (6.4 MB)…", 0);
+    try {
+      const r = await requestUrl({ url: this.dictUrl, method: "GET", throw: false });
+      if (r.status !== 200) throw new Error(`the server answered ${r.status}`);
+      n.setMessage("Installing the English dictionary…");
+      const info = await this.dicts.installIpd(r.arrayBuffer, (k) => n.setMessage(`Installing the English dictionary… ${k.toLocaleString()} words`));
+      n.hide();
+      new Notice(`Offline dictionary ready: ${info.name}, ${info.count.toLocaleString()} words. Define now works without a connection.`, 8000);
+    } catch (e) {
+      n.hide();
+      new Notice(`The English dictionary wasn't installed: ${errText(e).replace(/\.$/, "")}. Check the connection and try again.`, 12000);
+      throw e;
+    }
+  }
+
+  async addStarDict(ifo: TFile): Promise<void> {
+    const n = new Notice(`Adding ${ifo.basename}…`, 0);
+    try {
+      const info = await this.dicts.installStarDict(ifo.path, (m) => n.setMessage(m));
+      n.hide();
+      new Notice(`Offline dictionary added: ${info.name} (${info.count.toLocaleString()} words). You can delete its files from the vault now.`, 9000);
+    } catch (e) {
+      n.hide();
+      new Notice(`That dictionary wasn't added: ${errText(e)}`, 12000);
+      throw e;
+    }
+  }
+
   async onload() {
     await this.loadSettings();
     this.backups = new Backups(this.app, this.manifest.dir || `${this.app.vault.configDir}/plugins/${this.manifest.id}`);
+    this.dicts = new OfflineDicts(this.app.vault.adapter, `${this.manifest.dir || `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/dict`);
     // Obsidian is quitting: let open notebooks finish saving first
     this.registerEvent(
       this.app.workspace.on("quit", (tasks) => {
@@ -852,6 +913,22 @@ export default class InkPagesPlugin extends Plugin {
   }
 }
 
+class IfoPickerModal extends FuzzySuggestModal<TFile> {
+  constructor(app: App, private files: TFile[], private onPick: (f: TFile) => void) {
+    super(app);
+    this.setPlaceholder("Pick the dictionary's .ifo file…");
+  }
+  getItems() {
+    return this.files;
+  }
+  getItemText(f: TFile) {
+    return f.path;
+  }
+  onChooseItem(f: TFile) {
+    this.onPick(f);
+  }
+}
+
 class PdfPickerModal extends FuzzySuggestModal<TFile> {
   constructor(
     app: App,
@@ -1359,6 +1436,8 @@ class InkPagesSettingTab extends PluginSettingTab {
         );
       });
 
+    this.renderDictionarySettings(containerEl);
+
     containerEl.createEl("h3", { text: "Handwriting recognition" });
 
     new Setting(containerEl)
@@ -1469,6 +1548,88 @@ class InkPagesSettingTab extends PluginSettingTab {
       text:
         "Tip: on your Boox, open a .ink notebook, pick a template with “＋ Page”, and write with the stylus. Use “⤓ Export PDF” to flatten everything (including imported PDF pages) into a shareable PDF.",
     });
+  }
+
+  // Dictionary (Define on a selected word): offline dictionaries (v0.43)
+  private renderDictionarySettings(containerEl: HTMLElement) {
+    const st = this.plugin.settings;
+    containerEl.createEl("h3", { text: "Dictionary" });
+    const sec = containerEl.createDiv();
+    const draw = async () => {
+      sec.empty();
+      const dicts = await this.plugin.dicts.list();
+      new Setting(sec)
+        .setName("Look words up")
+        .setDesc(
+          "Define (select a word on a page) shows its meaning. Offline: from the dictionaries below, on this device, " +
+            "nothing sent. Online: the Free Dictionary API and Wiktionary (only the word is sent)."
+        )
+        .addDropdown((d) =>
+          d
+            .addOptions({ auto: "Offline first, then online", offline: "Offline only", online: "Online only" })
+            .setValue(st.dictMode || "auto")
+            .onChange(async (v) => {
+              st.dictMode = v as "auto" | "offline" | "online";
+              await this.plugin.saveSettings();
+            })
+        );
+      const wn = dicts.find((d) => d.id === WORDNET_ID);
+      new Setting(sec)
+        .setName("English offline dictionary")
+        .setDesc(
+          wn
+            ? `Installed: ${wn.name}, ${wn.count.toLocaleString()} words and phrases, with irregular forms (ran → run). WordNet 3.1 © 2011 Princeton University.`
+            : "WordNet 3.1 (Princeton University): about 150,000 English words and phrases, with examples. A 6.4 MB download, once; about 25 MB on the device."
+        )
+        .addButton((b) => {
+          b.setButtonText(wn ? "Remove" : "Download");
+          if (!wn) b.setCta();
+          b.onClick(async () => {
+            b.setDisabled(true);
+            try {
+              if (wn) await this.plugin.dicts.remove(wn.id);
+              else {
+                b.setButtonText("Downloading…");
+                await this.plugin.downloadEnglishDictionary();
+              }
+            } catch (_) {}
+            void draw();
+          });
+        });
+      new Setting(sec)
+        .setName("Add a dictionary (any language)")
+        .setDesc(
+          "A StarDict dictionary, the format BOOX and many reading apps use: copy its files (.ifo, .idx, .dict or .dict.dz, " +
+            "and .syn if there is one) into your vault, then pick its .ifo file here. It is converted once and kept with InkPages."
+        )
+        .addButton((b) =>
+          b.setButtonText("Add…").onClick(() => {
+            const ifos = this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === "ifo");
+            if (!ifos.length) {
+              new Notice("No .ifo file in the vault. Copy the dictionary's files into the vault first (any folder).", 8000);
+              return;
+            }
+            new IfoPickerModal(this.app, ifos, async (f) => {
+              try {
+                await this.plugin.addStarDict(f);
+              } catch (_) {}
+              void draw();
+            }).open();
+          })
+        );
+      for (const d of dicts.filter((x) => x.id !== WORDNET_ID))
+        new Setting(sec)
+          .setName(d.name)
+          .setDesc(`${d.count.toLocaleString()} words · added ${new Date(d.added).toLocaleDateString()}`)
+          .addButton((b) =>
+            b.setButtonText("Remove").onClick(async () => {
+              b.setDisabled(true);
+              await this.plugin.dicts.remove(d.id);
+              void draw();
+            })
+          );
+    };
+    void draw();
   }
 
   private renderBibleSettings(containerEl: HTMLElement) {

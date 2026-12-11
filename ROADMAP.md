@@ -133,6 +133,10 @@ Make the feel on real hardware measurable, then fast everywhere.
 - [ ] **V1. Offline handwriting recognition** — recognition that works with
   no network (step 16 left it online only), so search and tags work on a
   plane and nothing leaves the device.
+- [x] **V4. Offline dictionary** — Define with no connection: English
+  WordNet 3.1 (one 6.4 MB download, irregular forms), and any StarDict
+  dictionary from the vault (any language, converted once); offline
+  first, offline only or online only. *(v0.43)*
 - [ ] **V2. Notebook lock** (step 21) — a password per notebook, with the
   `.ink` file encrypted, so it stays private in sync and backups.
 - [ ] **V3. Online only when you say so** — one page in settings listing
