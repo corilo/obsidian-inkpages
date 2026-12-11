@@ -925,10 +925,19 @@ export class InkPagesView extends TextFileView {
     const vv = window.visualViewport;
     if (!vv) return;
     const root = this.contentEl;
-    const editing = () => {
+    const focusedEditable = () => {
       const a = document.activeElement as HTMLElement | null;
       return !!a && root.contains(a) && (a.isContentEditable || a.tagName === "TEXTAREA" || a.tagName === "INPUT");
     };
+    // Some BOOX keyboards take the focus off the page while they are up:
+    // an open text box (or table cell) editor still means you are typing.
+    const openEditor = () => {
+      const stage = this.stageEl;
+      if (!stage) return false;
+      if (stage.querySelector(".ip-tbl-focus")) return true; // a table cell being edited
+      return this.tool === "text" && !!stage.querySelector('[contenteditable="true"]');
+    };
+    const editing = () => focusedEditable();
     const unpin = () => {
       this.unclip(false);
       this.kbGrip?.remove();
@@ -988,8 +997,13 @@ export class InkPagesView extends TextFileView {
       const scale = st.kbScale && st.kbScale > 0.2 && st.kbScale <= 1.5 ? st.kbScale : auto;
       const kbH = kh * scale;
       const kbTop = shrunk ? vvBottom : kbH ? Math.min(vvBottom, base - kbH) : vvBottom;
-      const kbOpen = editing() && (shrunk || kh > 0);
-      this.kbDebug = { vv: Math.round(vv.height), w: Math.round(vv.width), base: Math.round(base), ev: Math.round(this.kbEventH), room: Math.round(room), kh: Math.round(kh), scale: +scale.toFixed(3), fit: st.kbScale ? "hand" : "auto", top: Math.round(kbTop), shrunk, open: kbOpen, ih: window.innerHeight, dpr };
+      const kbOpen = (shrunk || kh > 0) && (editing() || openEditor());
+      // fitted by hand (the ⇕ grip): an offset from the automatic keyboard
+      // top, per orientation; it works whatever the device does
+      const orient = vv.width > base ? "l" : "p";
+      const nudge = kbOpen ? st.kbNudge?.[orient] ?? 0 : 0;
+      this.kbAuto = kbTop;
+      this.kbDebug = { vv: Math.round(vv.height), w: Math.round(vv.width), base: Math.round(base), ev: Math.round(this.kbEventH), room: Math.round(room), kh: Math.round(kh), scale: +scale.toFixed(3), fit: st.kbScale ? "hand" : "auto", top: Math.round(kbTop), nudge: Math.round(st.kbNudge?.[vv.width > base ? "l" : "p"] ?? 0), shrunk, open: kbOpen, focus: editing(), editor: openEditor(), ih: window.innerHeight, dpr };
       this.kbApplied = { kh, top: kbTop, vvBottom, base };
       this.showKbDebug();
       if (!kbOpen) {
@@ -1012,7 +1026,7 @@ export class InkPagesView extends TextFileView {
         width = Number(root.dataset.kbWidth);
       }
       top = Math.max(top, vv.offsetTop);
-      const bottom = kbTop;
+      const bottom = Math.max(top + 200, Math.min(Math.max(base, vvBottom), kbTop + nudge));
       this.kbPinned = true;
       root.addClass("ip-kb-pinned");
       root.style.position = "fixed";
@@ -1026,13 +1040,11 @@ export class InkPagesView extends TextFileView {
       if (Math.abs(got.top - top) > 2) root.style.top = `${Math.round(2 * top - got.top)}px`;
       // reaching below the box Obsidian left us: don't let a parent clip it
       this.unclip(bottom > leafBottom() + 2);
-      // the window didn't shrink, so the keyboard's top is an estimate: a
-      // grip at the bottom lets you drag the page down to the keyboard
-      if (!shrunk) this.showKbGrip();
-      else {
-        this.kbGrip?.remove();
-        this.kbGrip = null;
-      }
+      // The keyboard's top is a measurement or an estimate, and some BOOX
+      // WebViews get even the "exact" one wrong: the grip under the page is
+      // always there to drag it down (or up) to the keyboard.
+      this.kbOrient = orient;
+      this.showKbGrip();
       this.showKbDebug();
     };
     this.kbApply = apply;
@@ -1068,6 +1080,8 @@ export class InkPagesView extends TextFileView {
     apply();
   }
   private kbLeafObs?: ResizeObserver;
+  private kbAuto = 0; // the automatic keyboard top, before a hand fit
+  private kbOrient: "p" | "l" = "p";
   private kbBases: { w: number; h: number; leaf: number }[] = [];
   private kbApply?: () => void;
   private kbApplied = { kh: 0, top: 0, vvBottom: 0, base: 0 };
@@ -1136,8 +1150,9 @@ export class InkPagesView extends TextFileView {
         const st = this.plugin.settings;
         const a = this.kbApplied;
         if (!moved) {
-          if (ev.timeStamp - lastTap < 400 && st.kbScale) {
+          if (ev.timeStamp - lastTap < 400 && (st.kbScale || st.kbNudge)) {
             delete st.kbScale;
+            delete st.kbNudge;
             void this.plugin.saveSettings();
             new Notice("Keyboard fit: automatic again.");
             this.kbApply?.();
@@ -1146,10 +1161,9 @@ export class InkPagesView extends TextFileView {
           return;
         }
         const bottom = top + root.getBoundingClientRect().height;
-        if (a.kh > 0) {
-          st.kbScale = Math.max(0.21, Math.min(1.5, (a.base - bottom) / a.kh));
-          void this.plugin.saveSettings();
-        }
+        st.kbNudge = { ...(st.kbNudge ?? {}), [this.kbOrient]: Math.round(bottom - this.kbAuto) };
+        void this.plugin.saveSettings();
+        void a;
         this.kbApply?.();
       };
       g.addEventListener("pointermove", move);
@@ -1274,6 +1288,7 @@ export class InkPagesView extends TextFileView {
       nearPdfPage: (i) => this.nearPdfPage(i),
       pageThumb: (p, w) => this.thumbUrl(p, w),
       goTo: (i) => this.go(i),
+      changed: () => this.plugin.penHelper?.poke(),
     };
   }
 
@@ -2524,6 +2539,7 @@ export class InkPagesView extends TextFileView {
     const listen = this.tool === "eraser" && this.btnMode() === "toggle";
     if (!listen && this.tool !== "pen" && this.tool !== "highlighter") return off(`the ${this.tool} tool is selected`);
     if (this.areaPickOn) return off("drawing a lined area");
+    if (this.split?.dragging) return off("resizing the split view");
     if (this.hasSel()) return off("something is selected");
     if (document.querySelector(".modal-container, .menu, .suggestion-container")) return off("a menu or dialog is open");
     if (this.presetPopOpen() || (this.layersEl && this.layersEl.isConnected)) return off("a pen or layers panel is open");
@@ -2560,6 +2576,15 @@ export class InkPagesView extends TextFileView {
       if (c) base.ex.push(roundBox([c[0] - 6, c[1] - 6, c[2] + 6, c[3] + 6]));
     };
     over.forEach(cover);
+    // the split view's divider sits right at the page's edge: a pen that
+    // lands a little short of it must not start the quick line
+    const grip = this.split?.grip;
+    if (grip && grip.isConnected && grip.offsetParent !== null) {
+      const g = grip.getBoundingClientRect();
+      const m = 28;
+      const c = clip([g.left - m, g.top - m, g.right + m, g.bottom + m], area);
+      if (c) base.ex.push(roundBox(c));
+    }
     // the ruler and the strip along its edges: strokes there come out
     // straight, which BOOX's quick line can't do, so InkPages draws them
     if (this.ruler && this.liveCanvas) {

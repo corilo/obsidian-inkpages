@@ -79,6 +79,9 @@ interface InkPagesSettings {
   kbDebug?: boolean;
   // soft keyboard height correction fitted by hand (grip under the page)
   kbScale?: number;
+  // ...or, from v0.42.2, an offset in px from the automatic keyboard top,
+  // portrait (p) and landscape (l)
+  kbNudge?: { p?: number; l?: number };
   // two pages side by side when the screen is in landscape
   spreadView: boolean;
   deskColor: "auto" | "light" | "medium" | "dark";
@@ -1215,16 +1218,17 @@ class InkPagesSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Keyboard fit")
       .setDesc(
-        this.plugin.settings.kbScale
+        this.plugin.settings.kbScale || this.plugin.settings.kbNudge
           ? "Fitted by hand (the ⇕ grip under the page while typing). Reset to go back to the automatic fit."
           : "Automatic. If the page doesn't reach the keyboard while typing, drag the ⇕ grip under it down to the keyboard; that is remembered."
       )
       .addButton((b) =>
         b
           .setButtonText("Reset")
-          .setDisabled(!this.plugin.settings.kbScale)
+          .setDisabled(!this.plugin.settings.kbScale && !this.plugin.settings.kbNudge)
           .onClick(async () => {
             delete this.plugin.settings.kbScale;
+            delete this.plugin.settings.kbNudge;
             await this.plugin.saveSettings();
             this.display();
           })

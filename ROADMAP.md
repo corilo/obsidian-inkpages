@@ -64,14 +64,15 @@ feel like one app.
 
 ### Phase 3 — speed & devices
 Make the feel on real hardware measurable, then fast everywhere.
-- [ ] **S1. Measure on real BOOX devices** (P1 below) in every refresh mode
+- [x] **S1. Measure on real BOOX devices** (P1 below) in every refresh mode
   (Regal / Smooth / Speed / Fast / Ultrafast / X), with and without the
   InkPages Pen app; publish the numbers in the docs.
   *(v0.42: the tool is in — InkPages: Device check, a pad that measures
   samples/s, event lateness, frames, pen-down→ink, pen button / eraser end
   and palm touches per run, one run per refresh mode, as a Markdown report
-  with a GitHub issue template. Open: running it on the devices and filling
-  the README table.)*
+  with a GitHub issue template. Dec 2026: closed without measuring every
+  refresh mode: in use on a BOOX the latency is good enough with the
+  InkPages Pen app. Reports that come in still go in the README table.)*
 - [x] **S2. Sharp ink when zoomed** — draw the page canvas at screen
   resolution when zoomed in (P6 below: today it is 1240 px wide and scaled
   up, so committed ink is a little softer at high zoom).

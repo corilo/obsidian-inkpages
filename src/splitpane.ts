@@ -18,6 +18,8 @@ export interface SplitHost {
   nearPdfPage(i: number): Page | null;
   pageThumb(p: Page, width: number): Promise<string | null>;
   goTo(i: number): void;
+  // the divider was grabbed or let go (the InkPages Pen app must stop/start)
+  changed?(): void;
 }
 
 export type SplitKind = "book" | "page" | "pdf" | "note";
@@ -34,7 +36,8 @@ const stateKey = (p: string) => "inkpages-split:" + p;
 
 export class SplitPane {
   readonly el: HTMLElement;
-  private grip: HTMLElement;
+  readonly grip: HTMLElement;
+  dragging = false; // the divider is being dragged
   private bar: HTMLElement;
   private body: HTMLElement;
   private label: HTMLElement;
@@ -186,7 +189,13 @@ export class SplitPane {
       e.stopPropagation();
       e.preventDefault();
       drag = true;
-      this.grip.setPointerCapture?.(e.pointerId);
+      this.dragging = true;
+      this.host.changed?.();
+      try {
+        this.grip.setPointerCapture?.(e.pointerId);
+      } catch {
+        /* the pointer is already gone */
+      }
       this.grip.addClass("is-dragging");
     });
     this.grip.addEventListener("pointermove", (e) => {
@@ -202,6 +211,8 @@ export class SplitPane {
     const end = () => {
       if (!drag) return;
       drag = false;
+      this.dragging = false;
+      this.host.changed?.();
       this.grip.removeClass("is-dragging");
       const k = parseFloat(this.grip.dataset.size || "");
       if (k) localStorage.setItem(SIZE_KEY, String(k));

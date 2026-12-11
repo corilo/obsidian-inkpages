@@ -108,6 +108,7 @@ BOOX, the [InkPages Pen app](android/README.md).
   - [Bible verses](#bible-verses)
   - [On the e-ink tablet (v0.28)](#on-the-e-ink-tablet-v028)
   - [Instant ink on BOOX (InkPages Pen app)](#instant-ink-on-boox-inkpages-pen-app)
+  - [Fixes in v0.42.2 (from testing on a BOOX)](#fixes-in-v0422-from-testing-on-a-boox)
   - [Fixes in v0.37.4 (with InkPages Pen 0.6.6)](#fixes-in-v0374-with-inkpages-pen-066)
   - [Fixes in v0.37.3](#fixes-in-v0373)
   - [Fixes in v0.37.2](#fixes-in-v0372)
@@ -1228,6 +1229,26 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Fixes in v0.42.2 (from testing on a BOOX)
+- **The quick line no longer draws on the split view's divider.** The
+  divider sits right at the page's edge, so a pen landing a little short
+  of it started a stroke while you dragged. A strip along the divider is
+  now kept clear of the InkPages Pen app, the app stops while the divider
+  moves, and the divider is twice as wide on tablets (easier to hit).
+- **Keyboard: the ⇕ fit to keyboard tab is always there while you type.**
+  On some BOOX tablets Android shrinks the window for the keyboard but the
+  page still ended well above it (a blank band), and the tab was hidden in
+  exactly that case. Now it shows whenever the page is fitted to the
+  keyboard: drag it down to the keyboard's top and that is remembered,
+  separately for portrait and landscape; double-tap it for the automatic
+  fit again (or *Settings → Keyboard fit → Reset*).
+- A keyboard that takes the focus away from the page while it's up no
+  longer leaves the page unfitted: with the Text tool on, or a table cell
+  being edited, InkPages still treats it as typing.
+- If the automatic fit is still off on your tablet, turn on *Settings →
+  Show keyboard measurements* and send a photo of the line it shows while
+  typing.
 
 ### Fixes in v0.37.4 (with InkPages Pen 0.6.6)
 - **The pen side button erases on BOOX** (hold, or switch to the eraser) —
