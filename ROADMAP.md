@@ -292,7 +292,8 @@ stay as they are.
   box modes, "only erase this colour" filter for every mode, clear page
   (all or one colour) with confirmation, one undo step per swipe.
   v0.37: partial eraser — cuts strokes where it rubs, three sizes, one
-  undo step per swipe.)*
+  undo step per swipe. v0.46: scribble to erase with the pen — a quick
+  zig-zag over ink erases whole strokes or just the ink under it.)*
 - [x] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
   z‑order (front/back), non‑uniform resize, rotate with angle snap.
   *(v0.27: the lasso selects text boxes too. v0.28: copy / cut / paste on

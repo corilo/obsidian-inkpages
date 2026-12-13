@@ -478,6 +478,14 @@ the correctly-named `inkpages/` folder — just unzip it into
     colour filter, only boxes of that colour. Undo brings the box back
     together with the ink of the same swipe.
   - Each eraser swipe, loop, box or clear is **one undo step**.
+- **Scribble to erase** (v0.46): no need to switch to the eraser. With the
+  pen or marker, scribble quickly back and forth over ink and it's erased
+  when you lift the pen. A plain stroke still writes: only a tight zig-zag
+  that crosses existing ink erases. One undo brings it back. Text boxes are
+  never touched, and with layers only the current layer is erased.
+  *Settings → Scribble to erase* turns it off; *Scribble erases* picks
+  **whole strokes it crosses** (default) or **just the ink under the
+  scribble** (cuts strokes like the partial eraser, at its size).
   - The Erase button's icon shows the mode, and the pen's side button uses
     the same mode and colour filter.
 - **Pen button = eraser**: press and hold the stylus **side button**
@@ -1286,6 +1294,19 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.46.0 (scribble to erase)
+- **Scribble to erase**: scribble quickly back and forth over ink with the
+  pen or marker and it is erased, without switching to the eraser. A plain
+  stroke still writes; only a tight zig-zag (several sharp turns, far
+  more path than span) that crosses existing ink erases. One undo step.
+  New settings: *Scribble to erase* (on by default) and *Scribble erases*
+  (whole strokes it crosses, or just the ink under the scribble).
+- **InkPages Pen 0.6.7** (BOOX): the quick line no longer borrows another
+  app's pen. After writing in NeoReader with, say, a green marker, the
+  quick line could keep drawing that green marker, outside the page, until
+  the tablet was restarted (InkPages' finished strokes were always right).
+  See *app 0.6.7* under the InkPages Pen app. Install the new app as well.
 
 ### Changes in v0.45.0 (Bible passages, reviewed)
 - **Wrong passages fixed**: `Isa 53` and `Is 53:5` gave **1 Samuel**;
