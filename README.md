@@ -1223,6 +1223,16 @@ InkPages tells the app where the pages are and which pen you hold, so:
   to InkPages, which erases along it (within about a second; never twice).
   The app's screen shows a **Pen button** line (what BOOX reported, and
   how), and Settings → InkPages Pen → *Test* includes it.
+- app 0.6.7: **the quick line no longer borrows another app's pen**. BOOX has
+  one pen engine for the whole device; writing in NeoReader (or another
+  native app) leaves its pen — say a green marker — in that shared state, and
+  turning BOOX's raw drawing on resets the firmware's pen/style (and, on some
+  firmware, the draw area) to it. The app only re-sent InkPages' pen on a
+  page/pen change, so after such a reset the quick line kept drawing with the
+  other app's pen, outside the page, until something changed (a reboot cleared
+  it). The app now re-applies its own colour, style, width and page area after
+  every time it re-enables drawing (the area only between strokes, never
+  mid-stroke). InkPages' finished strokes were never affected.
 - app 0.6.4 / InkPages 0.35.6: the quick line no longer stays off on part
   of the page (for example the right half) while the finished stroke still
   appears. InkPages keeps the quick line off things drawn over the page
