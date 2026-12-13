@@ -84,6 +84,9 @@ interface InkPagesSettings {
   // what a scribble erases: "stroke" removes whole strokes it crosses,
   // "partial" rubs out just the ink under the scribble
   scribbleEraseMode?: "stroke" | "partial";
+  // 0.46.1: scribble to erase was on by default in 0.46.0 and erased fast
+  // handwriting; it is switched off once, then left to the user
+  scribbleOptIn?: boolean;
   // show what the soft-keyboard fix measures (troubleshooting)
   kbDebug?: boolean;
   // soft keyboard height correction fitted by hand (grip under the page)
@@ -173,7 +176,7 @@ const DEFAULTS: InkPagesSettings = {
   lastPages: {},
   penButtonErases: true,
   eraserMode: "stroke",
-  scribbleErase: true,
+  scribbleErase: false,
   scribbleEraseMode: "stroke",
   spreadView: false,
   deskColor: "auto",
@@ -751,6 +754,10 @@ export default class InkPagesPlugin extends Plugin {
       .slice(0, 8);
     if (!["stroke", "partial", "lasso", "box"].includes(this.settings.eraserMode)) this.settings.eraserMode = "stroke";
     if (this.settings.scribbleEraseMode !== "partial") this.settings.scribbleEraseMode = "stroke";
+    if (!this.settings.scribbleOptIn) {
+      this.settings.scribbleErase = false;
+      this.settings.scribbleOptIn = true;
+    }
     if (!this.settings.presets.some((p) => p.id === this.settings.activePreset))
       this.settings.activePreset = this.settings.presets[0].id;
   }
@@ -1129,12 +1136,12 @@ class InkPagesSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Scribble to erase")
       .setDesc(
-        "Without switching to the eraser, scribble quickly back and forth over your ink with the pen " +
-          "or highlighter and it is erased. A plain stroke still writes — only a tight zig-zag that " +
-          "crosses existing ink erases, and undo brings it back."
+        "Without switching to the eraser, scratch out ink with the pen or highlighter: go side to side " +
+          "across it at least three times, on top of the ink, and it is erased when you lift the pen. " +
+          "Handwriting never does that, so it still writes. Undo brings it back. Also in the Erase menu."
       )
       .addToggle((t) =>
-        t.setValue(this.plugin.settings.scribbleErase !== false).onChange(async (v) => {
+        t.setValue(this.plugin.settings.scribbleErase === true).onChange(async (v) => {
           this.plugin.settings.scribbleErase = v;
           await this.plugin.saveSettings();
         })

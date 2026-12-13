@@ -478,14 +478,16 @@ the correctly-named `inkpages/` folder — just unzip it into
     colour filter, only boxes of that colour. Undo brings the box back
     together with the ink of the same swipe.
   - Each eraser swipe, loop, box or clear is **one undo step**.
-- **Scribble to erase** (v0.46): no need to switch to the eraser. With the
-  pen or marker, scribble quickly back and forth over ink and it's erased
-  when you lift the pen. A plain stroke still writes: only a tight zig-zag
-  that crosses existing ink erases. One undo brings it back. Text boxes are
-  never touched, and with layers only the current layer is erased.
-  *Settings → Scribble to erase* turns it off; *Scribble erases* picks
-  **whole strokes it crosses** (default) or **just the ink under the
-  scribble** (cuts strokes like the partial eraser, at its size).
+- **Scribble to erase** (v0.46, off by default): no need to switch to the
+  eraser. Turn it on in the Erase menu (tap **Erase** twice → *Scribble to
+  erase with the pen*) or in Settings. Then, with the pen or marker,
+  scratch out ink **side to side** — across it at least three times, on top
+  of the ink — and it's erased when you lift the pen. Handwriting moves on
+  along the line and never does that, so it still writes, however fast.
+  A zig-zag in empty space stays ink. One undo brings it back; text boxes
+  are never touched, and with layers only the current layer is erased.
+  *Scribble erases* picks **whole strokes it crosses** (default) or **just
+  the ink under the scribble** (cuts strokes like the partial eraser).
   - The Erase button's icon shows the mode, and the pen's side button uses
     the same mode and colour filter.
 - **Pen button = eraser**: press and hold the stylus **side button**
@@ -1294,6 +1296,18 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Fixes in v0.46.1 (scribble to erase erased handwriting)
+- **Fast handwriting was taken for a scribble and erased.** 0.46.0 counted
+  sharp turns, and quick cursive (m, n, u, w) is full of them, so a word
+  written next to other text could vanish. A scribble is now a scratch-out:
+  side to side across its whole width at least three times, with at least
+  a quarter of it lying on existing ink. Tested on generated fast cursive
+  (below, touching and over old text): never erased; scratch-outs of three
+  or more passes and scribble balls: always erased.
+- **Off by default**, and switched off once on update (it was on by default
+  in 0.46.0). Turn it on in the Erase menu (tap **Erase** twice) or in
+  Settings → *Scribble to erase*. Anything it took: **Undo**.
 
 ### Changes in v0.46.0 (scribble to erase)
 - **Scribble to erase**: scribble quickly back and forth over ink with the

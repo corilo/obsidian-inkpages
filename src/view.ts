@@ -4420,11 +4420,14 @@ export class InkPagesView extends TextFileView {
     }
     return out;
   }
-  // Does this finished pen path look like a scribble (a tight back-and-forth
-  // zig-zag) rather than writing? Keep it strict: a plain stroke must still
-  // write. The caller also checks that it crosses existing ink.
+  // Does this finished pen path look like a scratch-out rather than writing?
+  // A scratch-out goes side to side across its whole width again and again;
+  // handwriting, however fast, moves on along the line, so it never crosses
+  // its own width more than once. (0.46.0 counted sharp turns instead, and
+  // fast cursive — m, n, u, w — is full of them: it erased words as written.)
+  // The caller also checks that the scribble lies on top of existing ink.
   private looksLikeScribble(pts: number[][]): boolean {
-    if (!pts || pts.length < 8) return false;
+    if (!pts || pts.length < 6) return false;
     const sc = this.liveCanvas!.width / PAGE_PX.a4.w; // 1 on A4; scales other sizes
     let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity, len = 0;
     for (let i = 0; i < pts.length; i++) {
@@ -4436,35 +4439,42 @@ export class InkPagesView extends TextFileView {
       if (y > maxy) maxy = y;
       if (i) len += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
     }
-    if (len < 140 * sc) return false; // too small to be a deliberate scribble
-    const diag = Math.hypot(maxx - minx, maxy - miny);
-    // a scribble doubles back on itself: its path is far longer than its span
-    if (diag < 1 || len / diag < 2.4) return false;
-    // count sharp direction reversals on a jitter-free version of the path
-    const step = 9 * sc;
-    const simp: number[][] = [pts[0]];
-    for (const q of pts) {
-      const last = simp[simp.length - 1];
-      if (Math.hypot(q[0] - last[0], q[1] - last[1]) >= step) simp.push(q);
+    const w = maxx - minx;
+    if (len < 140 * sc || w < 40 * sc) return false; // too small to be deliberate
+    const diag = Math.hypot(w, maxy - miny);
+    // a scratch-out doubles back on itself: its path is far longer than its span
+    if (len / diag < 2.4) return false;
+    // count runs of sideways motion that each cross at least half the width
+    // (x jitter under 4 px ignored); three = across, back and across again
+    const jit = 4 * sc;
+    const s: number[][] = [pts[0]];
+    for (const q of pts) if (Math.abs(q[0] - s[s.length - 1][0]) >= jit) s.push(q);
+    let sweeps = 0;
+    let start = s[0][0];
+    let dir = 0;
+    for (let i = 1; i < s.length; i++) {
+      const d = Math.sign(s[i][0] - s[i - 1][0]);
+      if (dir && d !== dir) {
+        if (Math.abs(s[i - 1][0] - start) >= 0.5 * w) sweeps++;
+        start = s[i - 1][0];
+      }
+      dir = d;
     }
-    let reversals = 0;
-    for (let i = 2; i < simp.length; i++) {
-      const ax = simp[i - 1][0] - simp[i - 2][0];
-      const ay = simp[i - 1][1] - simp[i - 2][1];
-      const bx = simp[i][0] - simp[i - 1][0];
-      const by = simp[i][1] - simp[i - 1][1];
-      if (ax * bx + ay * by < 0) reversals++; // turn sharper than 90°
-    }
-    return reversals >= 4;
+    if (Math.abs(s[s.length - 1][0] - start) >= 0.5 * w) sweeps++;
+    return sweeps >= 3;
   }
   private scribbleRadius() {
     const sc = this.liveCanvas!.width / PAGE_PX.a4.w;
     return this.plugin.settings.scribbleEraseMode === "partial" ? (this.plugin.settings.eraserSize || 14) * sc : 22 * sc;
   }
-  // Does the scribble path actually pass over editable ink?
-  private scribbleHitsInk(p: Page, pts: number[][]): boolean {
-    const r = this.scribbleRadius();
-    const spots = this.scribbleSpots(pts, r * 0.6);
+  // Is the scribble drawn on top of editable ink? At least a quarter of its
+  // path must lie within 10 px of ink: scratching out a word does, writing
+  // next to (or touching) other text doesn't.
+  private scribbleOnInk(p: Page, pts: number[][]): boolean {
+    const sc = this.liveCanvas!.width / PAGE_PX.a4.w;
+    const r = 10 * sc;
+    const spots = this.scribbleSpots(pts, 3 * sc);
+    if (!spots.length) return false;
     const box: Rect = [Infinity, Infinity, -Infinity, -Infinity];
     for (const q of spots) {
       box[0] = Math.min(box[0], q[0] - r);
@@ -4472,9 +4482,14 @@ export class InkPagesView extends TextFileView {
       box[2] = Math.max(box[2], q[0] + r);
       box[3] = Math.max(box[3], q[1] + r);
     }
-    for (const s of p.strokes) {
-      if (!this.canEdit(s) || !rectsOverlap(strokeBounds(s), box)) continue;
-      for (const q of spots) if (strokeHit(s, q[0], q[1], r)) return true;
+    const near = p.strokes.filter((s) => this.canEdit(s) && rectsOverlap(strokeBounds(s), box));
+    if (!near.length) return false;
+    const need = Math.ceil(spots.length * 0.25);
+    let on = 0;
+    for (let i = 0; i < spots.length; i++) {
+      const q = spots[i];
+      if (near.some((s) => strokeHit(s, q[0], q[1], r)) && ++on >= need) return true;
+      if (on + (spots.length - 1 - i) < need) return false; // can't reach it any more
     }
     return false;
   }
@@ -5382,6 +5397,20 @@ export class InkPagesView extends TextFileView {
     mode("lasso", "Area eraser — draw a loop around what to erase", "circle-dashed");
     mode("box", "Box eraser — drag a rectangle", "square-dashed");
     m.addSeparator();
+    // scribble to erase works with the pen, but is switched here with the
+    // other ways of erasing (and in Settings)
+    m.addItem((i) =>
+      i
+        .setTitle("Scribble to erase with the pen (scratch out side to side)")
+        .setIcon("pen-off")
+        .setChecked(st.scribbleErase === true)
+        .onClick(() => {
+          st.scribbleErase = st.scribbleErase !== true;
+          void this.plugin.saveSettings();
+          new Notice(st.scribbleErase ? "Scribble to erase is on: scratch out ink side to side with the pen." : "Scribble to erase is off.");
+        })
+    );
+    m.addSeparator();
     m.addItem((i) =>
       i.setTitle("Erase every colour").setIcon("palette").setChecked(!this.eraseColor).onClick(() => {
         this.eraseColor = null;
@@ -5655,10 +5684,10 @@ export class InkPagesView extends TextFileView {
     if (
       !shape &&
       !this.rulerEdge &&
-      this.plugin.settings.scribbleErase !== false &&
+      this.plugin.settings.scribbleErase === true &&
       (this.tool === "pen" || this.tool === "highlighter") &&
       this.looksLikeScribble(this.cur) &&
-      this.scribbleHitsInk(p, this.cur)
+      this.scribbleOnInk(p, this.cur)
     ) {
       const pts = this.cur;
       this.cur = [];
