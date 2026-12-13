@@ -4401,6 +4401,143 @@ export class InkPagesView extends TextFileView {
     this.tool = prev;
     this.updateToolButtons();
   }
+
+  // ---- scribble to erase ------------------------------------------------------
+  // Fill in between pen samples so a fast scribble has no gaps: points along
+  // the path at most `step` apart.
+  private scribbleSpots(pts: number[][], step: number): number[][] {
+    const out: number[][] = [];
+    if (!pts.length) return out;
+    step = Math.max(1, step);
+    out.push(pts[0]);
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const n = Math.floor(d / step);
+      for (let k = 1; k <= n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / (n + 1), a[1] + ((b[1] - a[1]) * k) / (n + 1)]);
+      out.push(b);
+    }
+    return out;
+  }
+  // Does this finished pen path look like a scribble (a tight back-and-forth
+  // zig-zag) rather than writing? Keep it strict: a plain stroke must still
+  // write. The caller also checks that it crosses existing ink.
+  private looksLikeScribble(pts: number[][]): boolean {
+    if (!pts || pts.length < 8) return false;
+    const sc = this.liveCanvas!.width / PAGE_PX.a4.w; // 1 on A4; scales other sizes
+    let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity, len = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const x = pts[i][0];
+      const y = pts[i][1];
+      if (x < minx) minx = x;
+      if (y < miny) miny = y;
+      if (x > maxx) maxx = x;
+      if (y > maxy) maxy = y;
+      if (i) len += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
+    }
+    if (len < 140 * sc) return false; // too small to be a deliberate scribble
+    const diag = Math.hypot(maxx - minx, maxy - miny);
+    // a scribble doubles back on itself: its path is far longer than its span
+    if (diag < 1 || len / diag < 2.4) return false;
+    // count sharp direction reversals on a jitter-free version of the path
+    const step = 9 * sc;
+    const simp: number[][] = [pts[0]];
+    for (const q of pts) {
+      const last = simp[simp.length - 1];
+      if (Math.hypot(q[0] - last[0], q[1] - last[1]) >= step) simp.push(q);
+    }
+    let reversals = 0;
+    for (let i = 2; i < simp.length; i++) {
+      const ax = simp[i - 1][0] - simp[i - 2][0];
+      const ay = simp[i - 1][1] - simp[i - 2][1];
+      const bx = simp[i][0] - simp[i - 1][0];
+      const by = simp[i][1] - simp[i - 1][1];
+      if (ax * bx + ay * by < 0) reversals++; // turn sharper than 90°
+    }
+    return reversals >= 4;
+  }
+  private scribbleRadius() {
+    const sc = this.liveCanvas!.width / PAGE_PX.a4.w;
+    return this.plugin.settings.scribbleEraseMode === "partial" ? (this.plugin.settings.eraserSize || 14) * sc : 22 * sc;
+  }
+  // Does the scribble path actually pass over editable ink?
+  private scribbleHitsInk(p: Page, pts: number[][]): boolean {
+    const r = this.scribbleRadius();
+    const spots = this.scribbleSpots(pts, r * 0.6);
+    const box: Rect = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const q of spots) {
+      box[0] = Math.min(box[0], q[0] - r);
+      box[1] = Math.min(box[1], q[1] - r);
+      box[2] = Math.max(box[2], q[0] + r);
+      box[3] = Math.max(box[3], q[1] + r);
+    }
+    for (const s of p.strokes) {
+      if (!this.canEdit(s) || !rectsOverlap(strokeBounds(s), box)) continue;
+      for (const q of spots) if (strokeHit(s, q[0], q[1], r)) return true;
+    }
+    return false;
+  }
+  // Treat the finished pen path as an erase gesture. Returns true if it erased
+  // anything (one undo step); false if nothing matched, so the caller can
+  // commit the stroke as ordinary ink instead.
+  private scribbleEraseAlong(p: Page, pts: number[][]): boolean {
+    if (p !== this.pageRef) return false;
+    const r = this.scribbleRadius();
+    const spots = this.scribbleSpots(pts, r * 0.5);
+    const box: Rect = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const q of spots) {
+      box[0] = Math.min(box[0], q[0] - r);
+      box[1] = Math.min(box[1], q[1] - r);
+      box[2] = Math.max(box[2], q[0] + r);
+      box[3] = Math.max(box[3], q[1] + r);
+    }
+    if (this.plugin.settings.scribbleEraseMode === "partial") {
+      // rub out just the ink under the scribble, splitting strokes
+      this.eraseBefore = null;
+      this.eraseCutCid = false;
+      let dirty: Rect | null = null;
+      for (let i = p.strokes.length - 1; i >= 0; i--) {
+        const s = p.strokes[i];
+        if (!this.canEdit(s) || !rectsOverlap(strokeBounds(s), box)) continue;
+        let pieces: number[][][] = [s.points];
+        let cut = false;
+        for (const q of spots) {
+          const next: number[][][] = [];
+          for (const pp of pieces) {
+            const c = cutStroke({ ...s, points: pp }, q[0], q[1], r);
+            if (c) (cut = true), next.push(...c);
+            else next.push(pp);
+          }
+          pieces = next;
+          if (!pieces.length) break;
+        }
+        if (!cut) continue;
+        if (!this.eraseBefore) this.eraseBefore = p.strokes.slice();
+        if (s.cid?.length) this.eraseCutCid = true;
+        dirty = unionRect(dirty, strokeBounds(s));
+        const { points: _drop, ...style } = s;
+        p.strokes.splice(i, 1, ...pieces.map((pp) => ({ ...style, points: pp } as Stroke)));
+      }
+      if (!this.eraseBefore) return false;
+      if (dirty) this.redrawInkRect(p, dirty, undefined, this.eraseCutCid);
+      this.pushCutUndo(p);
+      this.eraseCutCid = false;
+      return true;
+    }
+    // whole-stroke mode: remove every stroke the scribble crosses
+    const removed = this.removeStrokes(p, (s) => {
+      if (!this.canEdit(s) || !rectsOverlap(strokeBounds(s), box)) return false;
+      for (const q of spots) if (strokeHit(s, q[0], q[1], r)) return true;
+      return false;
+    });
+    if (!removed.length) return false;
+    let rect: Rect | null = null;
+    for (const x of removed) rect = unionRect(rect, strokeBounds(x.stroke));
+    this.redrawInkRect(p, rect, undefined, removed.some((x) => x.stroke.cid));
+    this.pushEraseUndo(p, removed);
+    return true;
+  }
   private onPointerMove(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchMove(e);
     if (this.rulerDrag?.ids.includes(e.pointerId)) return this.rulerMove(e);
@@ -5511,6 +5648,30 @@ export class InkPagesView extends TextFileView {
     if (!this.cur.length) {
       this.cur = [];
       return;
+    }
+    // Scribble to erase: a tight back-and-forth over existing ink deletes it
+    // instead of writing. Not for a snapped shape, a stroke along the ruler,
+    // or when the setting is off.
+    if (
+      !shape &&
+      !this.rulerEdge &&
+      this.plugin.settings.scribbleErase !== false &&
+      (this.tool === "pen" || this.tool === "highlighter") &&
+      this.looksLikeScribble(this.cur) &&
+      this.scribbleHitsInk(p, this.cur)
+    ) {
+      const pts = this.cur;
+      this.cur = [];
+      const fastE = this.fastOn;
+      this.fastOn = false;
+      this.clearLive(false);
+      if (this.scribbleEraseAlong(p, pts)) {
+        if (fastE) this.fastClearSoon();
+        this.showStats();
+        return;
+      }
+      // hit-test said yes but nothing was erased (rare): write it as ink
+      this.cur = pts;
     }
     const stroke: Stroke = {
       tool: this.tool === "highlighter" ? "highlighter" : "pen",

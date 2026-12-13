@@ -78,6 +78,12 @@ interface InkPagesSettings {
   eraserMode: "stroke" | "partial" | "lasso" | "box";
   // partial eraser radius, in A4 page pixels
   eraserSize?: number;
+  // scribble-to-erase: a quick back-and-forth scribble over ink with the pen
+  // (or highlighter) erases it, without switching to the eraser
+  scribbleErase?: boolean;
+  // what a scribble erases: "stroke" removes whole strokes it crosses,
+  // "partial" rubs out just the ink under the scribble
+  scribbleEraseMode?: "stroke" | "partial";
   // show what the soft-keyboard fix measures (troubleshooting)
   kbDebug?: boolean;
   // soft keyboard height correction fitted by hand (grip under the page)
@@ -167,6 +173,8 @@ const DEFAULTS: InkPagesSettings = {
   lastPages: {},
   penButtonErases: true,
   eraserMode: "stroke",
+  scribbleErase: true,
+  scribbleEraseMode: "stroke",
   spreadView: false,
   deskColor: "auto",
   scrollLock: false,
@@ -742,6 +750,7 @@ export default class InkPagesPlugin extends Plugin {
       .filter((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
       .slice(0, 8);
     if (!["stroke", "partial", "lasso", "box"].includes(this.settings.eraserMode)) this.settings.eraserMode = "stroke";
+    if (this.settings.scribbleEraseMode !== "partial") this.settings.scribbleEraseMode = "stroke";
     if (!this.settings.presets.some((p) => p.id === this.settings.activePreset))
       this.settings.activePreset = this.settings.presets[0].id;
   }
@@ -1115,6 +1124,37 @@ class InkPagesSettingTab extends PluginSettingTab {
           this.plugin.settings.shapeHold = v;
           await this.plugin.saveSettings();
         })
+      );
+
+    new Setting(containerEl)
+      .setName("Scribble to erase")
+      .setDesc(
+        "Without switching to the eraser, scribble quickly back and forth over your ink with the pen " +
+          "or highlighter and it is erased. A plain stroke still writes — only a tight zig-zag that " +
+          "crosses existing ink erases, and undo brings it back."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.scribbleErase !== false).onChange(async (v) => {
+          this.plugin.settings.scribbleErase = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Scribble erases")
+      .setDesc(
+        "What a scribble takes out. Whole strokes it crosses: the simplest and most predictable. " +
+          "Just the ink under the scribble: rubs out only the covered part, splitting strokes."
+      )
+      .addDropdown((d) =>
+        d
+          .addOption("stroke", "Whole strokes it crosses")
+          .addOption("partial", "Just the ink under the scribble")
+          .setValue(this.plugin.settings.scribbleEraseMode === "partial" ? "partial" : "stroke")
+          .onChange(async (v) => {
+            this.plugin.settings.scribbleEraseMode = v as "stroke" | "partial";
+            await this.plugin.saveSettings();
+          })
       );
 
     new Setting(containerEl)
