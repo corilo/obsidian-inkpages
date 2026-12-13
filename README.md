@@ -2,7 +2,7 @@
 
 [![Plugin version](https://img.shields.io/github/manifest-json/v/corilo/obsidian-inkpages?label=plugin&color=7c3aed)](https://github.com/corilo/obsidian-inkpages/blob/main/manifest.json)
 [![Obsidian](https://img.shields.io/github/manifest-json/minAppVersion/corilo/obsidian-inkpages?label=Obsidian&logo=obsidian&logoColor=white&color=483699)](https://obsidian.md)
-[![InkPages Pen app](https://img.shields.io/badge/InkPages_Pen-0.6.6-3ddc84?logo=android&logoColor=white)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.6.apk)
+[![InkPages Pen app](https://img.shields.io/badge/InkPages_Pen-0.6.7-3ddc84?logo=android&logoColor=white)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)
 [![E-ink ready](https://img.shields.io/badge/e--ink-ready-000000)](#why-inkpages)
 [![Tested on](https://img.shields.io/badge/tested_on-BOOX_%7C_Windows_%7C_Linux-555555)](#notes--current-limits-v01)
 [![License: MIT](https://img.shields.io/github/license/corilo/obsidian-inkpages?color=blue)](LICENSE)
@@ -1168,7 +1168,7 @@ doesn't read them.
 Obsidian on Android runs in a WebView, so the pen reaches InkPages late and
 BOOX's fast handwriting mode only exists for a few approved apps (OneNote,
 Evernote, WPS). The **InkPages Pen** app (source in `android/`; download
-[InkPages-Pen-0.6.6.apk](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.6.apk)
+[InkPages-Pen-0.6.7.apk](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)
 from this repository)
 draws the stroke straight onto the e-ink screen with BOOX's pen engine while
 you write, and InkPages' own finished stroke replaces it when you lift the pen.
