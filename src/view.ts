@@ -107,6 +107,7 @@ import { PageRangeModal, rangeLabel, notebookMarkdown, pdfPagesToPng, shareFile 
 import { SplitPane, SplitHost } from "./splitpane";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
+import { recognizerName } from "./recognize";
 import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
 import { lazyRaw, pageJson, salvageNotebook } from "./lazy";
 import { RECENT_EVERY_MS } from "./backup";
@@ -8155,14 +8156,14 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- handwriting to text (step 16) -------------------------------------------
-  // Recognition is online (Google Input Tools): ask before the first use.
+  // Recognition is online (Google or MyScript): ask before the first use.
   private ocrAllowed(then: () => void) {
     if (this.plugin.settings.onlineOCR) return then();
     new ConfirmModal(
       this.app,
       "Turn on handwriting recognition?",
-      "To read handwriting, InkPages sends the pen strokes (their points, not a picture of the page) to Google's " +
-        "handwriting recognizer over the internet. You can turn it off again in Settings → InkPages.",
+      `To read handwriting, InkPages sends the pen strokes (their points, not a picture of the page) to ${recognizerName()}'s ` +
+        "handwriting recognizer over the internet. You can turn it off again, or change recognizer, in Settings → InkPages.",
       "Turn on",
       async () => {
         this.plugin.settings.onlineOCR = true;

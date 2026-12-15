@@ -1,10 +1,9 @@
 // Handwriting to text (roadmap step 16).
 //
-// The online recognizer (recognize.ts, Google Input Tools) reads one line of
-// writing at a time, so a page or a lasso selection is first cut into lines:
-// strokes whose heights overlap belong to the same line (dots and commas join
+// Google (recognize.ts) reads one line of writing at a time, so a page or a
+// lasso selection is first cut into lines: strokes whose heights overlap belong to the same line (dots and commas join
 // the line they sit in), lines are read top to bottom, a few at a time, and
-// the results are joined with line breaks.
+// the results are joined with line breaks. MyScript reads it all at once.
 //
 // The text of a page is kept with the page (Page.ocr) together with a
 // signature of the strokes it was read from: Pages → Search and the index
@@ -12,10 +11,12 @@
 
 import { App, Modal } from "obsidian";
 import { Page, Stroke } from "./model";
-import { recognizeHandwriting } from "./recognize";
+import { recognizeHandwriting, readsWholeBlocks, RecOpts } from "./recognize";
 import { fingerprint } from "./thumbstore";
 
-type Rec = (strokes: number[][][], w: number, h: number, lang: string) => Promise<string[]>;
+type Rec = (strokes: number[][][], w: number, h: number, lang: string, opts?: RecOpts) => Promise<string[]>;
+// page coordinates are page pixels: A4 is 1240 wide = 150 per inch
+const PAGE_DPI = 150;
 
 // Handwriting: pen strokes (not highlighter, not shapes / ruler lines).
 export function writingStrokes(strokes: Stroke[]): Stroke[] {
@@ -115,6 +116,24 @@ export function groupLines(strokes: Stroke[]): Stroke[][] {
   return lines.map((L) => L.items.sort((a, b) => a.x0 - b.x0).map((x) => x.s));
 }
 
+// Strokes moved to start near (0, 0), with the size of the box around them.
+function inkBox(ss: Stroke[]): [number[][][], number, number] {
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
+  for (const s of ss)
+    for (const p of s.points) {
+      x0 = Math.min(x0, p[0]);
+      y0 = Math.min(y0, p[1]);
+      x1 = Math.max(x1, p[0]);
+      y1 = Math.max(y1, p[1]);
+    }
+  const pad = 10;
+  const ink = ss.map((s) => s.points.map((p) => [p[0] - x0 + pad, p[1] - y0 + pad]));
+  return [ink, Math.round(x1 - x0 + pad * 2), Math.round(y1 - y0 + pad * 2)];
+}
+
 // Read strokes as text (lines joined with "\n"). `onLine` reports progress.
 export async function recognizeStrokes(
   strokes: Stroke[],
@@ -122,31 +141,34 @@ export async function recognizeStrokes(
   rec: Rec = recognizeHandwriting,
   onLine?: (done: number, total: number) => void
 ): Promise<string> {
+  // MyScript reads the whole selection in one request and finds the lines
+  // itself (better: it sees the context, and it's one request, not one per line)
+  if (rec === recognizeHandwriting && readsWholeBlocks()) {
+    const ws = writingStrokes(strokes);
+    if (!ws.length) return "";
+    onLine?.(0, 1);
+    const [ink, w, h] = inkBox(ws);
+    const c = await rec(ink, w, h, lang, { dpi: PAGE_DPI });
+    onLine?.(1, 1);
+    return (c[0] || "")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l)
+      .join("\n");
+  }
   const lines = groupLines(strokes);
   const out: string[] = new Array(lines.length).fill("");
   let next = 0,
     done = 0,
-    reached = 0; // lines Google answered (with words or without)
+    reached = 0; // lines the recognizer answered (with words or without)
   let lastErr = "";
   const work = async () => {
     while (next < lines.length) {
       const k = next++;
       const ss = lines[k];
-      let x0 = Infinity,
-        y0 = Infinity,
-        x1 = -Infinity,
-        y1 = -Infinity;
-      for (const s of ss)
-        for (const p of s.points) {
-          x0 = Math.min(x0, p[0]);
-          y0 = Math.min(y0, p[1]);
-          x1 = Math.max(x1, p[0]);
-          y1 = Math.max(y1, p[1]);
-        }
-      const pad = 10;
-      const ink = ss.map((s) => s.points.map((p) => [p[0] - x0 + pad, p[1] - y0 + pad]));
+      const [ink, w, h] = inkBox(ss);
       try {
-        const c = await rec(ink, Math.round(x1 - x0 + pad * 2), Math.round(y1 - y0 + pad * 2), lang);
+        const c = await rec(ink, w, h, lang, { dpi: PAGE_DPI });
         out[k] = (c[0] || "").trim();
         reached++;
       } catch (e) {
@@ -158,7 +180,7 @@ export async function recognizeStrokes(
     }
   };
   await Promise.all([work(), work(), work()]);
-  // nothing came back at all: say why (a refusal from Google, or the network's
+  // nothing came back at all: say why (a refusal from the recognizer, or the network's
   // own error); an answer with no words is just "no text" for the caller
   if (lines.length && !reached) throw new Error(lastErr || "no answer from the recognizer (offline?)");
   return out.filter((l) => l).join("\n");

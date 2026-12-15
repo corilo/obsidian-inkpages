@@ -786,11 +786,23 @@ the correctly-named `inkpages/` folder — just unzip it into
   handwriting changed since it was last read. Setting **Keep handwriting
   searchable** does that by itself a few seconds after you stop writing on
   a page.
-- Reading is done online by Google's handwriting recognizer (the same one
-  as ✍ Handwrite for tags): the first time, InkPages asks before turning it
-  on. Only pen strokes are sent (their points, not a picture); highlighter
-  strokes and ruler / shape lines are left out. Set the language in
-  Settings → InkPages → *Recognition language*.
+- Reading is done online (the same recognizer as ✍ Handwrite for tags): the
+  first time, InkPages asks before turning it on. Only pen strokes are sent
+  (their points, not a picture); highlighter strokes and ruler / shape lines
+  are left out. Set the language in Settings → InkPages → *Recognition
+  language*.
+- **Pick the recognizer** (v0.48) in Settings → InkPages → *Recognizer*:
+  - **Google** (default): free, nothing to set up. Reads one line at a time
+    (strokes go to `inputtools.google.com`).
+  - **MyScript**: the most accurate handwriting recognizer (the one behind
+    Nebo). It reads a whole selection or page at once, so it gets the lines
+    and the context right. Strokes go to `cloud.myscript.com`. You need your
+    own keys: sign up at [developer.myscript.com](https://developer.myscript.com/),
+    create a key for the cloud (web) API, then paste the **application key**
+    and **HMAC key** into the settings and tap **Test**. The free developer
+    plan has a monthly allowance and MyScript's terms apply. The keys are kept
+    in the plugin's settings file in your vault, so they sync with it. The
+    HMAC key only signs requests on your device; it is never sent.
 
 ### Tags & properties
 - **Tag a selection of handwriting**: **Select** (lasso) a few words or a
@@ -923,7 +935,8 @@ the correctly-named `inkpages/` folder — just unzip it into
 - Recognition is **off by default**. Flip the *Online handwriting recognition*
   switch inside the box (or in settings) to use it (it also powers
   **Handwriting to text**). Note that it sends the ink you write in the box to
-  Google Input Tools. You can always just type instead.
+  the recognizer chosen in settings (Google Input Tools, or MyScript with
+  your own keys). You can always just type instead.
 
 ### Text boxes
 - **Text** (left rail) → tap an empty spot to create a box and type. While the
@@ -1303,6 +1316,21 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.48.0 (MyScript handwriting recognition)
+- **New recognizer choice: MyScript.** Settings → InkPages → *Recognizer* →
+  **MyScript (most accurate, your keys)**, paste the application key and
+  HMAC key from [developer.myscript.com](https://developer.myscript.com/),
+  tap **Test**. It reads a whole lasso selection or page in one request
+  (Google reads one line per request), so mixed line heights, slanted lines
+  and words that only make sense in context come out better. Every
+  handwriting tool uses it: Lasso → Aa Text, page and notebook reading,
+  searchable handwriting, ✍ Tag / Property. Language codes with a region
+  work too (`pt-BR`, `en-GB`); a bare code picks the usual variant (`pt` →
+  Brazilian Portuguese, `en` → US English).
+- Google stays the default: free, no setup.
+- The "Turn on handwriting recognition?" prompt and the capture box now name
+  the recognizer that will receive your strokes.
 
 ### Fixes in v0.47.1 (handwriting recognition works again)
 - **Handwriting to text always failed with "no answer from the recognizer

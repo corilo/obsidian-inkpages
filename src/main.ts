@@ -20,6 +20,7 @@ import {
   normalizePath,
   requestUrl,
 } from "obsidian";
+import { setRecognizer, testRecognizer, OcrProvider } from "./recognize";
 import {
   Notebook,
   Page,
@@ -139,6 +140,11 @@ interface InkPagesSettings {
   // never online; "online" = online only (v0.43)
   dictMode?: "auto" | "offline" | "online";
   ocrLang: string;
+  // which online recognizer: Google (free, no setup) or MyScript (the user's
+  // own keys from developer.myscript.com) (v0.48)
+  ocrProvider?: OcrProvider;
+  myscriptAppKey?: string;
+  myscriptHmacKey?: string;
   // read pages automatically after writing (keeps handwriting searchable)
   autoOcr: boolean;
   snapToGrid: boolean;
@@ -199,6 +205,9 @@ const DEFAULTS: InkPagesSettings = {
   pdfFolders: true,
   onlineOCR: false,
   ocrLang: "en",
+  ocrProvider: "google",
+  myscriptAppKey: "",
+  myscriptHmacKey: "",
   autoOcr: false,
   snapToGrid: true,
   bibleEnabled: true,
@@ -762,9 +771,16 @@ export default class InkPagesPlugin extends Plugin {
     }
     if (!this.settings.presets.some((p) => p.id === this.settings.activePreset))
       this.settings.activePreset = this.settings.presets[0].id;
+    if (this.settings.ocrProvider !== "myscript") this.settings.ocrProvider = "google";
+    this.applyRecognizer();
   }
   async saveSettings() {
+    this.applyRecognizer();
     await this.saveData(this.settings);
+  }
+  private applyRecognizer() {
+    const s = this.settings;
+    setRecognizer({ provider: s.ocrProvider || "google", myscriptAppKey: s.myscriptAppKey, myscriptHmacKey: s.myscriptHmacKey });
   }
 
   // ---- last page per notebook --------------------------------------------------
@@ -1566,7 +1582,7 @@ class InkPagesSettingTab extends PluginSettingTab {
       .setDesc(
         "Turns handwriting into text: Handwriting to text (lasso Aa Text, ⋯ menu, commands) " +
           "and the ✍ Tag / ✍ Property tools. When on, the pen strokes being read (their points, " +
-          "not a picture) are sent to Google Input Tools over the network. Off by default."
+          "not a picture) are sent over the network to the recognizer chosen below. Off by default."
       )
       .addToggle((t) =>
         t.setValue(this.plugin.settings.onlineOCR).onChange(async (v) => {
@@ -1575,9 +1591,71 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
+    const st = this.plugin.settings;
+    new Setting(containerEl)
+      .setName("Recognizer")
+      .setDesc(
+        "Google: free, nothing to set up, reads one line at a time (inputtools.google.com). " +
+          "MyScript: more accurate, reads whole pages at once, needs your own keys (cloud.myscript.com)."
+      )
+      .addDropdown((d) =>
+        d
+          .addOption("google", "Google (free, no setup)")
+          .addOption("myscript", "MyScript (most accurate, your keys)")
+          .setValue(st.ocrProvider || "google")
+          .onChange(async (v) => {
+            st.ocrProvider = v === "myscript" ? "myscript" : "google";
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+    if (st.ocrProvider === "myscript") {
+      const keyDesc = createFragment((f) => {
+        f.appendText("Sign up at ");
+        f.createEl("a", { text: "developer.myscript.com", href: "https://developer.myscript.com/" });
+        f.appendText(
+          ", create a key for the cloud (web) API, and paste its application key and HMAC key here. " +
+            "The free developer plan has a monthly allowance; MyScript's terms apply. " +
+            "The keys are kept in this plugin's settings file in your vault, so they sync with it."
+        );
+      });
+      new Setting(containerEl).setName("MyScript application key").setDesc(keyDesc).addText((t) => {
+        t.inputEl.type = "password";
+        t.setPlaceholder("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
+          .setValue(st.myscriptAppKey || "")
+          .onChange(async (v) => {
+            st.myscriptAppKey = v.trim();
+            await this.plugin.saveSettings();
+          });
+      });
+      new Setting(containerEl)
+        .setName("MyScript HMAC key")
+        .setDesc("Used to sign each request on this device; it is never sent itself.")
+        .addText((t) => {
+          t.inputEl.type = "password";
+          t.setValue(st.myscriptHmacKey || "").onChange(async (v) => {
+            st.myscriptHmacKey = v.trim();
+            await this.plugin.saveSettings();
+          });
+        })
+        .addButton((b) =>
+          b.setButtonText("Test").onClick(async () => {
+            b.setDisabled(true);
+            try {
+              const r = await testRecognizer(st.ocrLang || "en");
+              new Notice(r ? `MyScript works: it read “${r}”.` : "MyScript answered, but read no text.");
+            } catch (e) {
+              new Notice(`MyScript test failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
+            } finally {
+              b.setDisabled(false);
+            }
+          })
+        );
+    }
+
     new Setting(containerEl)
       .setName("Recognition language")
-      .setDesc("Language code for recognition, e.g. en, es, fr, de, zh, ja.")
+      .setDesc("Language code for recognition, e.g. en, es, fr, de, zh, ja (or with a region: pt-BR, en-GB).")
       .addText((t) =>
         t
           .setValue(this.plugin.settings.ocrLang)
