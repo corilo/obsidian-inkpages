@@ -126,7 +126,8 @@ export async function recognizeStrokes(
   const out: string[] = new Array(lines.length).fill("");
   let next = 0,
     done = 0,
-    answered = 0;
+    reached = 0; // lines Google answered (with words or without)
+  let lastErr = "";
   const work = async () => {
     while (next < lines.length) {
       const k = next++;
@@ -147,16 +148,19 @@ export async function recognizeStrokes(
       try {
         const c = await rec(ink, Math.round(x1 - x0 + pad * 2), Math.round(y1 - y0 + pad * 2), lang);
         out[k] = (c[0] || "").trim();
-        if (c.length) answered++;
-      } catch (_) {
+        reached++;
+      } catch (e) {
         out[k] = "";
+        lastErr = e instanceof Error ? e.message : String(e);
       }
       done++;
       onLine?.(done, lines.length);
     }
   };
   await Promise.all([work(), work(), work()]);
-  if (lines.length && !answered) throw new Error("no answer from the recognizer (offline?)");
+  // nothing came back at all: say why (a refusal from Google, or the network's
+  // own error); an answer with no words is just "no text" for the caller
+  if (lines.length && !reached) throw new Error(lastErr || "no answer from the recognizer (offline?)");
   return out.filter((l) => l).join("\n");
 }
 

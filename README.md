@@ -1304,6 +1304,18 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
+### Fixes in v0.47.1 (handwriting recognition works again)
+- **Handwriting to text always failed with "no answer from the recognizer
+  (offline?)", even online.** Google renamed its handwriting input method:
+  the name InkPages asked for (`en-t-i0-handwriting`) is now refused with
+  `INVALID_INPUT_METHOD_NAME`. InkPages now asks for `en-t-i0-handwrit`
+  (your *Recognition language* still applies), and falls back to Google's
+  older request form if a language code is refused. Lasso → Aa Text, page
+  and notebook reading, searchable handwriting and the ✍ Tag / Property
+  tools all work again.
+- When Google does refuse, the message now says what it answered instead
+  of guessing "offline?".
+
 ### Changes in v0.47.0 (handwriting to text, into the note)
 - **Lasso → Aa Text** has a new tick box, **Also add the text to
   Notebook.md**: with whichever button you pick (Copy, Add as text box,

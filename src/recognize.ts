@@ -6,6 +6,8 @@
 
 import { requestUrl } from "obsidian";
 
+const BASE = "https://inputtools.google.com/request";
+
 // strokes: array of strokes; each stroke is an array of [x, y] points.
 export async function recognizeHandwriting(
   strokes: number[][][],
@@ -37,22 +39,37 @@ export async function recognizeHandwriting(
     ],
   };
 
-  const res = await requestUrl({
-    url: `https://inputtools.google.com/request?itc=${lang}-t-i0-handwriting&app=mobilesearch`,
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    throw: false,
-  });
-
-  try {
-    const data = res.json;
+  // Google's handwriting input method is "<lang>-t-i0-handwrit": the
+  // "<lang>-t-i0-handwriting" name InkPages used is refused now (the answer is
+  // ["INVALID_INPUT_METHOD_NAME"], so every reading failed as "offline?").
+  // The older ime=handwriting form is the fallback for a language code the
+  // first one refuses (it reads, but ignores the language).
+  const req = body.requests[0];
+  const tries = [
+    { url: `${BASE}?itc=${encodeURIComponent(lang)}-t-i0-handwrit&app=mobilesearch`, body },
+    { url: `${BASE}?ime=handwriting&app=mobilesearch&cs=1&oe=UTF-8`, body: { ...body, requests: [{ ...req, language: lang }] } },
+  ];
+  let why = "";
+  for (const tr of tries) {
+    const res = await requestUrl({
+      url: tr.url,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(tr.body),
+      throw: false,
+    });
+    let data: any = null;
+    try {
+      data = res.json;
+    } catch (_) {
+      /* not JSON */
+    }
     if (Array.isArray(data) && data[0] === "SUCCESS") {
       const cands = data[1]?.[0]?.[1];
-      if (Array.isArray(cands)) return cands as string[];
+      return Array.isArray(cands) ? (cands as string[]) : [];
     }
-  } catch (_) {
-    /* ignore parse errors */
+    why = res.status !== 200 ? `HTTP ${res.status}` : Array.isArray(data) && typeof data[0] === "string" ? data[0] : "unexpected answer";
   }
-  return [];
+  // reached Google, but it said no: say what it said (not "offline?")
+  throw new Error(`the recognizer refused the request (${why})`);
 }
