@@ -1,12 +1,13 @@
 {
   "name": "inkpages",
-  "version": "0.48.0",
+  "version": "0.48.1",
   "description": "Boox-style handwriting + PDF notes for Obsidian",
   "main": "main.js",
   "scripts": {
     "assets": "node scripts/copy-assets.mjs",
     "dev": "node esbuild.config.mjs",
-    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production"
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "lint": "eslint ."
   },
   "keywords": [
     "obsidian",
@@ -18,11 +19,14 @@
   "author": "Yuri Corilo",
   "license": "MIT",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/node": "^20.11.0",
-    "builtin-modules": "^3.3.0",
     "esbuild": "0.20.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "^1.5.7",
-    "typescript": "^5.4.5"
+    "typescript": "^5.4.5",
+    "typescript-eslint": "^8.76.0"
   },
   "dependencies": {
     "pdf-lib": "^1.17.1",

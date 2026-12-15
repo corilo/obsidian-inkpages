@@ -136,7 +136,7 @@ class ShardWriter {
     const part = this.parts++;
     const names = [...this.buf.keys()].sort();
     for (let i = 0; i < names.length; i++) {
-      const text = this.buf.get(names[i])!.join("");
+      const text = this.buf.get(names[i]).join("");
       this.buf.delete(names[i]);
       await withTimeout(this.adapter.write(partFile(this.dir, names[i], part), text), WRITE_MS, `saving file ${i + 1} of ${names.length} took over 30 s`);
       if (i % 8 === 7 || i === names.length - 1) {
@@ -164,7 +164,9 @@ export class OfflineDicts {
         const j = JSON.parse(await this.adapter.read(this.indexPath));
         if (Array.isArray(j)) return (this.listCache = j.filter((d) => d && typeof d.id === "string"));
       }
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     return (this.listCache = []);
   }
   private async ensureRoot() {
@@ -189,7 +191,9 @@ export class OfflineDicts {
         const f = partFile(dir, SHARD_NAMES[i], part);
         try {
           if (await this.adapter.exists(f)) await withTimeout(this.adapter.remove(f), WRITE_MS, "removing a file took over 30 s");
-        } catch (_) {}
+        } catch (_) {
+          /* ignore */
+        }
         if (i % 32 === 31) {
           say?.(`Removing old files… ${i + 1} / ${SHARD_NAMES.length}`);
           await yieldUI();
@@ -197,7 +201,9 @@ export class OfflineDicts {
       }
     try {
       await withTimeout(this.adapter.rmdir(dir, false), 10_000, "removing a folder took over 10 s"); // an empty folder left is harmless
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
   }
   async remove(id: string) {
     const d = (await this.list()).find((x) => x.id === id);
@@ -243,7 +249,9 @@ export class OfflineDicts {
       if (ref.w)
         try {
           await this.removeFiles(ref.w.dir, ref.w.parts + 1);
-        } catch (_) {}
+        } catch (_) {
+          /* ignore */
+        }
       throw e;
     }
   }
@@ -264,12 +272,12 @@ export class OfflineDicts {
       }
       const t = line.indexOf("\t");
       if (t <= 0) return;
-      w!.add(line.slice(0, t), line.slice(t + 1));
-      if (w!.count % 5000 === 0) {
-        say(`Unpacking… ${w!.count.toLocaleString()} words`);
+      w.add(line.slice(0, t), line.slice(t + 1));
+      if (w.count % 5000 === 0) {
+        say(`Unpacking… ${w.count.toLocaleString()} words`);
         await yieldUI();
       }
-      if (w!.full) await w!.flush();
+      if (w.full) await w.flush();
     };
     try {
       for await (const chunk of gunzipChunks(bytes)) {
@@ -286,7 +294,7 @@ export class OfflineDicts {
     rest += dec.decode();
     await take(rest);
     if (!header || !w) throw new Error("the dictionary file is empty");
-    const writer = w as ShardWriter;
+    const writer = w;
     if (header.count && writer.count !== header.count) throw new Error(`the download is incomplete (${writer.count} of ${header.count} words)`);
     await writer.flush();
     const info: OfflineDictInfo = {
@@ -418,7 +426,9 @@ export class OfflineDicts {
       const f = partFile(dir, shardOf(key), part);
       try {
         if (await this.adapter.exists(f)) text += await this.adapter.read(f);
-      } catch (_) {}
+      } catch (_) {
+        /* ignore */
+      }
     }
     this.shardCache.set(p, text);
     if (this.shardCache.size > 12) this.shardCache.delete(this.shardCache.keys().next().value as string);
@@ -434,7 +444,9 @@ export class OfflineDicts {
       const end = text.indexOf("\n", start);
       try {
         out.push(JSON.parse(text.slice(start, end < 0 ? undefined : end)));
-      } catch (_) {}
+      } catch (_) {
+        /* ignore */
+      }
       i = text.indexOf("\n" + needle, start);
     }
     return out;

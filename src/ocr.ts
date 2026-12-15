@@ -226,7 +226,7 @@ export class OcrResultModal extends Modal {
       cb.checked = this.option.checked;
       lab.appendText(" " + this.option.label);
       const opt = this.option;
-      cb.onchange = () => opt.save?.(cb!.checked);
+      cb.onchange = () => opt.save?.(cb.checked);
     }
     const row = contentEl.createDiv({ cls: "ip-ocr-btns" });
     row.createEl("button", { text: "Close" }).onclick = () => this.close();

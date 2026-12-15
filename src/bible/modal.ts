@@ -18,7 +18,7 @@ export function bibleConfig(plugin: InkPagesPlugin): BibleConfig {
 export function bibleFormatOpts(plugin: InkPagesPlugin): BibleFormatOpts {
   const s = plugin.settings;
   return {
-    format: (s.bibleFormat as BibleFormatOpts["format"]) || "blockquote",
+    format: (s.bibleFormat) || "blockquote",
     includeRef: s.bibleIncludeRef,
     includeTranslation: s.bibleIncludeTranslation,
     includeCopyright: s.bibleIncludeCopyright,
@@ -127,11 +127,11 @@ export class BibleInsertModal extends Modal {
       e.preventDefault();
       // Enter: preview; Enter again on the same preview: insert
       const r = parseRefDetailed(this.refInput.value);
-      if (r.ok && this.shown?.key === this.key(r.ref!)) this.insertBtn.click();
+      if (r.ok && this.shown?.key === this.key(r.ref)) this.insertBtn.click();
       else void this.doFetch();
     });
     this.onRefChange();
-    if (!Platform.isMobile) setTimeout(() => this.refInput.focus(), 50);
+    if (!Platform.isMobile) window.setTimeout(() => this.refInput.focus(), 50);
     else if (this.initialRef.trim()) void this.doFetch();
   }
 
@@ -147,7 +147,7 @@ export class BibleInsertModal extends Modal {
     const r = parseRefDetailed(raw);
     const problem = providerProblem(this.provider, bibleConfig(this.plugin));
     if (r.ok) {
-      this.status.setText(problem ? `→ ${r.ref!.human} · ${problem}` : `→ ${r.ref!.human}`);
+      this.status.setText(problem ? `→ ${r.ref.human} · ${problem}` : `→ ${r.ref.human}`);
       this.status.toggleClass("is-error", !!problem);
     } else {
       this.status.setText(r.error || "");
@@ -167,14 +167,14 @@ export class BibleInsertModal extends Modal {
       }
     }
     // a preview of another reference or translation is out of date
-    if (this.shown && !(r.ok && this.shown.key === this.key(r.ref!))) {
+    if (this.shown && !(r.ok && this.shown.key === this.key(r.ref))) {
       this.preview.addClass("is-stale");
     } else this.preview.removeClass("is-stale");
   }
 
   private async ensureText(): Promise<string | null> {
     const r = parseRefDetailed(this.refInput.value);
-    if (r.ok && this.shown?.key === this.key(r.ref!)) return this.shown.text;
+    if (r.ok && this.shown?.key === this.key(r.ref)) return this.shown.text;
     return this.doFetch();
   }
 
@@ -184,7 +184,7 @@ export class BibleInsertModal extends Modal {
       new Notice(r.error || "");
       return null;
     }
-    const ref = r.ref!;
+    const ref = r.ref;
     const mine = ++this.seq;
     this.preview.removeClass("is-stale");
     this.preview.setText("Loading…");

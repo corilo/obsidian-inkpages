@@ -31,7 +31,9 @@ async function ensureFolder(app: App, path: string) {
     if (sub && !(await app.vault.adapter.exists(sub))) {
       try {
         await app.vault.createFolder(sub);
-      } catch (_) {}
+      } catch (_) {
+        /* ignore */
+      }
     }
   }
 }
@@ -49,7 +51,7 @@ export async function ensureNote(app: App, path: string, fromDailyTemplate = fal
         const moment = (window as any).moment;
         body = (await app.vault.cachedRead(tf))
           .replace(/{{\s*date\s*}}/g, typeof moment === "function" ? moment().format(dailyOptions(app).format) : "")
-          .replace(/{{\s*title\s*}}/g, path.split("/").pop()!.replace(/\.md$/, ""));
+          .replace(/{{\s*title\s*}}/g, path.split("/").pop().replace(/\.md$/, ""));
       }
     }
   }

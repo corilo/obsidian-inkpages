@@ -1,4 +1,4 @@
-import { App, Notice, Platform, TFile, apiVersion, normalizePath } from "obsidian";
+import { App, Notice, Platform, TFile, apiVersion } from "obsidian";
 
 // Saving a PDF (an export, an imported book) so that it really arrives
 // whole. On a BOOX tablet every PDF over 0.5–1 MB came out cut short:
@@ -300,7 +300,7 @@ export const WAYS: Way[] = [
     can: capOk,
     run: async (ad, path, d) => {
       const data = await base64(d);
-      await withTimeout(capFs()!.writeFile({ path: fullUri(ad, path)!, data }), 180000);
+      await withTimeout(capFs().writeFile({ path: fullUri(ad, path), data }), 180000);
     },
   },
   {
@@ -314,7 +314,7 @@ export const WAYS: Way[] = [
       return capOk(ad) && !!f && typeof f.getUri === "function" && typeof f.copy === "function" && typeof f.stat === "function";
     },
     run: async (ad, path, d, show) => {
-      const fs = capFs()!;
+      const fs = capFs();
       const name = `inkpages-saving-${Date.now().toString(36)}.bin`;
       const at = { path: name, directory: "CACHE" };
       try {
@@ -324,17 +324,17 @@ export const WAYS: Way[] = [
           await withTimeout(fs.appendFile({ ...at, data: await base64(d.subarray(o, Math.min(o + CHUNK, d.length))) }), 120000);
         }
         show(d.length);
-        const st = (await fs.stat!(at)) as { size?: number };
+        const st = (await fs.stat(at)) as { size?: number };
         if (st?.size !== d.length) throw new Error(`the app's storage kept ${mb(st?.size ?? 0)}`);
-        const { uri } = await fs.getUri!(at);
-        const to = fullUri(ad, path)!;
+        const { uri } = await fs.getUri(at);
+        const to = fullUri(ad, path);
         try {
-          await withTimeout(fs.copy!({ from: uri, to }), 180000);
+          await withTimeout(fs.copy({ from: uri, to }), 180000);
         } catch (e) {
           // (some versions won't copy over a file: this one is our own, new)
           if (!fs.deleteFile) throw e;
           await fs.deleteFile({ path: to }).catch(() => {});
-          await withTimeout(fs.copy!({ from: uri, to }), 180000);
+          await withTimeout(fs.copy({ from: uri, to }), 180000);
         }
       } finally {
         await fs.deleteFile?.(at).catch(() => {});
@@ -360,9 +360,11 @@ export const WAYS: Way[] = [
     max: Infinity,
     can: (ad) => typeof ad.appendBinary === "function",
     run: async (ad, path, d, show) => {
+      // appendBinary is new in Obsidian 1.12.3 (can() checked it is there)
+      if (!ad.appendBinary) throw new Error("this Obsidian can't append to a file");
       await ad.writeBinary(path, ab(d, 0, PIECE));
       for (let o = PIECE; o < d.length; o += PIECE) {
-        await ad.appendBinary!(path, ab(d, o, Math.min(o + PIECE, d.length)));
+        await ad.appendBinary(path, ab(d, o, Math.min(o + PIECE, d.length)));
         show(o);
       }
     },
@@ -375,8 +377,8 @@ export const WAYS: Way[] = [
     max: Infinity,
     can: capOk,
     run: async (ad, path, d, show) => {
-      const fs = capFs()!;
-      const uri = fullUri(ad, path)!;
+      const fs = capFs();
+      const uri = fullUri(ad, path);
       await fs.writeFile({ path: uri, data: await base64(d.subarray(0, PIECE)) });
       for (let o = PIECE; o < d.length; o += PIECE) {
         await fs.appendFile({ path: uri, data: await base64(d.subarray(o, Math.min(o + PIECE, d.length))) });

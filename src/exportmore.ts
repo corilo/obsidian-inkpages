@@ -102,7 +102,7 @@ export async function pdfPagesToPng(
         const c2 = document.createElement("canvas");
         c2.width = sw;
         c2.height = sh;
-        c2.getContext("2d")!.drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
+        c2.getContext("2d").drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
         cv = c2;
       }
       const png: ArrayBuffer | null = await new Promise((res) =>
@@ -161,7 +161,7 @@ export async function shareFile(app: App, f: TFile): Promise<{ ok: boolean; how:
   //    the app's own storage (which every share target can read)
   const sh = w.Capacitor?.Plugins?.Share;
   if (sh && typeof sh.share === "function") {
-    const uri = fullUri(app.vault.adapter as never, f.path);
+    const uri = fullUri(app.vault.adapter, f.path);
     const fs = w.Capacitor?.Plugins?.Filesystem;
     const tries: (() => Promise<string | null>)[] = [
       async () => uri,

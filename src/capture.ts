@@ -53,7 +53,7 @@ class HandwritingModal extends Modal {
     canvas.width = 680;
     canvas.height = 240;
     this.canvas = canvas;
-    const ctx = canvas.getContext("2d")!;
+    const ctx = canvas.getContext("2d");
     const clearCanvas = () => {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -139,7 +139,7 @@ class HandwritingModal extends Modal {
       .addText((t) => {
         this.input = t.inputEl;
         t.setValue(this.opts.initial ?? "");
-        t.inputEl.style.width = "100%";
+        t.inputEl.addClass("ip-capture-input");
       })
       .settingEl.addClass("ip-capture-text");
 

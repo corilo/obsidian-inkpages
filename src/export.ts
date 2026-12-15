@@ -296,7 +296,7 @@ export async function copyAllPdfPages(out: PDFDocument, srcDoc: any, pages: Page
   if (!srcDoc) return ready;
   const n = srcDoc.getPageCount();
   const want = [
-    ...new Set(pages.filter((p) => p.kind === "pdf" && p.pdfPage && p.pdfPage <= n).map((p) => p.pdfPage!)),
+    ...new Set(pages.filter((p) => p.kind === "pdf" && p.pdfPage && p.pdfPage <= n).map((p) => p.pdfPage)),
   ];
   if (!want.length) return ready;
   try {

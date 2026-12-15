@@ -148,14 +148,14 @@ export class LinkPicker extends SuggestModal<Choice> {
       new Notice(`Created “${f.basename}”.`);
       this.resolve(this.app.metadataCache.fileToLinktext(f, this.opts.sourcePath, true));
     } catch (e) {
-      new Notice("Could not create that link: " + ((e as any)?.message || e));
+      new Notice("Could not create that link: " + ((e)?.message || e));
       this.resolve(null);
     }
   }
 
   onClose() {
     // Obsidian closes the modal before calling onChooseSuggestion: wait a tick
-    setTimeout(() => {
+    window.setTimeout(() => {
       if (!this.settled) {
         this.settled = true;
         this.resolve(null);

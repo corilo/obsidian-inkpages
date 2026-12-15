@@ -35,7 +35,7 @@ export function drawPageImage(page: Page, canvas: HTMLCanvasElement, width: numb
   const rh = Math.max(1, r[3] - r[1]);
   canvas.width = Math.max(1, Math.round(width));
   canvas.height = Math.max(1, Math.round(width * (rh / rw)));
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
   const s = canvas.width / rw;
   let ready = true;
   ctx.save();

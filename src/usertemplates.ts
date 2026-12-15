@@ -114,7 +114,7 @@ async function decode(bytes: ArrayBuffer, mime: string): Promise<HTMLImageElemen
     });
   } finally {
     // keep the URL alive until decoded; the element holds the pixels after
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
 
@@ -135,7 +135,7 @@ async function saveImageTemplate(
     const c = document.createElement("canvas");
     c.width = img.naturalWidth;
     c.height = img.naturalHeight;
-    const ctx = c.getContext("2d")!;
+    const ctx = c.getContext("2d");
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.drawImage(img, 0, 0);
@@ -195,7 +195,7 @@ export function importTemplateFromDevice(plugin: InkPagesPlugin): Promise<UserTe
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*,application/pdf,.pdf";
-    input.style.display = "none";
+    input.hide();
     input.addEventListener("change", async () => {
       const file = input.files && input.files[0];
       input.remove();
@@ -305,6 +305,6 @@ function askPageNumber(app: App, max: number): Promise<number | null> {
     };
     m.onClose = () => finish(null);
     m.open();
-    setTimeout(() => input.focus(), 50);
+    window.setTimeout(() => input.focus(), 50);
   });
 }

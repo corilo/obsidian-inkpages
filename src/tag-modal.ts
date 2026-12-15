@@ -115,7 +115,7 @@ class TagModal extends Modal {
     foot.createEl("button", { text: "Cancel" }).onclick = () => this.finish(false);
 
     this.renderChips();
-    setTimeout(() => input.focus(), 50);
+    window.setTimeout(() => input.focus(), 50);
   }
 
   private noteEl: HTMLTextAreaElement | null = null;

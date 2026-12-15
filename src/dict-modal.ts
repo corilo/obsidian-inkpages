@@ -97,7 +97,7 @@ export class DictModal extends Modal {
       };
     }
     body.createDiv({ cls: "ip-dict-src", text: `From ${r.source}.` });
-    btn(r.offline ? "Wiktionary (online)" : "Open in Wiktionary", () => window.open(r!.url));
+    btn(r.offline ? "Wiktionary (online)" : "Open in Wiktionary", () => window.open(r.url));
     btn("Copy", () => this.copy(this.text));
     btn("Close", () => this.close());
   }

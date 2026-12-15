@@ -88,6 +88,7 @@ BOOX, the [InkPages Pen app](android/README.md).
 - [How notebooks live in your vault](#how-notebooks-live-in-your-vault)
   - [PDF notebooks: one folder each (v0.36)](#pdf-notebooks-one-folder-each-v036)
 - [Install (manual)](#install-manual)
+- [Network use and privacy](#network-use-and-privacy)
 - [Use](#use)
   - [Make a notebook or import a PDF](#make-a-notebook-or-import-a-pdf)
   - [Screen layout (BOOX Notes style)](#screen-layout-boox-notes-style)
@@ -371,6 +372,25 @@ If you installed from the provided `inkpages-plugin-<version>.zip` (e.g.
 `inkpages-plugin-0.26.1.zip`), it already contains
 the correctly-named `inkpages/` folder — just unzip it into
 `<vault>/.obsidian/plugins/`.
+
+## Network use and privacy
+
+InkPages works offline. It goes online only for the features below, only
+when you use them, and sends only what each one needs. There are no ads, no
+accounts and no analytics or telemetry.
+
+| Feature (and when) | Sends what | To |
+| :--- | :--- | :--- |
+| Handwriting recognition: Handwriting to text, ✍ Handwrite, searchable handwriting. **Off by default**: asks first. | The points of the pen strokes being read (not a picture) and the language code | Google Input Tools (`inputtools.google.com`), or, if you choose it, MyScript Cloud (`cloud.myscript.com`) with your own MyScript keys |
+| **Define** (dictionary), when the online dictionary is used (Settings → Dictionary) | The word looked up | `api.dictionaryapi.dev` (English), `en.wiktionary.org` (other languages, or words it does not know) |
+| Offline dictionary download, when you tap Download | Nothing (a file download) | `raw.githubusercontent.com` (this repository) |
+| Bible verses, when you insert a passage | The reference (e.g. John 3:16) and your API key for that provider | `bible-api.com` (default, no key), or `api.esv.org`, `api.nlt.to`, `rest.api.bible` / `api.scripture.api.bible`, with your own keys |
+| InkPages Pen app (BOOX, optional) | Pen and page positions | Only the app on the same tablet (`127.0.0.1`), never the internet |
+
+API keys you enter (MyScript, ESV, NLT, API.Bible) are kept in the plugin's
+settings file in your vault, so they sync with the vault. The settings
+buttons *Open the guide* and the donation links only open web pages in your
+browser.
 
 ---
 
@@ -1317,6 +1337,25 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
+### Changes in v0.48.1 (ready for the Obsidian community directory)
+- Passes the checks the community directory's automated review treats as
+  errors (Obsidian's `eslint-plugin-obsidianmd`, `npm run lint`):
+  - Styles that were set in code now live in `styles.css`: the keyboard-pinned
+    editor, cropped pictures, the capture box's text field. Panels and file
+    pickers are hidden with Obsidian's own helpers.
+  - Settings section titles use Obsidian's heading style, and the page no
+    longer repeats the plugin's name at the top.
+  - Saving big files in pieces checks that Obsidian has `appendBinary`
+    (new in Obsidian 1.12.3) before using it.
+  - The device report (pen latency check) reads the device model and browser
+    version from the browser's client hints instead of the user-agent string.
+- Texts that named the backups folder show the vault's real configuration
+  folder (it doesn't have to be `.obsidian`).
+- Tidying with no change in behaviour: unhandled promises marked, empty
+  `catch` blocks commented, unused code and type assertions removed.
+- README: a **Network use and privacy** section lists every feature that goes
+  online, what it sends and where.
+
 ### Changes in v0.48.0 (MyScript handwriting recognition)
 - **New recognizer choice: MyScript.** Settings → InkPages → *Recognizer* →
   **MyScript (most accurate, your keys)**, paste the application key and
@@ -1643,6 +1682,7 @@ Bug reports, photos from your device and ideas help just as much: open an
 ```bash
 npm install
 npm run build   # produces main.js (pdf.js worker included)
+npm run lint    # Obsidian's review rules (eslint-plugin-obsidianmd)
 ```
 Then copy `main.js`, `manifest.json`, `styles.css` into your
 plugin folder as above. `npm run dev` watches and rebuilds.

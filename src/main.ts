@@ -419,7 +419,7 @@ export default class InkPagesPlugin extends Plugin {
     if (!registerInkEmbeds(this)) this.registerMarkdownPostProcessor(inkEmbedPostProcessor(this));
 
     this.addRibbonIcon("pencil", "InkPages", (evt) =>
-      this.showCreateMenu(evt as MouseEvent)
+      this.showCreateMenu(evt)
     );
 
     // What this device gives InkPages: pen samples, lateness, frame rate,
@@ -863,7 +863,7 @@ export default class InkPagesPlugin extends Plugin {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "application/pdf,.pdf";
-    input.style.display = "none";
+    input.hide();
     input.addEventListener("change", async () => {
       const chosen = input.files && input.files[0];
       input.remove();
@@ -953,7 +953,9 @@ export default class InkPagesPlugin extends Plugin {
             `page ${i} timed out`
           );
           h = Math.round(targetW * (pdfHeight / pdfWidth));
-        } catch (_) {}
+        } catch (_) {
+          /* ignore */
+        }
         pages.push({
           id: uid(),
           kind: "pdf",
@@ -1063,7 +1065,6 @@ class InkPagesSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "InkPages" });
 
     new Setting(containerEl)
       .setName("Guide and support")
@@ -1215,7 +1216,7 @@ class InkPagesSettingTab extends PluginSettingTab {
       .setName("Backup copies of notebooks")
       .setDesc(
         "Before InkPages first saves over a notebook you opened, and then at most every 10 minutes, " +
-          "it keeps a copy in its own folder (.obsidian/plugins/inkpages/backups, the 12 most " +
+          `it keeps a copy in its own folder (${this.plugin.manifest.dir || `${this.app.vault.configDir}/plugins/inkpages`}/backups, the 12 most ` +
           "recent notebooks). A notebook that can't be read offers to restore one. Big notebooks " +
           "take as much space again."
       )
@@ -1575,7 +1576,7 @@ class InkPagesSettingTab extends PluginSettingTab {
 
     this.renderDictionarySettings(containerEl);
 
-    containerEl.createEl("h3", { text: "Handwriting recognition" });
+    new Setting(containerEl).setName("Handwriting recognition").setHeading();
 
     new Setting(containerEl)
       .setName("Enable online recognition")
@@ -1679,7 +1680,7 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Tags & index notes" });
+    new Setting(containerEl).setName("Tags & index notes").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -1724,7 +1725,7 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Pages & pen" });
+    new Setting(containerEl).setName("Pages & pen").setHeading();
 
     new Setting(containerEl)
       .setName("Pen presets")
@@ -1752,7 +1753,7 @@ class InkPagesSettingTab extends PluginSettingTab {
   // Dictionary (Define on a selected word): offline dictionaries (v0.43)
   private renderDictionarySettings(containerEl: HTMLElement) {
     const st = this.plugin.settings;
-    containerEl.createEl("h3", { text: "Dictionary" });
+    new Setting(containerEl).setName("Dictionary").setHeading();
     const sec = containerEl.createDiv();
     // an install running: its step, live (also after reopening Settings)
     let busyEl: HTMLElement | null = null;
@@ -1806,7 +1807,9 @@ class InkPagesSettingTab extends PluginSettingTab {
                 b.setButtonText("Removing…");
                 await this.plugin.dicts.remove(wn.id);
               } else await this.plugin.downloadEnglishDictionary();
-            } catch (_) {}
+            } catch (_) {
+              /* ignore */
+            }
             void draw();
           });
         });
@@ -1830,7 +1833,9 @@ class InkPagesSettingTab extends PluginSettingTab {
               new IfoPickerModal(this.app, files, async (f) => {
                 try {
                   await this.plugin.addDictionaryFile(f);
-                } catch (_) {}
+                } catch (_) {
+                  /* ignore */
+                }
                 void draw();
               }).open();
             })
@@ -1856,7 +1861,7 @@ class InkPagesSettingTab extends PluginSettingTab {
 
   private renderBibleSettings(containerEl: HTMLElement) {
     const s = this.plugin.settings;
-    containerEl.createEl("h3", { text: "Bible verses" });
+    new Setting(containerEl).setName("Bible verses").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -1929,7 +1934,7 @@ class InkPagesSettingTab extends PluginSettingTab {
       text: "ESV and NLT always keep their initials, “(ESV)” / “(NLT)”, after each quotation: their publishers require it.",
     });
 
-    containerEl.createEl("h4", { text: "ESV (Crossway)" });
+    new Setting(containerEl).setName("ESV (Crossway)").setHeading();
     new Setting(containerEl)
       .setName("ESV API key")
       .setDesc("Free from api.esv.org. Subject to Crossway's usage limits.")
@@ -1940,7 +1945,7 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h4", { text: "NLT (Tyndale)" });
+    new Setting(containerEl).setName("NLT (Tyndale)").setHeading();
     new Setting(containerEl)
       .setName("NLT API key")
       .setDesc("From api.nlt.to (the demo key “TEST” works for up to 50 verses at a time). Tyndale closes the NLT API on 1 January 2027; after that InkPages gets the NLT from API.Bible with your API.Bible key below.")
@@ -1951,7 +1956,7 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h4", { text: "NIV / other (API.Bible)" });
+    new Setting(containerEl).setName("NIV / other (API.Bible)").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -1970,7 +1975,7 @@ class InkPagesSettingTab extends PluginSettingTab {
       })
     );
 
-    containerEl.createEl("h4", { text: "WEB / public-domain" });
+    new Setting(containerEl).setName("WEB / public-domain").setHeading();
     new Setting(containerEl)
       .setName("Public-domain translation code")
       .setDesc("For the free option (bible-api.com): web, kjv, asv, bbe, bsb, oeb-us, webbe… and other languages; the list is at bible-api.com.")

@@ -188,7 +188,7 @@ function parseSpans(nums: string, book: Book): Span[] | string {
       if (!(c >= 1 && c <= book.chapters))
         return `${book.name} has ${book.chapters} chapter${book.chapters > 1 ? "s" : ""}.`;
     if ((v1 != null && v1 < 1) || (v2 != null && v2 < 1)) return "Verses start at 1.";
-    if (c2 < c1 || (c2 === c1 && v1 != null && v2! < v1)) return "The range goes backwards.";
+    if (c2 < c1 || (c2 === c1 && v1 != null && v2 < v1)) return "The range goes backwards.";
     spans.push(v1 == null ? { c1, c2 } : { c1, v1, c2, v2 });
     curCh = c2;
     verses = v1 != null;
@@ -243,7 +243,7 @@ export function parseRefDetailed(input: string): ParseResult {
 
 export function parseReference(input: string): BibleRef | null {
   const r = parseRefDetailed(input);
-  return r.ok ? r.ref! : null;
+  return r.ok ? r.ref : null;
 }
 
 // API.Bible ids for a span: a chapter ("JHN.3") or a passage ("JHN.3.16-JHN.4.2")

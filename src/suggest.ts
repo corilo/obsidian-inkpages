@@ -149,7 +149,7 @@ export function replaceBeforeCaret(el: HTMLElement, count: number, text: string)
   r.deleteContents();
   r.insertNode(document.createTextNode(text));
   el.normalize();
-  const sel = window.getSelection()!;
+  const sel = window.getSelection();
   const after = document.createRange();
   after.setStart(...pointAt(el, start + text.length));
   after.collapse(true);
@@ -194,7 +194,7 @@ export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => strin
     }
     pop.empty();
     items.forEach((it, i) => {
-      const row = pop!.createDiv({ cls: "ip-suggest-item" + (i === active ? " is-active" : "") });
+      const row = pop.createDiv({ cls: "ip-suggest-item" + (i === active ? " is-active" : "") });
       row.setAttribute("role", "option");
       row.createSpan({ cls: "ip-suggest-label", text: it.label });
       if (it.detail) row.createSpan({ cls: "ip-suggest-detail", text: it.detail });
@@ -227,7 +227,9 @@ export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => strin
     let rect: DOMRect | null = null;
     try {
       rect = b.range.getBoundingClientRect();
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     draw(rect);
   };
 

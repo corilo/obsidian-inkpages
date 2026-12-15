@@ -103,7 +103,7 @@ export class AreaModal extends Modal {
     this.rangeRow = contentEl.createDiv({ cls: "ip-area-range" });
     this.rangeRow.createSpan({ text: "Pages " });
     const num = (v: number, set: (n: number) => void) => {
-      const i = this.rangeRow!.createEl("input", { attr: { type: "number", min: "1", max: String(this.opts.pageCount) } });
+      const i = this.rangeRow.createEl("input", { attr: { type: "number", min: "1", max: String(this.opts.pageCount) } });
       i.value = String(v);
       i.oninput = () => set(Math.round(Number(i.value)) || 1);
       return i;
