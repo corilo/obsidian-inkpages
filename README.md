@@ -771,6 +771,13 @@ the correctly-named `inkpages/` folder — just unzip it into
   shows the text to check and correct: **Copy**, **Add as text box** (under
   the handwriting) or **Replace handwriting** (the strokes become a text box
   in the same place; undo brings them back).
+  Tick **Also add the text to Notebook.md** (v0.47) and the text also goes
+  to the end of the notebook's own note — Biology.md for Biology.ink — with
+  a link back to the page (`— from [[Biology.ink#p=…|Biology p.3]]`). It
+  lands below the note's generated index, which never touches it, and the
+  tick is remembered. So: lasso → **Aa Text** → tick → **Replace
+  handwriting** turns the writing into typed text on the page *and* in your
+  Markdown.
 - **⋯ → Handwriting to text (this page)…** reads the whole page, line by
   line, and keeps the text with the page: Pages → **Search** finds it, and
   the index note shows it under **Handwriting**, so **Obsidian's search finds
@@ -1296,6 +1303,14 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.47.0 (handwriting to text, into the note)
+- **Lasso → Aa Text** has a new tick box, **Also add the text to
+  Notebook.md**: with whichever button you pick (Copy, Add as text box,
+  Replace handwriting), the recognised text is also added to the end of the
+  notebook's own Markdown note, with a link back to the page it came from.
+  The note's generated index block is left alone and leaves the text alone.
+  The choice is remembered.
 
 ### Fixes in v0.46.1 (scribble to erase erased handwriting)
 - **Fast handwriting was taken for a scribble and erased.** 0.46.0 counted

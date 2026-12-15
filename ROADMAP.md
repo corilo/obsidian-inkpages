@@ -345,8 +345,9 @@ stay as they are.
   Text (copy / add as text box / replace); page and whole-notebook reading
   kept with the page and re-read only when its strokes change; optional
   "Keep handwriting searchable"; Pages → Search tab; index note
-  "Handwriting" section = Obsidian search across notebooks. Offline
-  recognition still open.)*
+  "Handwriting" section = Obsidian search across notebooks. v0.47: lasso
+  → Aa Text can also add the text to the notebook's note, with a link
+  back to the page. Offline recognition still open.)*
 - [x] **17. Text box styling** — bold/italic, alignment, line spacing,
   background highlight. *(v0.35: per box: B, I, Aa → align, spacing,
   highlight colour, serif/sans; undoable; same in thumbnails and PDF (PDF

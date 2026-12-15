@@ -2462,6 +2462,19 @@
 :root body .ip-ocr-btns .ip-spacer {
   flex: 1;
 }
+/* v0.47: "Also add the text to Notebook.md" — big enough to tap on e-ink */
+:root body .ip-ocr-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 16px;
+}
+:root body .ip-ocr-opt input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
 
 /* v0.35: text box style buttons */
 :root body .ip-text-bar .ip-tb-b {

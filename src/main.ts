@@ -87,6 +87,8 @@ interface InkPagesSettings {
   // 0.46.1: scribble to erase was on by default in 0.46.0 and erased fast
   // handwriting; it is switched off once, then left to the user
   scribbleOptIn?: boolean;
+  // handwriting to text (lasso): also add the text to the notebook's note
+  ocrToNote?: boolean;
   // show what the soft-keyboard fix measures (troubleshooting)
   kbDebug?: boolean;
   // soft keyboard height correction fitted by hand (grip under the page)

@@ -8225,26 +8225,74 @@ export class InkPagesView extends TextFileView {
           y1 = Math.max(y1, q[1]);
         }
       const w = Math.max(240, x1 - x0);
-      new OcrResultModal(this.app, "Handwriting to text", text, "Check the text; you can correct it here.", [
-        { label: "Copy", run: (t) => void this.copyText(t, "Text") },
-        {
-          label: "Add as text box",
-          run: (t) => {
-            this.clearSelection();
-            this.addTextBoxAt(p, x0, y1 + 16, w, t);
+      // the notebook's own note (Notebook.md next to Notebook.ink)
+      const mdName = (this.companionPath() || "").split("/").pop() || "";
+      const st = this.plugin.settings;
+      const toNote = async (t: string, opt: boolean) => {
+        if (opt && mdName) await this.addTextToIndexNote(p, t);
+      };
+      new OcrResultModal(
+        this.app,
+        "Handwriting to text",
+        text,
+        "Check the text; you can correct it here.",
+        [
+          {
+            label: "Copy",
+            run: (t, opt) => {
+              void this.copyText(t, "Text");
+              void toNote(t, opt);
+            },
           },
-        },
-        {
-          label: "Replace handwriting",
-          cta: true,
-          run: (t) => {
-            this.deleteSelection();
-            this.clearSelection();
-            this.addTextBoxAt(p, x0, y0, w, t);
+          {
+            label: "Add as text box",
+            run: (t, opt) => {
+              this.clearSelection();
+              this.addTextBoxAt(p, x0, y1 + 16, w, t);
+              void toNote(t, opt);
+            },
           },
-        },
-      ]).open();
+          {
+            label: "Replace handwriting",
+            cta: true,
+            run: (t, opt) => {
+              this.deleteSelection();
+              this.clearSelection();
+              this.addTextBoxAt(p, x0, y0, w, t);
+              void toNote(t, opt);
+            },
+          },
+        ],
+        mdName
+          ? {
+              label: `Also add the text to ${mdName}`,
+              checked: st.ocrToNote === true,
+              save: (v) => {
+                st.ocrToNote = v;
+                void this.plugin.saveSettings();
+              },
+            }
+          : undefined
+      ).open();
     });
+  }
+  // Add recognised text to the end of the notebook's note (Notebook.md),
+  // with a link back to the page it was read from. The note's generated
+  // index block is left alone (and leaves this text alone).
+  private async addTextToIndexNote(p: Page, text: string) {
+    const body = text.trim();
+    if (!body || !this.file) return;
+    try {
+      const f = await this.getCompanionFile(true);
+      if (!f) return;
+      const idx = this.nb.pages.indexOf(p);
+      const back = `${this.inkLinkText(f.path)}#p=${p.id}`;
+      await appendToNote(this.app, f, `${body}\n\n— from [[${back}|${this.file.basename} p.${idx + 1}]]`);
+      await this.syncIndexNow();
+      new Notice(`Added to ${f.basename}.md.`);
+    } catch (e) {
+      new Notice(`Could not add it to the note: ${errText(e)}`);
+    }
   }
   // Read a page's handwriting and keep it with the page (searchable).
   private async readPage(p: Page): Promise<string> {

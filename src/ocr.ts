@@ -164,10 +164,25 @@ export async function recognizeStrokes(
 export interface OcrAction {
   label: string;
   cta?: boolean;
-  run: (text: string) => void;
+  // opt: whether the dialog's checkbox (if any) is ticked
+  run: (text: string, opt: boolean) => void;
+}
+// A checkbox shown above the buttons that applies to whichever is tapped,
+// e.g. "Also add the text to Notebook.md"; save() remembers the choice.
+export interface OcrOption {
+  label: string;
+  checked: boolean;
+  save?: (checked: boolean) => void;
 }
 export class OcrResultModal extends Modal {
-  constructor(app: App, private heading: string, private text: string, private note: string, private actions: OcrAction[]) {
+  constructor(
+    app: App,
+    private heading: string,
+    private text: string,
+    private note: string,
+    private actions: OcrAction[],
+    private option?: OcrOption
+  ) {
     super(app);
   }
   onOpen() {
@@ -178,13 +193,22 @@ export class OcrResultModal extends Modal {
     const ta = contentEl.createEl("textarea", { cls: "ip-ocr-text" });
     ta.value = this.text;
     ta.rows = Math.min(14, Math.max(4, this.text.split("\n").length + 1));
+    let cb: HTMLInputElement | null = null;
+    if (this.option) {
+      const lab = contentEl.createEl("label", { cls: "ip-ocr-opt" });
+      cb = lab.createEl("input", { type: "checkbox" });
+      cb.checked = this.option.checked;
+      lab.appendText(" " + this.option.label);
+      const opt = this.option;
+      cb.onchange = () => opt.save?.(cb!.checked);
+    }
     const row = contentEl.createDiv({ cls: "ip-ocr-btns" });
     row.createEl("button", { text: "Close" }).onclick = () => this.close();
     row.createDiv({ cls: "ip-spacer" });
     for (const a of this.actions) {
       const b = row.createEl("button", { text: a.label, cls: a.cta ? "mod-cta" : "" });
       b.onclick = () => {
-        a.run(ta.value);
+        a.run(ta.value, !!cb?.checked);
         this.close();
       };
     }
