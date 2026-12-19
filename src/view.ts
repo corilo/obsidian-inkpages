@@ -107,6 +107,7 @@ import { PageRangeModal, rangeLabel, notebookMarkdown, pdfPagesToPng, shareFile 
 import { SplitPane, SplitHost } from "./splitpane";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
+import { recognizerName } from "./recognize";
 import { PdfWord, wordAt, wordsText, lineBoxes } from "./pdftext";
 import { lazyRaw, pageJson, salvageNotebook } from "./lazy";
 import { RECENT_EVERY_MS } from "./backup";
@@ -114,7 +115,7 @@ import { settle } from "./savefile";
 import { getThumb, putThumb, pruneThumbs, fingerprint } from "./thumbstore";
 import { CropModal, cropOf, recropBox } from "./crop-modal";
 import { recognizeStrokes, writingStrokes, strokesSig as ocrSig, pageOcrStale, pageHasWriting, OcrResultModal } from "./ocr";
-import { newTable, renderTableEl, drawTableCanvas, TableSizeModal, TableHost, paperOf } from "./tables";
+import { newTable, renderTableEl, TableSizeModal, TableHost, paperOf } from "./tables";
 import {
   Ruler,
   Edge,
@@ -765,7 +766,7 @@ export class InkPagesView extends TextFileView {
     if (!u.empty) {
       card.createEl("p", {
         cls: "ip-unreadable-note",
-        text: "Either way, the file as it is now is kept first, in the plugin's backups folder (.obsidian/plugins/inkpages/backups).",
+        text: `Either way, the file as it is now is kept first, in the plugin's backups folder (${this.plugin.manifest.dir || `${this.app.vault.configDir}/plugins/inkpages`}/backups).`,
       });
       card.createEl("p", { cls: "ip-unreadable-note", text: "Details: " + u.why });
     }
@@ -947,8 +948,7 @@ export class InkPagesView extends TextFileView {
       if (!this.kbPinned) return;
       this.kbPinned = false;
       root.removeClass("ip-kb-pinned");
-      for (const k of ["position", "top", "left", "width", "height", "zIndex"] as const) root.style[k] = "";
-      root.style.removeProperty("padding-bottom");
+      for (const k of ["top", "left", "width", "height"] as const) root.style[k] = "";
     };
     // the keyboard's height as Obsidian's app knows it (on some devices,
     // BOOX among them, the window doesn't shrink, so the visible area alone
@@ -1032,17 +1032,15 @@ export class InkPagesView extends TextFileView {
       const bottom = Math.max(top + 200, Math.min(Math.max(base, vvBottom), kbTop + nudge));
       this.kbPinned = true;
       root.addClass("ip-kb-pinned");
-      root.style.position = "fixed";
       root.style.top = `${Math.round(top)}px`;
       root.style.left = `${Math.round(left)}px`;
       root.style.width = `${Math.round(width)}px`;
       root.style.height = `${Math.max(200, Math.round(bottom - top))}px`;
-      root.style.zIndex = "20";
       // Obsidian pads the bottom of every view by its "safe area", and on
       // BOOX (Android) that safe area includes the keyboard: our footer then
       // stood a whole keyboard height above it, a blank band in between.
-      // The pinned box already ends at the keyboard: no padding under it.
-      root.style.setProperty("padding-bottom", "0px", "important");
+      // The pinned box already ends at the keyboard: no padding under it
+      // (.ip-kb-pinned in styles.css: fixed, above the page, no padding).
       // a transformed parent moves "fixed" with it: correct by what it moved
       const got = root.getBoundingClientRect();
       if (Math.abs(got.top - top) > 2) root.style.top = `${Math.round(2 * top - got.top)}px`;
@@ -1105,13 +1103,10 @@ export class InkPagesView extends TextFileView {
   private kbApplied = { kh: 0, top: 0, vvBottom: 0, base: 0 };
   // Parents that would clip the pinned editor: overflow / containment off
   // while the keyboard is up, put back after.
-  private kbUnclipped: { el: HTMLElement; overflow: string; contain: string }[] = [];
+  private kbUnclipped: HTMLElement[] = [];
   private unclip(on: boolean) {
     if (!on) {
-      for (const u of this.kbUnclipped) {
-        u.el.style.overflow = u.overflow;
-        u.el.style.contain = u.contain;
-      }
+      for (const el of this.kbUnclipped) el.removeClass("ip-kb-unclip");
       this.kbUnclipped = [];
       return;
     }
@@ -1120,9 +1115,8 @@ export class InkPagesView extends TextFileView {
       const cs = getComputedStyle(el);
       const clips = cs.overflowX !== "visible" || cs.overflowY !== "visible" || /paint|strict|content/.test(cs.contain || "");
       if (!clips) continue;
-      this.kbUnclipped.push({ el, overflow: el.style.overflow, contain: el.style.contain });
-      el.style.overflow = "visible";
-      el.style.contain = "none";
+      this.kbUnclipped.push(el);
+      el.addClass("ip-kb-unclip"); // overflow visible, no containment (styles.css)
     }
   }
   // Fit to the keyboard by hand: drag the grip down (or up) to the
@@ -1154,7 +1148,9 @@ export class InkPagesView extends TextFileView {
       e.stopPropagation();
       try {
         g.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        /* ignore */
+      }
       const y0 = e.clientY;
       const h0 = root.getBoundingClientRect().height;
       const top = root.getBoundingClientRect().top;
@@ -1260,7 +1256,7 @@ export class InkPagesView extends TextFileView {
     const ic = b.createSpan({ cls: "ip-ic" });
     setIcon(ic, icon);
     if (label) b.createSpan({ cls: "ip-iconbtn-lbl", text: label });
-    b.onclick = (e) => onClick(e as MouseEvent);
+    b.onclick = (e) => onClick(e);
     return b;
   }
 
@@ -1277,7 +1273,7 @@ export class InkPagesView extends TextFileView {
     const ic = b.createDiv({ cls: "ip-sidebtn-ic" });
     setIcon(ic, icon);
     b.createDiv({ cls: "ip-sidebtn-lbl", text: label });
-    b.onclick = (e) => onClick(e as MouseEvent);
+    b.onclick = (e) => onClick(e);
     if (key) this.toolButtons[key] = b;
     return b;
   }
@@ -1356,7 +1352,7 @@ export class InkPagesView extends TextFileView {
         const np: PenPreset = { ...base, id: presetId() };
         this.presets.push(np);
         this.applyPreset(np, true);
-        const btns = this.presetRowEl!.querySelectorAll(".ip-preset:not(.ip-preset-add)");
+        const btns = this.presetRowEl.querySelectorAll(".ip-preset:not(.ip-preset-add)");
         this.openPresetPop(np, btns[btns.length - 1] as HTMLElement);
       };
     }
@@ -1586,7 +1582,7 @@ export class InkPagesView extends TextFileView {
       const kind = presetKind(p);
       title.setText(`${KIND_LABEL[kind]} ${mmLabel(p.size)}mm`);
       for (const k of Object.keys(typeBtns) as PresetKind[])
-        typeBtns[k]!.toggleClass("ip-active", k === kind);
+        typeBtns[k].toggleClass("ip-active", k === kind);
       wSlider.min = String(r.min);
       wSlider.max = String(r.max);
       wSlider.step = String(r.step);
@@ -1597,7 +1593,7 @@ export class InkPagesView extends TextFileView {
       pVal.setText(`${Math.round(p.ps * 100)}%`);
       cName.setText(`${colorName(p.color)} (${p.color.toUpperCase()})`);
       for (const sw of swatches)
-        sw.toggleClass("ip-active", sw.dataset.hex!.toLowerCase() === p.color.toLowerCase());
+        sw.toggleClass("ip-active", sw.dataset.hex.toLowerCase() === p.color.toLowerCase());
       this.drawPresetPreview(preview, p);
     };
     refresh();
@@ -1644,7 +1640,7 @@ export class InkPagesView extends TextFileView {
 
   // A sample squiggle drawn with the preset, like BOOX's pen preview.
   private drawPresetPreview(c: HTMLCanvasElement, p: PenPreset) {
-    const ctx = c.getContext("2d")!;
+    const ctx = c.getContext("2d");
     ctx.clearRect(0, 0, c.width, c.height);
     // show the width at roughly the size it appears on the page
     const k = Math.max(0.35, Math.min(1, this.scale || 0.6));
@@ -2079,7 +2075,7 @@ export class InkPagesView extends TextFileView {
     }
     if (!this.chapterEl || !this.chapterEl.isConnected) {
       // left of the page slider
-      const scrub = this.pageLabelEl!.parentElement ?? this.pageLabelEl!;
+      const scrub = this.pageLabelEl.parentElement ?? this.pageLabelEl;
       this.chapterEl = scrub.createDiv({ cls: "ip-chapterleft" });
       scrub.prepend(this.chapterEl);
       // tap: the table of contents
@@ -2252,7 +2248,7 @@ export class InkPagesView extends TextFileView {
       );
       menu.addItem((i) =>
         i.setTitle(`   ✕ delete "${fav.name}"`).onClick(() => {
-          this.nb.favorites!.splice(idx, 1);
+          this.nb.favorites.splice(idx, 1);
           this.markDirty();
         })
       );
@@ -2712,7 +2708,9 @@ export class InkPagesView extends TextFileView {
     if (d) {
       try {
         void Promise.resolve(d.destroy?.()).catch(() => {});
-      } catch (_) {}
+      } catch (_) {
+        /* ignore */
+      }
     }
   }
   // Give the page canvases' memory back now instead of whenever the
@@ -2857,7 +2855,7 @@ export class InkPagesView extends TextFileView {
     const c = document.createElement("canvas");
     c.width = src.width;
     c.height = src.height;
-    c.getContext("2d")!.drawImage(src, 0, 0);
+    c.getContext("2d").drawImage(src, 0, 0);
     this.pdfBgStore(n, c);
   }
   private pdfBgStore(n: number, c: HTMLCanvasElement) {
@@ -2914,11 +2912,11 @@ export class InkPagesView extends TextFileView {
     try {
       const { renderPdfPage } = await import("./pdfjs");
       const c = document.createElement("canvas");
-      await withTimeout(renderPdfPage(doc, p.pdfPage!, c, PAGE_PX.a4.w, this.pdfAnnotsShown()), 25000, "prerender timed out");
+      await withTimeout(renderPdfPage(doc, p.pdfPage, c, PAGE_PX.a4.w, this.pdfAnnotsShown()), 25000, "prerender timed out");
       if (!isCanvasBlank(c)) {
         // keep what's on screen: store, then bring the visible pages back to
         // "most recent" so the trim never drops them
-        this.pdfBgStore(p.pdfPage!, c);
+        this.pdfBgStore(p.pdfPage, c);
         for (const sl of this.slots) if (sl.page.pdfPage) this.pdfBgGet(sl.page.pdfPage);
         this.prerendered++;
       }
@@ -2945,7 +2943,9 @@ export class InkPagesView extends TextFileView {
     // getContext() call for this canvas.
     try {
       live.getContext("2d", { desynchronized: true } as any);
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
 
     if (p.kind === "pdf") {
       const doc = await this.ensureSourceDoc();
@@ -2955,10 +2955,10 @@ export class InkPagesView extends TextFileView {
         // rendered before (this session) or pre-rendered while the pen was idle
         bg.width = hit.width;
         bg.height = hit.height;
-        bg.getContext("2d")!.drawImage(hit, 0, 0);
+        bg.getContext("2d").drawImage(hit, 0, 0);
         p.w = hit.width;
         p.h = hit.height;
-        drawPageAreas(bg.getContext("2d")!, p);
+        drawPageAreas(bg.getContext("2d"), p);
       } else if (doc && p.pdfPage) {
         try {
           const { renderPdfPage } = await import("./pdfjs");
@@ -2982,7 +2982,7 @@ export class InkPagesView extends TextFileView {
               "the PDF page took too long to render"
             );
             if (gen !== this.renderGen) return null;
-            const bctx = bg.getContext("2d")!;
+            const bctx = bg.getContext("2d");
             bctx.fillStyle = "#ffffff";
             bctx.fillRect(0, 0, bg.width, bg.height);
             bctx.drawImage(small, 0, 0, bg.width, bg.height);
@@ -2997,7 +2997,7 @@ export class InkPagesView extends TextFileView {
               );
             }
           }
-          drawPageAreas(bg.getContext("2d")!, p);
+          drawPageAreas(bg.getContext("2d"), p);
         } catch (e) {
           if (gen !== this.renderGen) return null;
           console.error("InkPages: render page failed", e);
@@ -3014,7 +3014,7 @@ export class InkPagesView extends TextFileView {
     } else {
       bg.width = p.w;
       bg.height = p.h;
-      const bctx = bg.getContext("2d")!;
+      const bctx = bg.getContext("2d");
       if (p.template === "image" && p.bgImage) {
         const img = await loadVaultImage(this.app, p.bgImage);
         if (gen !== this.renderGen) return null;
@@ -3088,7 +3088,7 @@ export class InkPagesView extends TextFileView {
       selBar,
       imageLayer,
       textLayer,
-      clipLayer: this.clipLayer!,
+      clipLayer: this.clipLayer,
     };
     // touching the other page of a spread makes it the active one first
     wrapper.addEventListener(
@@ -3168,7 +3168,7 @@ export class InkPagesView extends TextFileView {
       const cv = el.createEl("canvas", { cls: "ip-ruler-face" });
       cv.width = RULER_LEN;
       cv.height = RULER_W;
-      drawRulerFace(cv.getContext("2d")!);
+      drawRulerFace(cv.getContext("2d"));
       el.createDiv({ cls: "ip-ruler-ang" });
       this.rulerEl = el;
     }
@@ -3209,7 +3209,9 @@ export class InkPagesView extends TextFileView {
     };
     try {
       (e.target as HTMLElement)?.setPointerCapture?.(e.pointerId);
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     e.preventDefault();
     return true;
   }
@@ -3228,19 +3230,19 @@ export class InkPagesView extends TextFileView {
     const s = d.start;
     if (d.mode === "move") {
       const id = d.ids[0];
-      const a = d.from.get(id)!,
-        b = d.pts.get(id)!;
+      const a = d.from.get(id),
+        b = d.pts.get(id);
       r.x = s.x + b[0] - a[0];
       r.y = s.y + b[1] - a[1];
     } else if (d.mode === "rotate") {
-      const b = d.pts.get(d.ids[0])!;
+      const b = d.pts.get(d.ids[0]);
       r.ang = snapRulerAngle((Math.atan2(b[1] - s.y, b[0] - s.x) * 180) / Math.PI).ang;
     } else {
       const [i, j] = d.ids;
-      const a0 = d.from.get(i)!,
-        b0 = d.from.get(j)!,
-        a1 = d.pts.get(i)!,
-        b1 = d.pts.get(j)!;
+      const a0 = d.from.get(i),
+        b0 = d.from.get(j),
+        a1 = d.pts.get(i),
+        b1 = d.pts.get(j);
       const t0 = Math.atan2(b0[1] - a0[1], b0[0] - a0[0]);
       const t1 = Math.atan2(b1[1] - a1[1], b1[0] - a1[0]);
       r.ang = snapRulerAngle(s.ang + ((t1 - t0) * 180) / Math.PI).ang;
@@ -3503,7 +3505,7 @@ export class InkPagesView extends TextFileView {
   private fallbackBlank(bg: HTMLCanvasElement, p: Page, reason?: string) {
     bg.width = p.w || PAGE_PX.a4.w;
     bg.height = p.h || PAGE_PX.a4.h;
-    const ctx = bg.getContext("2d")!;
+    const ctx = bg.getContext("2d");
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, bg.width, bg.height);
     ctx.fillStyle = "#222";
@@ -3539,7 +3541,7 @@ export class InkPagesView extends TextFileView {
     if (!this.drawing) this.fastClearNow();
     this.inkJob = null; // a full redraw replaces one in progress
     const ink = this.ink;
-    const ctx = ink.getContext("2d")!;
+    const ctx = ink.getContext("2d");
     const hidden = hiddenLayers(p);
     this.redrawCount.full++;
     // a heavy page seen a moment ago: its pixels, if nothing changed since
@@ -3565,7 +3567,7 @@ export class InkPagesView extends TextFileView {
     const sl = this.activeSlot();
     if (sl?.sharp) {
       const c = sl.sharp.c;
-      c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
+      c.getContext("2d").clearRect(0, 0, c.width, c.height);
     }
     const job = { page: p, ink, list, i: 0, slot: sl };
     this.inkJob = job;
@@ -3593,9 +3595,9 @@ export class InkPagesView extends TextFileView {
   private runInkJob(job: NonNullable<ViewType["inkJob"]>, ms: number, maxPts = Infinity) {
     const t0 = performance.now();
     let pts = 0;
-    const ctx = job.ink.getContext("2d")!;
+    const ctx = job.ink.getContext("2d");
     const sh = job.slot?.sharp;
-    const sctx = sh ? sh.c.getContext("2d")! : null;
+    const sctx = sh ? sh.c.getContext("2d") : null;
     if (sctx && sh) {
       const r = sh.r;
       sctx.save();
@@ -3649,7 +3651,7 @@ export class InkPagesView extends TextFileView {
     const k = this.inkCacheKey(p);
     const ok = hit.rev === k.rev && hit.n === k.n && hit.last === k.last && hit.hidden === k.hidden && hit.c.width === ink.width && hit.c.height === ink.height;
     if (ok) {
-      const ctx = ink.getContext("2d")!;
+      const ctx = ink.getContext("2d");
       ctx.clearRect(0, 0, ink.width, ink.height);
       ctx.drawImage(hit.c, 0, 0);
       this.inkCacheHits++;
@@ -3690,14 +3692,14 @@ export class InkPagesView extends TextFileView {
       sc.width = W;
       sc.height = H;
     }
-    const sx = sc.getContext("2d")!;
+    const sx = sc.getContext("2d");
     sx.clearRect(x0, y0, w, h);
     const hidden = hiddenLayers(p);
     for (const s of p.strokes) {
       if (skip && skip.has(s)) continue;
       if (strokeVisible(hidden, s) && rectsOverlap(strokeBounds(s), area)) drawStroke(sx, s);
     }
-    const ctx = this.ink.getContext("2d")!;
+    const ctx = this.ink.getContext("2d");
     ctx.clearRect(x0, y0, w, h);
     ctx.drawImage(sc, x0, y0, w, h, x0, y0, w, h);
     this.sharpRedraw(p, area, skip);
@@ -3708,12 +3710,12 @@ export class InkPagesView extends TextFileView {
     if (fast) this.fastClearNow();
     if (!this.liveCanvas || !this.liveTouched) return;
     this.liveTouched = false;
-    const ctx = this.liveCanvas.getContext("2d")!;
+    const ctx = this.liveCanvas.getContext("2d");
     ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
   }
   private liveCtx() {
     this.liveTouched = true;
-    return this.liveCanvas!.getContext("2d")!;
+    return this.liveCanvas.getContext("2d");
   }
 
   // ---- sharp ink when zoomed (S2) ----------------------------------------------
@@ -3858,18 +3860,18 @@ export class InkPagesView extends TextFileView {
       if (kind === "pdf") {
         const { renderPdfRegion } = await import("./pdfjs");
         await withTimeout(
-          renderPdfRegion(this.sourceDoc, sl.page.pdfPage!, next, sl.bg.width, r, k, this.pdfAnnotsShown()),
+          renderPdfRegion(this.sourceDoc, sl.page.pdfPage, next, sl.bg.width, r, k, this.pdfAnnotsShown()),
           20000,
           "sharp PDF region timed out"
         );
         if (!live()) return void (next.width = next.height = 0);
-        const ctx = next.getContext("2d")!;
+        const ctx = next.getContext("2d");
         ctx.setTransform(next.width / w, 0, 0, next.height / h, -r[0] * (next.width / w), -r[1] * (next.height / h));
         drawPageAreas(ctx, sl.page);
       } else {
         next.width = Math.max(1, Math.round(w * k));
         next.height = Math.max(1, Math.round(h * k));
-        const ctx = next.getContext("2d")!;
+        const ctx = next.getContext("2d");
         ctx.setTransform(next.width / w, 0, 0, next.height / h, -r[0] * (next.width / w), -r[1] * (next.height / h));
         drawPageBackground(ctx, sl.page);
       }
@@ -3884,8 +3886,8 @@ export class InkPagesView extends TextFileView {
     next.style.height = h + "px";
     // right above the page background, under pictures and ink
     sl.bg.after(next);
-    const old = sl.sharp!.bg;
-    sl.sharp!.bg = next;
+    const old = sl.sharp.bg;
+    sl.sharp.bg = next;
     sl.bg.style.clipPath = this.holeClip(sl, r);
     if (old) {
       old.width = old.height = 0;
@@ -3915,7 +3917,7 @@ export class InkPagesView extends TextFileView {
       ? [Math.max(r[0], area[0]), Math.max(r[1], area[1]), Math.min(r[2], area[2]), Math.min(r[3], area[3])]
       : r;
     if (a[2] <= a[0] || a[3] <= a[1]) return;
-    const ctx = sh.c.getContext("2d")!;
+    const ctx = sh.c.getContext("2d");
     const sx = sh.c.width / (r[2] - r[0]),
       sy = sh.c.height / (r[3] - r[1]);
     ctx.save();
@@ -3951,7 +3953,7 @@ export class InkPagesView extends TextFileView {
   private sharpStroke(s: Stroke) {
     const sh = this.activeSlot()?.sharp;
     if (!sh || !rectsOverlap(strokeBounds(s), sh.r)) return;
-    const ctx = sh.c.getContext("2d")!;
+    const ctx = sh.c.getContext("2d");
     const r = sh.r;
     const sx = sh.c.width / (r[2] - r[0]),
       sy = sh.c.height / (r[3] - r[1]);
@@ -3979,12 +3981,13 @@ export class InkPagesView extends TextFileView {
   }
   private mountFastCanvas(cls: string): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
     const c = document.createElement("canvas");
-    c.className = cls;
-    c.style.pointerEvents = "none";
+    c.className = cls; // .ip-fastink: fixed, no pointer events (styles.css)
     let ctx: CanvasRenderingContext2D | null = null;
     try {
       ctx = c.getContext("2d", { desynchronized: true } as any) as CanvasRenderingContext2D | null;
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     if (!ctx) ctx = c.getContext("2d");
     if (!ctx) return null;
     ctx.save(); // a clean state to return to (see applyPageTransform)
@@ -4003,10 +4006,10 @@ export class InkPagesView extends TextFileView {
   private placeFastCanvas(c: HTMLCanvasElement): boolean {
     const sr = this.stageViewport();
     if (!sr) {
-      c.style.display = "none";
+      c.hide();
       return false;
     }
-    c.style.display = "block";
+    c.show();
     c.style.left = sr.left + "px";
     c.style.top = sr.top + "px";
     c.style.width = sr.width + "px";
@@ -4036,7 +4039,7 @@ export class InkPagesView extends TextFileView {
       this.predBox = null;
     }
     if (this.placeFastCanvas(this.fastInk)) {
-      this.fastCtx!.save();
+      this.fastCtx.save();
       this.fastDirty = false;
       this.fastBox = null;
     }
@@ -4044,11 +4047,11 @@ export class InkPagesView extends TextFileView {
     if (pc) {
       if (!pc.isConnected) document.body.appendChild(pc);
       if (this.placeFastCanvas(pc)) {
-        this.predCtx!.save();
+        this.predCtx.save();
         this.predBox = null;
       }
     }
-    return this.fastCtx!;
+    return this.fastCtx;
   }
   // The guess layer is created only once a stroke actually needs a lead
   // (a late sample, or the setting). A desktop pen at 0.1 ms never allocates it.
@@ -4062,8 +4065,8 @@ export class InkPagesView extends TextFileView {
       this.predBox = null;
       if (this.placeFastCanvas(this.predInk)) this.predCtx.save();
     }
-    this.applyPageTransform(this.predCtx!);
-    return this.predCtx!;
+    this.applyPageTransform(this.predCtx);
+    return this.predCtx;
   }
   // Page pixels -> fast-layer pixels, clipped to the page.
   private applyPageTransform(ctx: CanvasRenderingContext2D) {
@@ -4160,7 +4163,7 @@ export class InkPagesView extends TextFileView {
     }
     const vx = (last.x - rc[k].x) / dt;
     const vy = (last.y - rc[k].y) / dt;
-    const live = this.liveCanvas!;
+    const live = this.liveCanvas;
     const scale = live.width / PAGE_PX.a4.w;
     const sp = Math.hypot(vx, vy);
     if (sp < 0.05 * scale) {
@@ -4237,8 +4240,8 @@ export class InkPagesView extends TextFileView {
   private fastClearSoon() {
     if (this.fastClearPending) return;
     this.fastClearPending = true;
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
         if (!this.fastClearPending) return;
         if (this.fastOn && this.drawing) {
           this.fastClearPending = false; // the next pen-up schedules it again
@@ -4251,7 +4254,7 @@ export class InkPagesView extends TextFileView {
 
   // ---- pointer dispatch -----------------------------------------------------
   private toPage(e: PointerEvent): [number, number] {
-    const c = this.liveCanvas!;
+    const c = this.liveCanvas;
     const r = this.strokeRect ?? c.getBoundingClientRect();
     return [
       (e.clientX - r.left) * (c.width / r.width),
@@ -4318,16 +4321,16 @@ export class InkPagesView extends TextFileView {
     const p = d?.page ?? null;
     if (toggle && tool === "eraser") {
       // a press with the eraser on: back to the pen; undo what that touch erased
-      if (p && p.strokes.length < d!.before && this.undoStack.length) {
+      if (p && p.strokes.length < d.before && this.undoStack.length) {
         this.undo();
         this.redoStack.pop();
       }
       this.toggleEraser();
       return;
     }
-    if (p && p === this.pageRef && p.strokes.length === d!.before + 1) {
+    if (p && p === this.pageRef && p.strokes.length === d.before + 1) {
       // the WebView drew it as ink: take that back and erase along it
-      this.eraseLateStroke(p, p.strokes[p.strokes.length - 1], d!.before);
+      this.eraseLateStroke(p, p.strokes[p.strokes.length - 1], d.before);
     } else this.eraseAlongClient(rec.pts);
     if (toggle) this.toggleEraser();
   }
@@ -4400,6 +4403,158 @@ export class InkPagesView extends TextFileView {
     this.drawing = false;
     this.tool = prev;
     this.updateToolButtons();
+  }
+
+  // ---- scribble to erase ------------------------------------------------------
+  // Fill in between pen samples so a fast scribble has no gaps: points along
+  // the path at most `step` apart.
+  private scribbleSpots(pts: number[][], step: number): number[][] {
+    const out: number[][] = [];
+    if (!pts.length) return out;
+    step = Math.max(1, step);
+    out.push(pts[0]);
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const n = Math.floor(d / step);
+      for (let k = 1; k <= n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / (n + 1), a[1] + ((b[1] - a[1]) * k) / (n + 1)]);
+      out.push(b);
+    }
+    return out;
+  }
+  // Does this finished pen path look like a scratch-out rather than writing?
+  // A scratch-out goes side to side across its whole width again and again;
+  // handwriting, however fast, moves on along the line, so it never crosses
+  // its own width more than once. (0.46.0 counted sharp turns instead, and
+  // fast cursive — m, n, u, w — is full of them: it erased words as written.)
+  // The caller also checks that the scribble lies on top of existing ink.
+  private looksLikeScribble(pts: number[][]): boolean {
+    if (!pts || pts.length < 6) return false;
+    const sc = this.liveCanvas.width / PAGE_PX.a4.w; // 1 on A4; scales other sizes
+    let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity, len = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const x = pts[i][0];
+      const y = pts[i][1];
+      if (x < minx) minx = x;
+      if (y < miny) miny = y;
+      if (x > maxx) maxx = x;
+      if (y > maxy) maxy = y;
+      if (i) len += Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
+    }
+    const w = maxx - minx;
+    if (len < 140 * sc || w < 40 * sc) return false; // too small to be deliberate
+    const diag = Math.hypot(w, maxy - miny);
+    // a scratch-out doubles back on itself: its path is far longer than its span
+    if (len / diag < 2.4) return false;
+    // count runs of sideways motion that each cross at least half the width
+    // (x jitter under 4 px ignored); three = across, back and across again
+    const jit = 4 * sc;
+    const s: number[][] = [pts[0]];
+    for (const q of pts) if (Math.abs(q[0] - s[s.length - 1][0]) >= jit) s.push(q);
+    let sweeps = 0;
+    let start = s[0][0];
+    let dir = 0;
+    for (let i = 1; i < s.length; i++) {
+      const d = Math.sign(s[i][0] - s[i - 1][0]);
+      if (dir && d !== dir) {
+        if (Math.abs(s[i - 1][0] - start) >= 0.5 * w) sweeps++;
+        start = s[i - 1][0];
+      }
+      dir = d;
+    }
+    if (Math.abs(s[s.length - 1][0] - start) >= 0.5 * w) sweeps++;
+    return sweeps >= 3;
+  }
+  private scribbleRadius() {
+    const sc = this.liveCanvas.width / PAGE_PX.a4.w;
+    return this.plugin.settings.scribbleEraseMode === "partial" ? (this.plugin.settings.eraserSize || 14) * sc : 22 * sc;
+  }
+  // Is the scribble drawn on top of editable ink? At least a quarter of its
+  // path must lie within 10 px of ink: scratching out a word does, writing
+  // next to (or touching) other text doesn't.
+  private scribbleOnInk(p: Page, pts: number[][]): boolean {
+    const sc = this.liveCanvas.width / PAGE_PX.a4.w;
+    const r = 10 * sc;
+    const spots = this.scribbleSpots(pts, 3 * sc);
+    if (!spots.length) return false;
+    const box: Rect = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const q of spots) {
+      box[0] = Math.min(box[0], q[0] - r);
+      box[1] = Math.min(box[1], q[1] - r);
+      box[2] = Math.max(box[2], q[0] + r);
+      box[3] = Math.max(box[3], q[1] + r);
+    }
+    const near = p.strokes.filter((s) => this.canEdit(s) && rectsOverlap(strokeBounds(s), box));
+    if (!near.length) return false;
+    const need = Math.ceil(spots.length * 0.25);
+    let on = 0;
+    for (let i = 0; i < spots.length; i++) {
+      const q = spots[i];
+      if (near.some((s) => strokeHit(s, q[0], q[1], r)) && ++on >= need) return true;
+      if (on + (spots.length - 1 - i) < need) return false; // can't reach it any more
+    }
+    return false;
+  }
+  // Treat the finished pen path as an erase gesture. Returns true if it erased
+  // anything (one undo step); false if nothing matched, so the caller can
+  // commit the stroke as ordinary ink instead.
+  private scribbleEraseAlong(p: Page, pts: number[][]): boolean {
+    if (p !== this.pageRef) return false;
+    const r = this.scribbleRadius();
+    const spots = this.scribbleSpots(pts, r * 0.5);
+    const box: Rect = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const q of spots) {
+      box[0] = Math.min(box[0], q[0] - r);
+      box[1] = Math.min(box[1], q[1] - r);
+      box[2] = Math.max(box[2], q[0] + r);
+      box[3] = Math.max(box[3], q[1] + r);
+    }
+    if (this.plugin.settings.scribbleEraseMode === "partial") {
+      // rub out just the ink under the scribble, splitting strokes
+      this.eraseBefore = null;
+      this.eraseCutCid = false;
+      let dirty: Rect | null = null;
+      for (let i = p.strokes.length - 1; i >= 0; i--) {
+        const s = p.strokes[i];
+        if (!this.canEdit(s) || !rectsOverlap(strokeBounds(s), box)) continue;
+        let pieces: number[][][] = [s.points];
+        let cut = false;
+        for (const q of spots) {
+          const next: number[][][] = [];
+          for (const pp of pieces) {
+            const c = cutStroke({ ...s, points: pp }, q[0], q[1], r);
+            if (c) (cut = true), next.push(...c);
+            else next.push(pp);
+          }
+          pieces = next;
+          if (!pieces.length) break;
+        }
+        if (!cut) continue;
+        if (!this.eraseBefore) this.eraseBefore = p.strokes.slice();
+        if (s.cid?.length) this.eraseCutCid = true;
+        dirty = unionRect(dirty, strokeBounds(s));
+        const { points: _drop, ...style } = s;
+        p.strokes.splice(i, 1, ...pieces.map((pp) => ({ ...style, points: pp })));
+      }
+      if (!this.eraseBefore) return false;
+      if (dirty) this.redrawInkRect(p, dirty, undefined, this.eraseCutCid);
+      this.pushCutUndo(p);
+      this.eraseCutCid = false;
+      return true;
+    }
+    // whole-stroke mode: remove every stroke the scribble crosses
+    const removed = this.removeStrokes(p, (s) => {
+      if (!this.canEdit(s) || !rectsOverlap(strokeBounds(s), box)) return false;
+      for (const q of spots) if (strokeHit(s, q[0], q[1], r)) return true;
+      return false;
+    });
+    if (!removed.length) return false;
+    let rect: Rect | null = null;
+    for (const x of removed) rect = unionRect(rect, strokeBounds(x.stroke));
+    this.redrawInkRect(p, rect, undefined, removed.some((x) => x.stroke.cid));
+    this.pushEraseUndo(p, removed);
+    return true;
   }
   private onPointerMove(e: PointerEvent) {
     if (e.pointerType === "touch") return this.touchMove(e);
@@ -4611,7 +4766,7 @@ export class InkPagesView extends TextFileView {
     if (this.seenSet.has(key)) return false;
     this.seenSet.add(key);
     this.seenSamples.push(key);
-    if (this.seenSamples.length > 256) this.seenSet.delete(this.seenSamples.shift()!);
+    if (this.seenSamples.length > 256) this.seenSet.delete(this.seenSamples.shift());
     return true;
   }
   // stats only: display frames while the pen is down
@@ -4624,9 +4779,9 @@ export class InkPagesView extends TextFileView {
       if (st.lastFrame) st.gapMax = Math.max(st.gapMax, t - st.lastFrame);
       st.lastFrame = t;
       st.frames++;
-      requestAnimationFrame(tick);
+      window.requestAnimationFrame(tick);
     };
-    requestAnimationFrame(tick);
+    window.requestAnimationFrame(tick);
   }
   private ingestSamples(e: PointerEvent) {
     const list: PointerEvent[] =
@@ -4915,7 +5070,7 @@ export class InkPagesView extends TextFileView {
   private drawShapeLive(bx: number, by: number) {
     if (!this.shapeStart) return;
     const ctx = this.liveCtx();
-    ctx.clearRect(0, 0, this.liveCanvas!.width, this.liveCanvas!.height);
+    ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
     const pts = buildShape(this.shape, this.shapeStart[0], this.shapeStart[1], bx, by);
     drawStroke(ctx, {
       tool: "pen",
@@ -4928,8 +5083,8 @@ export class InkPagesView extends TextFileView {
   private eraseAt(x: number, y: number) {
     this.eraseTextsAt([[x, y]]);
     if (this.eraserMode() === "partial") return this.cutAt(x, y);
-    const p = this.pageRef!;
-    const radius = 22 * (this.liveCanvas!.width / PAGE_PX.a4.w);
+    const p = this.pageRef;
+    const radius = 22 * (this.liveCanvas.width / PAGE_PX.a4.w);
     const removed: { index: number; stroke: Stroke }[] = [];
     for (let i = p.strokes.length - 1; i >= 0; i--) {
       const s = p.strokes[i];
@@ -4950,10 +5105,10 @@ export class InkPagesView extends TextFileView {
   // Partial eraser: rub out only the ink under the eraser, splitting strokes.
   // Fills in between pen samples so a quick swipe leaves no islands.
   private partialRadius() {
-    return (this.plugin.settings.eraserSize || 14) * (this.liveCanvas!.width / PAGE_PX.a4.w);
+    return (this.plugin.settings.eraserSize || 14) * (this.liveCanvas.width / PAGE_PX.a4.w);
   }
   private cutAt(x: number, y: number) {
-    const p = this.pageRef!;
+    const p = this.pageRef;
     const r = this.partialRadius();
     const last = this.eraseLast;
     this.eraseLast = [x, y];
@@ -4993,7 +5148,7 @@ export class InkPagesView extends TextFileView {
       if (s.cid?.length) this.eraseCutCid = true;
       dirty = unionRect(dirty, strokeBounds(s));
       const { points: _drop, ...style } = s;
-      p.strokes.splice(i, 1, ...pieces.map((pts) => ({ ...style, points: pts } as Stroke)));
+      p.strokes.splice(i, 1, ...pieces.map((pts) => ({ ...style, points: pts })));
     }
     if (this.drawing && this.liveCanvas) {
       // show where the eraser is
@@ -5043,7 +5198,7 @@ export class InkPagesView extends TextFileView {
     const list = this.eraseTexts.slice();
     this.eraseTexts = [];
     const T = () => p.texts || (p.texts = []);
-    const prev = this.undoStack.length > stackBefore ? this.undoStack.pop()! : null;
+    const prev = this.undoStack.length > stackBefore ? this.undoStack.pop() : null;
     this.pushUndo({
       page: p,
       undo: () => {
@@ -5095,7 +5250,7 @@ export class InkPagesView extends TextFileView {
   private queueInkRedraw() {
     if (this.inkRedrawQueued) return;
     this.inkRedrawQueued = true;
-    requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
       this.inkRedrawQueued = false;
       const r = this.inkDirty;
       this.inkDirty = null;
@@ -5148,12 +5303,12 @@ export class InkPagesView extends TextFileView {
         const removed = this.removeStrokes(p, (s) => {
           if (s === this.eraseProtect || !this.colorOk(s) || !s.points.length) return false;
           let inside = 0;
-          for (const pt of s.points) if (this.pointInPoly(poly!, pt[0], pt[1])) inside++;
+          for (const pt of s.points) if (this.pointInPoly(poly, pt[0], pt[1])) inside++;
           return inside / s.points.length >= 0.5;
         });
         this.eraseRemoved.push(...removed);
         // a text box goes if its middle is inside
-        this.takeTexts(p, (_tb, b) => this.pointInPoly(poly!, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2));
+        this.takeTexts(p, (_tb, b) => this.pointInPoly(poly, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2));
         let r: Rect | null = null;
         for (const x of removed) r = unionRect(r, strokeBounds(x.stroke));
         this.redrawInkRect(p, r, undefined, removed.some((x) => x.stroke.cid));
@@ -5245,6 +5400,20 @@ export class InkPagesView extends TextFileView {
     mode("lasso", "Area eraser — draw a loop around what to erase", "circle-dashed");
     mode("box", "Box eraser — drag a rectangle", "square-dashed");
     m.addSeparator();
+    // scribble to erase works with the pen, but is switched here with the
+    // other ways of erasing (and in Settings)
+    m.addItem((i) =>
+      i
+        .setTitle("Scribble to erase with the pen (scratch out side to side)")
+        .setIcon("pen-off")
+        .setChecked(st.scribbleErase === true)
+        .onClick(() => {
+          st.scribbleErase = st.scribbleErase !== true;
+          void this.plugin.saveSettings();
+          new Notice(st.scribbleErase ? "Scribble to erase is on: scratch out ink side to side with the pen." : "Scribble to erase is off.");
+        })
+    );
+    m.addSeparator();
     m.addItem((i) =>
       i.setTitle("Erase every colour").setIcon("palette").setChecked(!this.eraseColor).onClick(() => {
         this.eraseColor = null;
@@ -5301,8 +5470,8 @@ export class InkPagesView extends TextFileView {
 
   private penDown(e: PointerEvent) {
     if (this.tool === "text") return;
-    const live = this.liveCanvas!;
-    const p = this.pageRef!;
+    const live = this.liveCanvas;
+    const p = this.pageRef;
     e.preventDefault();
     // (the lasso still works: it picks text boxes, which are on no layer,
     // and skips strokes on other layers by itself)
@@ -5317,7 +5486,9 @@ export class InkPagesView extends TextFileView {
     if (e.pointerType === "pen") this.plugin.penHelper?.penDown(e.clientX, e.clientY, e.timeStamp);
     try {
       live.setPointerCapture(e.pointerId);
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     // The page can't move while the pen is down, so measure once per stroke.
     this.strokeRect = live.getBoundingClientRect();
     this.lastSampleTs = e.timeStamp;
@@ -5390,7 +5561,7 @@ export class InkPagesView extends TextFileView {
     this.fastClearNow();
     this.fastOn = false;
     const ctx = this.liveCtx();
-    ctx.clearRect(0, 0, this.liveCanvas!.width, this.liveCanvas!.height);
+    ctx.clearRect(0, 0, this.liveCanvas.width, this.liveCanvas.height);
     drawStroke(ctx, {
       tool: this.tool === "highlighter" ? "highlighter" : "pen",
       kind: "poly",
@@ -5444,15 +5615,17 @@ export class InkPagesView extends TextFileView {
     if (e.pointerId !== this.activePointerId) return;
     this.predClear(); // the guess must never outlive the stroke
     try {
-      this.liveCanvas!.releasePointerCapture(e.pointerId);
-    } catch (_) {}
+      this.liveCanvas.releasePointerCapture(e.pointerId);
+    } catch (_) {
+      /* ignore */
+    }
     this.endGesture(e);
     this.activePointerId = null;
     this.strokeRect = null;
     this.eraseProtect = null;
   }
   private endGesture(e: PointerEvent) {
-    const p = this.pageRef!;
+    const p = this.pageRef;
     const [x, y] = this.toPage(e);
     if (this.areaPick) {
       this.finishAreaPick();
@@ -5511,6 +5684,30 @@ export class InkPagesView extends TextFileView {
     if (!this.cur.length) {
       this.cur = [];
       return;
+    }
+    // Scribble to erase: a tight back-and-forth over existing ink deletes it
+    // instead of writing. Not for a snapped shape, a stroke along the ruler,
+    // or when the setting is off.
+    if (
+      !shape &&
+      !this.rulerEdge &&
+      this.plugin.settings.scribbleErase === true &&
+      (this.tool === "pen" || this.tool === "highlighter") &&
+      this.looksLikeScribble(this.cur) &&
+      this.scribbleOnInk(p, this.cur)
+    ) {
+      const pts = this.cur;
+      this.cur = [];
+      const fastE = this.fastOn;
+      this.fastOn = false;
+      this.clearLive(false);
+      if (this.scribbleEraseAlong(p, pts)) {
+        if (fastE) this.fastClearSoon();
+        this.showStats();
+        return;
+      }
+      // hit-test said yes but nothing was erased (rare): write it as ink
+      this.cur = pts;
     }
     const stroke: Stroke = {
       tool: this.tool === "highlighter" ? "highlighter" : "pen",
@@ -5585,8 +5782,8 @@ export class InkPagesView extends TextFileView {
   private inkUnchanged = false; // a new stroke, or words read: the app's copy is still right
   private noteInkPainted() {
     // two frames: the canvas has been handed to the screen by then
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
         this.inkAt = Date.now();
         this.plugin.penHelper?.poke();
       })
@@ -5603,7 +5800,7 @@ export class InkPagesView extends TextFileView {
       // on top of everything: just draw it; under a higher layer: repaint there
       this.finishInkJob();
       if (at === p.strokes.length - 1) {
-        drawStroke(this.ink.getContext("2d")!, stroke);
+        drawStroke(this.ink.getContext("2d"), stroke);
         this.sharpStroke(stroke);
       } else this.redrawInkRect(p, strokeBounds(stroke));
     }
@@ -5658,8 +5855,8 @@ export class InkPagesView extends TextFileView {
     const el = this.textEls.get(tb);
     const on = !!el && el.isConnected && el.offsetHeight > 0;
     const lines = Math.max(1, (tb.text || "").split("\n").length);
-    const w = on ? el!.offsetWidth : tb.link ? tb.size * 0.6 * ((tb.text || tb.link).length + 3) : tb.w;
-    const h = on ? el!.offsetHeight : tb.size * 1.32 * lines;
+    const w = on ? el.offsetWidth : tb.link ? tb.size * 0.6 * ((tb.text || tb.link).length + 3) : tb.w;
+    const h = on ? el.offsetHeight : tb.size * 1.32 * lines;
     return [tb.x, tb.y, tb.x + w, tb.y + h];
   }
   // Move the box on screen to match tb (during a drag, without re-rendering).
@@ -5790,7 +5987,7 @@ export class InkPagesView extends TextFileView {
     }
   }
   private handleSelectUp(x: number, y: number) {
-    const p = this.pageRef!;
+    const p = this.pageRef;
     this.disarmWordHold();
     if (this.wordDrag) {
       this.wordDrag = false;
@@ -5841,7 +6038,7 @@ export class InkPagesView extends TextFileView {
   }
 
   private startTransform(hh: HandleId, x: number, y: number) {
-    const h = this.handles()!;
+    const h = this.handles();
     const mode = hh === "rot" ? "rotate" : hh.length === 1 ? "stretch" : "scale";
     const snapshot = this.selection.map((s) => s.points.map((pt) => [...pt]));
     const texts = this.selTexts.map((tb) => {
@@ -5866,7 +6063,7 @@ export class InkPagesView extends TextFileView {
     }
   }
   private applyTransformMove(x: number, y: number) {
-    const t = this.transform!;
+    const t = this.transform;
     if (t.mode === "scale") {
       let f = Math.hypot(x - t.cx, y - t.cy) / (t.startDist || 1);
       f = Math.max(0.05, Math.min(20, f));
@@ -5887,9 +6084,9 @@ export class InkPagesView extends TextFileView {
         this.placeTextEl(tb);
       });
     } else if (t.mode === "stretch") {
-      const a = t.anchor!;
+      const a = t.anchor;
       const along = t.axis === "x" ? x : y;
-      let f = (along - a) / (t.start! - a || 1);
+      let f = (along - a) / (t.start - a || 1);
       f = Math.max(0.05, Math.min(20, f));
       const ix = t.axis === "x" ? 0 : 1;
       this.selection.forEach((s, i) => {
@@ -5963,7 +6160,7 @@ export class InkPagesView extends TextFileView {
     this.redrawInkRect(p, r, undefined, this.selection.some((s) => s.cid));
   }
   private commitTransform(p: Page) {
-    const t = this.transform!;
+    const t = this.transform;
     const sel = this.selection.slice();
     const before = t.snapshot;
     const after = sel.map((s) => s.points.map((pt) => [...pt]));
@@ -6021,7 +6218,7 @@ export class InkPagesView extends TextFileView {
   private ensureSelBar(): HTMLElement {
     if (this.sharedSelBar && this.sharedSelBar.isConnected) return this.sharedSelBar;
     const bar = this.stageEl.createDiv({ cls: "ip-selbar" });
-    bar.style.display = "none";
+    bar.hide();
     bar.addEventListener("pointerdown", (e) => e.stopPropagation());
     bar.createEl("button", { text: "Delete" }).onclick = () => this.deleteSelection();
     bar.createEl("button", { text: "Duplicate" }).onclick = () => this.duplicateSelection();
@@ -6069,7 +6266,7 @@ export class InkPagesView extends TextFileView {
     this.paintWordSel(ctx);
     const h = this.handles();
     if (!h) {
-      if (this.selBarEl) this.selBarEl.style.display = "none";
+      if (this.selBarEl) this.selBarEl.hide();
       return;
     }
     const s = 1 / this.scale;
@@ -6134,7 +6331,7 @@ export class InkPagesView extends TextFileView {
     }
     ctx.restore();
     if (this.selBarEl) {
-      this.selBarEl.style.display = "flex";
+      this.selBarEl.show(); // .ip-selbar is display: flex
       this.placeSelBar();
     }
   }
@@ -6469,7 +6666,7 @@ export class InkPagesView extends TextFileView {
     this.lasso = null;
     this.moving = false;
     this.transform = null;
-    if (this.selBarEl) this.selBarEl.style.display = "none";
+    if (this.selBarEl) this.selBarEl.hide();
     this.clearLive();
   }
 
@@ -6588,7 +6785,7 @@ export class InkPagesView extends TextFileView {
                 this.markDirty();
               })
           );
-          m.showAtMouseEvent(e as MouseEvent);
+          m.showAtMouseEvent(e);
         };
       }
       for (const t of ptags) {
@@ -6606,7 +6803,7 @@ export class InkPagesView extends TextFileView {
               void this.syncIndexNow(); // Obsidian's tag list: at once
             })
           );
-          m.showAtMouseEvent(e as MouseEvent);
+          m.showAtMouseEvent(e);
         };
       }
     }
@@ -6625,7 +6822,7 @@ export class InkPagesView extends TextFileView {
         m.addItem((i) =>
           i.setTitle("Remove tag").onClick(() => this.removeTag(t))
         );
-        m.showAtMouseEvent(e as MouseEvent);
+        m.showAtMouseEvent(e);
       };
     }
     for (const k of Object.keys(props)) {
@@ -6639,7 +6836,7 @@ export class InkPagesView extends TextFileView {
         m.addItem((i) =>
           i.setTitle("Remove property").onClick(() => this.removeProp(k))
         );
-        m.showAtMouseEvent(e as MouseEvent);
+        m.showAtMouseEvent(e);
       };
     }
   }
@@ -6649,7 +6846,7 @@ export class InkPagesView extends TextFileView {
         "global-search"
       );
       gs?.instance?.openGlobalSearch?.(`tag:#${tag}`);
-    } catch (e) {
+    } catch (_e) {
       new Notice(`Search for #${tag}`);
     }
   }
@@ -6933,7 +7130,7 @@ export class InkPagesView extends TextFileView {
     };
     const pill = (r: HTMLElement, text: string, cls: string, onClick: (e: MouseEvent) => void) => {
       const b = r.createEl("button", { cls: "ip-clipchip " + cls, text });
-      b.onclick = (e) => onClick(e as MouseEvent);
+      b.onclick = (e) => onClick(e);
       return b;
     };
     const linkPills = (r: HTMLElement, links: string[]) => {
@@ -7139,25 +7336,25 @@ export class InkPagesView extends TextFileView {
       const c = this.selectionClip(p, sel);
       // the clip links to the note it went to: a 🔗 on the page, and the
       // notebook in that note's backlinks
-      const lt = this.app.metadataCache.fileToLinktext(note!, this.file!.path, true);
+      const lt = this.app.metadataCache.fileToLinktext(note, this.file.path, true);
       const ls = c.links ?? (c.links = []);
       if (!ls.includes(lt)) ls.push(lt);
-      const ink = this.app.metadataCache.fileToLinktext(this.file!, note!.path, false);
+      const ink = this.app.metadataCache.fileToLinktext(this.file, note.path, false);
       const idx = this.nb.pages.indexOf(p);
       const block = sendBlock({
         what: ask.what,
         text,
         embed: `![[${ink}#c=${c.id}]]`,
         backLink: `${ink}#c=${c.id}`,
-        label: `${this.file!.basename} p.${idx + 1}`,
+        label: `${this.file.basename} p.${idx + 1}`,
       });
       this.clearSelection();
       this.renderClipLayer(p);
       this.markDirty();
       await this.flushSave(); // the note's embed reads the saved notebook
-      await appendToNote(this.app, note!, block);
+      await appendToNote(this.app, note, block);
       await this.syncIndexNow();
-      new Notice(`Sent to ${note!.basename}.`);
+      new Notice(`Sent to ${note.basename}.`);
     };
     if (ask.what === "picture") return void (await send());
     this.ocrAllowed(async () => {
@@ -7362,7 +7559,9 @@ export class InkPagesView extends TextFileView {
       if (!(await this.app.vault.adapter.exists(sub))) {
         try {
           await this.app.vault.createFolder(sub);
-        } catch (_) {}
+        } catch (_) {
+          /* ignore */
+        }
       }
     }
   }
@@ -7375,7 +7574,7 @@ export class InkPagesView extends TextFileView {
     if (!strokes.length) return false;
     const sig = strokesSig(strokes);
     if (c.snapshot && c.sig === sig && (await this.app.vault.adapter.exists(c.snapshot))) return false;
-    const bb = strokesBBox(strokes)!;
+    const bb = strokesBBox(strokes);
     const pad = 16;
     const bw = bb[2] - bb[0] + pad * 2;
     const bh = bb[3] - bb[1] + pad * 2;
@@ -7383,7 +7582,7 @@ export class InkPagesView extends TextFileView {
     const cv = document.createElement("canvas");
     cv.width = Math.max(8, Math.round(bw * k));
     cv.height = Math.max(8, Math.round(bh * k));
-    const ctx = cv.getContext("2d")!;
+    const ctx = cv.getContext("2d");
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, cv.width, cv.height);
     ctx.scale(k, k);
@@ -7476,12 +7675,12 @@ export class InkPagesView extends TextFileView {
     this.pushUndo({
       page: p,
       undo: () => {
-        const i = p.texts!.indexOf(box);
-        if (i >= 0) p.texts!.splice(i, 1);
+        const i = p.texts.indexOf(box);
+        if (i >= 0) p.texts.splice(i, 1);
         this.renderTextLayer(p);
       },
       do: () => {
-        p.texts!.push(box);
+        p.texts.push(box);
         this.renderTextLayer(p);
       },
     });
@@ -7493,7 +7692,7 @@ export class InkPagesView extends TextFileView {
 
   // ---- text boxes -----------------------------------------------------------
   private pageFromClient(cx: number, cy: number): [number, number] {
-    const r = this.wrapper!.getBoundingClientRect();
+    const r = this.wrapper.getBoundingClientRect();
     return [(cx - r.left) / this.scale, (cy - r.top) / this.scale];
   }
   private updateTextLayerMode() {
@@ -7517,7 +7716,7 @@ export class InkPagesView extends TextFileView {
       this.renderLinkBox(p, tb);
       return;
     }
-    const el = this.textLayer!.createDiv({ cls: "ip-text" });
+    const el = this.textLayer.createDiv({ cls: "ip-text" });
     this.textEls.set(tb, el);
     el.style.left = tb.x + "px";
     el.style.top = tb.y + "px";
@@ -7544,7 +7743,7 @@ export class InkPagesView extends TextFileView {
     };
     boldB.onclick = () => this.styleTextBox(p, tb, { bold: !tb.bold || undefined });
     italB.onclick = () => this.styleTextBox(p, tb, { italic: !tb.italic || undefined });
-    styleB.onclick = (e) => this.textStyleMenu(e as MouseEvent, p, tb);
+    styleB.onclick = (e) => this.textStyleMenu(e, p, tb);
     syncStyleBtns();
     const tagB = bar.createSpan({ cls: "ip-th", text: "#" });
     tagB.setAttr("aria-label", "Tag this text");
@@ -7688,7 +7887,9 @@ export class InkPagesView extends TextFileView {
       e.stopPropagation();
       try {
         handle.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        /* ignore */
+      }
       const sx = e.clientX;
       const sy = e.clientY;
       const ox = tb.x;
@@ -7712,7 +7913,9 @@ export class InkPagesView extends TextFileView {
         handle.removeEventListener("pointerup", up);
         try {
           handle.releasePointerCapture(ev.pointerId);
-        } catch (_) {}
+        } catch (_) {
+          /* ignore */
+        }
         this.markDirty();
       };
       handle.addEventListener("pointermove", move);
@@ -7740,19 +7943,19 @@ export class InkPagesView extends TextFileView {
     this.pushUndo({
       page: p,
       undo: () => {
-        const i = p.texts!.indexOf(box);
-        if (i >= 0) p.texts!.splice(i, 1);
+        const i = p.texts.indexOf(box);
+        if (i >= 0) p.texts.splice(i, 1);
         this.renderTextLayer(p);
       },
       do: () => {
-        p.texts!.push(box);
+        p.texts.push(box);
         this.renderTextLayer(p);
       },
     });
     this.textMade.set(box, this.undoStack[this.undoStack.length - 1]);
     this.renderTextLayer(p);
     this.markDirty();
-    setTimeout(() => {
+    window.setTimeout(() => {
       const el = this.textLayer?.querySelector(
         ".ip-text:last-child .ip-text-body"
       ) as HTMLElement | null;
@@ -7795,16 +7998,16 @@ export class InkPagesView extends TextFileView {
   private deleteTextBox(p: Page, tb: TextBox) {
     const i = (p.texts || []).indexOf(tb);
     if (i < 0) return;
-    p.texts!.splice(i, 1);
+    p.texts.splice(i, 1);
     this.pushUndo({
       page: p,
       undo: () => {
-        p.texts!.splice(i, 0, tb);
+        p.texts.splice(i, 0, tb);
         this.renderTextLayer(p);
       },
       do: () => {
-        const j = p.texts!.indexOf(tb);
-        if (j >= 0) p.texts!.splice(j, 1);
+        const j = p.texts.indexOf(tb);
+        if (j >= 0) p.texts.splice(j, 1);
         this.renderTextLayer(p);
       },
     });
@@ -7867,19 +8070,19 @@ export class InkPagesView extends TextFileView {
     void this.app.workspace.openLinkText(target, this.file?.path ?? "", true);
   }
   private renderLinkBox(p: Page, tb: TextBox) {
-    const el = this.textLayer!.createDiv({ cls: "ip-text ip-linkbox" });
+    const el = this.textLayer.createDiv({ cls: "ip-text ip-linkbox" });
     this.textEls.set(tb, el);
     el.style.left = tb.x + "px";
     el.style.top = tb.y + "px";
     const chip = el.createDiv({ cls: "ip-linkchip" });
     chip.style.fontSize = tb.size + "px";
-    chip.setText("🔗 " + (tb.text || tb.link!));
+    chip.setText("🔗 " + (tb.text || tb.link));
     // a note that doesn't exist yet: faded, as Obsidian shows such links
-    chip.toggleClass("is-unresolved", this.linkUnresolved(tb.link!));
+    chip.toggleClass("is-unresolved", this.linkUnresolved(tb.link));
     chip.onclick = (e) => {
       e.stopPropagation();
       if (this.tool === "text") return; // in edit mode, dragging takes over
-      this.openLink(tb.link!);
+      this.openLink(tb.link);
     };
     const bar = el.createDiv({ cls: "ip-text-bar" });
     const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
@@ -7912,12 +8115,12 @@ export class InkPagesView extends TextFileView {
     this.pushUndo({
       page: p,
       undo: () => {
-        const i = p.texts!.indexOf(box);
-        if (i >= 0) p.texts!.splice(i, 1);
+        const i = p.texts.indexOf(box);
+        if (i >= 0) p.texts.splice(i, 1);
         this.renderTextLayer(p);
       },
       do: () => {
-        p.texts!.push(box);
+        p.texts.push(box);
         this.renderTextLayer(p);
       },
     });
@@ -7951,12 +8154,12 @@ export class InkPagesView extends TextFileView {
     this.pushUndo({
       page: p,
       undo: () => {
-        const i = p.texts!.indexOf(box);
-        if (i >= 0) p.texts!.splice(i, 1);
+        const i = p.texts.indexOf(box);
+        if (i >= 0) p.texts.splice(i, 1);
         this.renderTextLayer(p);
       },
       do: () => {
-        p.texts!.push(box);
+        p.texts.push(box);
         this.renderTextLayer(p);
       },
     });
@@ -7965,14 +8168,14 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- handwriting to text (step 16) -------------------------------------------
-  // Recognition is online (Google Input Tools): ask before the first use.
+  // Recognition is online (Google or MyScript): ask before the first use.
   private ocrAllowed(then: () => void) {
     if (this.plugin.settings.onlineOCR) return then();
     new ConfirmModal(
       this.app,
       "Turn on handwriting recognition?",
-      "To read handwriting, InkPages sends the pen strokes (their points, not a picture of the page) to Google's " +
-        "handwriting recognizer over the internet. You can turn it off again in Settings → InkPages.",
+      `To read handwriting, InkPages sends the pen strokes (their points, not a picture of the page) to ${recognizerName()}'s ` +
+        "handwriting recognizer over the internet. You can turn it off again, or change recognizer, in Settings → InkPages.",
       "Turn on",
       async () => {
         this.plugin.settings.onlineOCR = true;
@@ -7991,12 +8194,12 @@ export class InkPagesView extends TextFileView {
     this.pushUndo({
       page: p,
       undo: () => {
-        const i = p.texts!.indexOf(box);
-        if (i >= 0) p.texts!.splice(i, 1);
+        const i = p.texts.indexOf(box);
+        if (i >= 0) p.texts.splice(i, 1);
         this.renderTextLayer(p);
       },
       do: () => {
-        p.texts!.push(box);
+        p.texts.push(box);
         this.renderTextLayer(p);
       },
     });
@@ -8035,26 +8238,74 @@ export class InkPagesView extends TextFileView {
           y1 = Math.max(y1, q[1]);
         }
       const w = Math.max(240, x1 - x0);
-      new OcrResultModal(this.app, "Handwriting to text", text, "Check the text; you can correct it here.", [
-        { label: "Copy", run: (t) => void this.copyText(t, "Text") },
-        {
-          label: "Add as text box",
-          run: (t) => {
-            this.clearSelection();
-            this.addTextBoxAt(p, x0, y1 + 16, w, t);
+      // the notebook's own note (Notebook.md next to Notebook.ink)
+      const mdName = (this.companionPath() || "").split("/").pop() || "";
+      const st = this.plugin.settings;
+      const toNote = async (t: string, opt: boolean) => {
+        if (opt && mdName) await this.addTextToIndexNote(p, t);
+      };
+      new OcrResultModal(
+        this.app,
+        "Handwriting to text",
+        text,
+        "Check the text; you can correct it here.",
+        [
+          {
+            label: "Copy",
+            run: (t, opt) => {
+              void this.copyText(t, "Text");
+              void toNote(t, opt);
+            },
           },
-        },
-        {
-          label: "Replace handwriting",
-          cta: true,
-          run: (t) => {
-            this.deleteSelection();
-            this.clearSelection();
-            this.addTextBoxAt(p, x0, y0, w, t);
+          {
+            label: "Add as text box",
+            run: (t, opt) => {
+              this.clearSelection();
+              this.addTextBoxAt(p, x0, y1 + 16, w, t);
+              void toNote(t, opt);
+            },
           },
-        },
-      ]).open();
+          {
+            label: "Replace handwriting",
+            cta: true,
+            run: (t, opt) => {
+              this.deleteSelection();
+              this.clearSelection();
+              this.addTextBoxAt(p, x0, y0, w, t);
+              void toNote(t, opt);
+            },
+          },
+        ],
+        mdName
+          ? {
+              label: `Also add the text to ${mdName}`,
+              checked: st.ocrToNote === true,
+              save: (v) => {
+                st.ocrToNote = v;
+                void this.plugin.saveSettings();
+              },
+            }
+          : undefined
+      ).open();
     });
+  }
+  // Add recognised text to the end of the notebook's note (Notebook.md),
+  // with a link back to the page it was read from. The note's generated
+  // index block is left alone (and leaves this text alone).
+  private async addTextToIndexNote(p: Page, text: string) {
+    const body = text.trim();
+    if (!body || !this.file) return;
+    try {
+      const f = await this.getCompanionFile(true);
+      if (!f) return;
+      const idx = this.nb.pages.indexOf(p);
+      const back = `${this.inkLinkText(f.path)}#p=${p.id}`;
+      await appendToNote(this.app, f, `${body}\n\n— from [[${back}|${this.file.basename} p.${idx + 1}]]`);
+      await this.syncIndexNow();
+      new Notice(`Added to ${f.basename}.md.`);
+    } catch (e) {
+      new Notice(`Could not add it to the note: ${errText(e)}`);
+    }
   }
   // Read a page's handwriting and keep it with the page (searchable).
   private async readPage(p: Page): Promise<string> {
@@ -8198,7 +8449,7 @@ export class InkPagesView extends TextFileView {
           },
           do: () => {
             const j = (p.tables || []).indexOf(t);
-            if (j >= 0) p.tables!.splice(j, 1);
+            if (j >= 0) p.tables.splice(j, 1);
             redraw();
           },
         });
@@ -8218,7 +8469,7 @@ export class InkPagesView extends TextFileView {
         page: p,
         undo: () => {
           const i = (p.tables || []).indexOf(t);
-          if (i >= 0) p.tables!.splice(i, 1);
+          if (i >= 0) p.tables.splice(i, 1);
           if (p === this.pageRef) this.renderImageLayer(p);
         },
         do: () => {
@@ -8235,7 +8486,7 @@ export class InkPagesView extends TextFileView {
     }).open();
   }
   private renderImageObject(p: Page, im: ImageObj) {
-    const el = this.imageLayer!.createDiv({ cls: "ip-imgobj" });
+    const el = this.imageLayer.createDiv({ cls: "ip-imgobj" });
     el.style.left = im.x + "px";
     el.style.top = im.y + "px";
     el.style.width = im.w + "px";
@@ -8246,7 +8497,9 @@ export class InkPagesView extends TextFileView {
     img.draggable = false;
     try {
       img.src = this.app.vault.adapter.getResourcePath(normalizePath(im.path));
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     this.placeCroppedImg(el, img, im);
     const bar = el.createDiv({ cls: "ip-img-bar" });
     const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
@@ -8273,7 +8526,9 @@ export class InkPagesView extends TextFileView {
       e.stopPropagation();
       try {
         handle.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        /* ignore */
+      }
       const sx = e.clientX;
       const sy = e.clientY;
       const ox = im.x;
@@ -8302,7 +8557,9 @@ export class InkPagesView extends TextFileView {
         handle.removeEventListener("pointerup", up);
         try {
           handle.releasePointerCapture(ev.pointerId);
-        } catch (_) {}
+        } catch (_) {
+          /* ignore */
+        }
         this.markDirty();
       };
       handle.addEventListener("pointermove", move);
@@ -8318,19 +8575,19 @@ export class InkPagesView extends TextFileView {
       img.style.cssText = "";
       return;
     }
-    img.style.position = "absolute";
     img.style.width = (100 / c.w).toFixed(4) + "%";
     img.style.height = (100 / c.h).toFixed(4) + "%";
     img.style.left = ((-c.x / c.w) * 100).toFixed(4) + "%";
     img.style.top = ((-c.y / c.h) * 100).toFixed(4) + "%";
-    img.style.maxWidth = "none";
-    img.style.objectFit = "fill";
+    // position absolute, no max width, fill: .ip-cropped img (styles.css)
   }
   private cropImageFlow(p: Page, im: ImageObj) {
     let src = "";
     try {
       src = this.app.vault.adapter.getResourcePath(normalizePath(im.path));
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     new CropModal(this.app, src, im.crop, (c) => {
       if (!c) return;
       const before = { x: im.x, y: im.y, w: im.w, h: im.h, crop: im.crop };
@@ -8354,16 +8611,16 @@ export class InkPagesView extends TextFileView {
   private deleteImage(p: Page, im: ImageObj) {
     const i = (p.images || []).indexOf(im);
     if (i < 0) return;
-    p.images!.splice(i, 1);
+    p.images.splice(i, 1);
     this.pushUndo({
       page: p,
       undo: () => {
-        p.images!.splice(i, 0, im);
+        p.images.splice(i, 0, im);
         this.renderImageLayer(p);
       },
       do: () => {
-        const j = p.images!.indexOf(im);
-        if (j >= 0) p.images!.splice(j, 1);
+        const j = p.images.indexOf(im);
+        if (j >= 0) p.images.splice(j, 1);
         this.renderImageLayer(p);
       },
     });
@@ -8377,7 +8634,7 @@ export class InkPagesView extends TextFileView {
     input.type = "file";
     input.accept = "image/*";
     if (camera) input.setAttribute("capture", "environment");
-    input.style.display = "none";
+    input.hide();
     input.addEventListener("change", async () => {
       const file = input.files && input.files[0];
       input.remove();
@@ -8410,12 +8667,12 @@ export class InkPagesView extends TextFileView {
         this.pushUndo({
           page: p,
           undo: () => {
-            const i = p.images!.indexOf(im);
-            if (i >= 0) p.images!.splice(i, 1);
+            const i = p.images.indexOf(im);
+            if (i >= 0) p.images.splice(i, 1);
             this.renderImageLayer(p);
           },
           do: () => {
-            p.images!.push(im);
+            p.images.push(im);
             this.renderImageLayer(p);
           },
         });
@@ -8457,7 +8714,7 @@ export class InkPagesView extends TextFileView {
       const c = document.createElement("canvas");
       c.width = outW;
       c.height = outH;
-      c.getContext("2d")!.drawImage(imgEl, 0, 0, outW, outH);
+      c.getContext("2d").drawImage(imgEl, 0, 0, outW, outH);
       const blob: Blob | null = await new Promise((res) => c.toBlob((b) => res(b), "image/jpeg", 0.85));
       if (blob) {
         bytes = await blob.arrayBuffer();
@@ -8470,7 +8727,7 @@ export class InkPagesView extends TextFileView {
         const c = document.createElement("canvas");
         c.width = natW || 800;
         c.height = natH || 600;
-        c.getContext("2d")!.drawImage(imgEl, 0, 0);
+        c.getContext("2d").drawImage(imgEl, 0, 0);
         const blob: Blob | null = await new Promise((res) =>
           c.toBlob((b) => res(b), "image/png")
         );
@@ -8508,7 +8765,9 @@ export class InkPagesView extends TextFileView {
       const np = normalizePath(path);
       if (await this.app.vault.adapter.exists(np))
         return await this.app.vault.adapter.readBinary(np);
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     return null;
   }
 
@@ -8607,7 +8866,7 @@ export class InkPagesView extends TextFileView {
       setIcon(eye, l.hidden ? "eye-off" : "eye");
       eye.setAttr("aria-label", l.hidden ? `Show ${l.name}` : `Hide ${l.name}`);
       eye.onclick = () => {
-        const real = this.ensurePageLayers(p).find((y) => y.id === l.id)!;
+        const real = this.ensurePageLayers(p).find((y) => y.id === l.id);
         real.hidden = !real.hidden || undefined;
         this.layersChanged(p);
       };
@@ -8615,7 +8874,7 @@ export class InkPagesView extends TextFileView {
       setIcon(lock, l.locked ? "lock" : "unlock");
       lock.setAttr("aria-label", l.locked ? `Unlock ${l.name}` : `Lock ${l.name}`);
       lock.onclick = () => {
-        const real = this.ensurePageLayers(p).find((y) => y.id === l.id)!;
+        const real = this.ensurePageLayers(p).find((y) => y.id === l.id);
         real.locked = !real.locked || undefined;
         this.layersChanged(p, false);
       };
@@ -8631,7 +8890,7 @@ export class InkPagesView extends TextFileView {
       const more = row.createEl("button", { cls: "ip-layer-ic" });
       setIcon(more, "more-vertical");
       more.setAttr("aria-label", `${l.name} options`);
-      more.onclick = (e) => this.layerMenu(e as MouseEvent, p, l.id);
+      more.onclick = (e) => this.layerMenu(e, p, l.id);
     }
     const add = el.createEl("button", { cls: "ip-layers-add" });
     setIcon(add.createSpan({ cls: "ip-layers-add-ic" }), "plus");
@@ -9126,7 +9385,7 @@ export class InkPagesView extends TextFileView {
     }
     // park the dialog away from the box so its preview stays visible
     const lr = this.liveCanvas?.getBoundingClientRect();
-    const midY = lr ? lr.top + ((r[1] + r[3] / 2) / (this.liveCanvas!.width / lr.width)) : 0;
+    const midY = lr ? lr.top + ((r[1] + r[3] / 2) / (this.liveCanvas.width / lr.width)) : 0;
     new AreaModal(this.app, {
       h: r[3],
       atTop: midY > window.innerHeight / 2,
@@ -9180,7 +9439,7 @@ export class InkPagesView extends TextFileView {
   }
   private removeAreas(all: boolean) {
     const pages = all ? this.nb.pages : this.pageRef ? [this.pageRef] : [];
-    const saved = pages.filter((p) => p.areas?.length).map((p) => ({ page: p, areas: p.areas! }));
+    const saved = pages.filter((p) => p.areas?.length).map((p) => ({ page: p, areas: p.areas }));
     if (!saved.length) return;
     const apply = (on: boolean) => {
       for (const s of saved) {
@@ -9520,7 +9779,7 @@ export class InkPagesView extends TextFileView {
         if (!doc) return;
       } else {
         await this.plugin.ensurePdfReady();
-        const bytes = await this.app.vault.adapter.readBinary(file!.path);
+        const bytes = await this.app.vault.adapter.readBinary(file.path);
         const { loadPdf } = await import("./pdfjs");
         tmp = (await withTimeout(loadPdf(bytes), 30000, "opening the PDF timed out")).doc;
         doc = tmp;
@@ -9531,7 +9790,7 @@ export class InkPagesView extends TextFileView {
       const targets: [Page, number][] = [];
       const pdfPages = this.nb.pages.filter((p) => p.kind === "pdf" && p.pdfPage);
       if (pdfPages.length) {
-        for (const p of pdfPages) if (p.pdfPage! <= n) targets.push([p, p.pdfPage!]);
+        for (const p of pdfPages) if (p.pdfPage <= n) targets.push([p, p.pdfPage]);
       } else this.nb.pages.forEach((p, i) => i < n && targets.push([p, i + 1]));
 
       const { readPageAnnots } = await import("./annots");
@@ -9638,8 +9897,8 @@ export class InkPagesView extends TextFileView {
       if (skipped) parts.push(`${skipped} note/line annotation${skipped === 1 ? "" : "s"} left in the PDF`);
       new Notice(
         anyFound
-          ? `Imported from ${own ? "this notebook's PDF" : file!.name}: ${parts.join(", ") || "nothing new"}.`
-          : `No ink or highlight annotations found in ${own ? "this notebook's PDF" : file!.name}. ` +
+          ? `Imported from ${own ? "this notebook's PDF" : file.name}: ${parts.join(", ") || "nothing new"}.`
+          : `No ink or highlight annotations found in ${own ? "this notebook's PDF" : file.name}. ` +
               "If you wrote on it in NeoReader, export it there as a PDF first (that writes the annotations into the file).",
         10000
       );
@@ -9732,7 +9991,7 @@ export class InkPagesView extends TextFileView {
       if (!ok) return null;
       const way = this.lastExportWay;
       new Notice(`Exported → ${outPath} (${mb(pdfBytes.byteLength)}${way && way !== "one write" ? `, saved as ${way}` : ""})`);
-      if (f && open) this.app.workspace.getLeaf(true).openFile(f);
+      if (f && open) void this.app.workspace.getLeaf(true).openFile(f);
       return f;
     } catch (e) {
       console.error("InkPages export failed", e);
@@ -9776,8 +10035,8 @@ export class InkPagesView extends TextFileView {
       );
       progress.hide();
       if (!quiet)
-        new Notice(n > 1 ? `Exported ${n} pages as PNG → ${dir}/` : n ? `Exported → ${(first as TFile | null)?.path ?? "the vault"}` : "The PNG wasn't saved.", 8000);
-      if (first && only.length === 1 && !quiet) this.app.workspace.getLeaf(true).openFile(first);
+        new Notice(n > 1 ? `Exported ${n} pages as PNG → ${dir}/` : n ? `Exported → ${(first)?.path ?? "the vault"}` : "The PNG wasn't saved.", 8000);
+      if (first && only.length === 1 && !quiet) void this.app.workspace.getLeaf(true).openFile(first);
       return first;
     } catch (e) {
       progress.hide();
@@ -9808,7 +10067,7 @@ export class InkPagesView extends TextFileView {
     const out = await this.freeName("text", "md");
     const f = await this.app.vault.create(out, md);
     new Notice(`Exported the text → ${out}`);
-    this.app.workspace.getLeaf(true).openFile(f);
+    void this.app.workspace.getLeaf(true).openFile(f);
     return f;
   }
 
@@ -9924,7 +10183,7 @@ function isCanvasBlank(c: HTMLCanvasElement): boolean {
     const s = document.createElement("canvas");
     s.width = 64;
     s.height = 90;
-    const x = s.getContext("2d")!;
+    const x = s.getContext("2d");
     x.fillStyle = "#ffffff";
     x.fillRect(0, 0, 64, 90);
     x.drawImage(c, 0, 0, 64, 90);

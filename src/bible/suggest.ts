@@ -63,7 +63,7 @@ export class BibleSuggest extends EditorSuggest<Item> {
     const candidate = m[1];
     const startCh = m.index + m[0].indexOf(candidate);
     const sections = file ? this.app.metadataCache.getFileCache(file)?.sections : undefined;
-    if (inNoGoZone(before.slice(0, startCh), cursor.line, sections as any)) return null;
+    if (inNoGoZone(before.slice(0, startCh), cursor.line, sections)) return null;
 
     const prefix = (this.plugin.settings.bibleTriggerPrefix || "").trim();
     const pre = before.slice(0, startCh);

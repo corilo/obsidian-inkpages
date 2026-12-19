@@ -74,7 +74,9 @@ const httpGet: Get = async (url) => {
   let json: any = null;
   try {
     json = r.json;
-  } catch (_) {}
+  } catch (_) {
+    /* ignore */
+  }
   return { status: r.status, json };
 };
 
@@ -138,7 +140,7 @@ export async function lookupWord(raw: string, get: Get = httpGet): Promise<DictR
       try {
         const r = await f(t, get);
         if (r) return r;
-      } catch (e) {
+      } catch (_e) {
         failures++;
       }
     }

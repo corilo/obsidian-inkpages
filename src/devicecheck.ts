@@ -68,6 +68,9 @@ export class DeviceCheckModal extends Modal {
   private modeSel!: HTMLSelectElement;
   private lagInput!: HTMLInputElement;
   private penAppNow = "";
+  // device model and browser, from the User-Agent Client Hints (Chromium:
+  // Android WebView, desktop Electron); empty where the browser has none
+  private uaNow = { model: "", browser: "" };
   private cleanup: (() => void)[] = [];
   private rec = this.fresh();
 
@@ -172,6 +175,10 @@ export class DeviceCheckModal extends Modal {
       this.penAppNow = s;
       this.reportEl.value = this.report();
     });
+    void readUserAgent().then((u) => {
+      this.uaNow = u;
+      this.reportEl.value = this.report();
+    });
     this.reportEl.value = this.report();
   }
 
@@ -218,7 +225,7 @@ export class DeviceCheckModal extends Modal {
         this.rec.frameGaps.push(t - lastFrame);
       }
       lastFrame = t;
-      frameLoop = requestAnimationFrame(loop);
+      frameLoop = window.requestAnimationFrame(loop);
     };
     const pos = (e: PointerEvent) => {
       const r = c.getBoundingClientRect();
@@ -271,7 +278,7 @@ export class DeviceCheckModal extends Modal {
       inkPending = true;
       last = { ...pos(e), t: e.timeStamp };
       lastFrame = 0;
-      if (!frameLoop) frameLoop = requestAnimationFrame(loop);
+      if (!frameLoop) frameLoop = window.requestAnimationFrame(loop);
       this.ctx.beginPath();
       this.ctx.fillStyle = e.buttons & 34 ? "#c00" : "#111";
       this.ctx.arc(last.x, last.y, 1.2, 0, Math.PI * 2);
@@ -318,7 +325,7 @@ export class DeviceCheckModal extends Modal {
         inkPending = false;
         const t0 = downAt;
         // two frames: the canvas has been handed to the screen by then
-        requestAnimationFrame(() => requestAnimationFrame(() => this.rec.firstInk.push(performance.now() - t0)));
+        window.requestAnimationFrame(() => window.requestAnimationFrame(() => this.rec.firstInk.push(performance.now() - t0)));
       }
     };
     on(c, "pointermove", move);
@@ -421,8 +428,7 @@ export class DeviceCheckModal extends Modal {
   }
 
   report(): string {
-    const ua = navigator.userAgent;
-    const model = /Android [\d.]+; ([^;)]+?)(?: Build|[;)])/.exec(ua)?.[1] ?? "";
+    const { model, browser } = this.uaNow;
     const plat = Platform.isAndroidApp ? "Android" : Platform.isIosApp ? "iOS/iPadOS" : Platform.isMacOS ? "macOS" : Platform.isWin ? "Windows" : Platform.isLinux ? "Linux" : "?";
     const mm = (q: string) => (window.matchMedia?.(q).matches ? "yes" : "no");
     const lines = [
@@ -434,7 +440,7 @@ export class DeviceCheckModal extends Modal {
       `- Obsidian ${apiVersion}, InkPages ${this.env.pluginVersion}`,
       `- Settings: ${Object.entries(this.env.settings).map(([k, v]) => `${k} ${v}`).join(", ")}`,
       `- InkPages Pen app: ${this.penAppNow || "…"}`,
-      `- Browser: ${ua}`,
+      `- Browser: ${browser || "(not given)"}`,
       "",
     ];
     if (!this.runs.length) {
@@ -493,4 +499,30 @@ export class DeviceCheckModal extends Modal {
       new Notice("Could not save the report: " + (e instanceof Error ? e.message : String(e)));
     }
   }
+}
+
+// The device model and browser versions, for the report. Platform tells which
+// system it is, not which device; the User-Agent Client Hints tell the model
+// (Chromium only: the Android WebView, desktop Obsidian).
+interface UaData {
+  brands?: { brand: string; version: string }[];
+  getHighEntropyValues?: (hints: string[]) => Promise<{ model?: string; fullVersionList?: { brand: string; version: string }[] }>;
+}
+async function readUserAgent(): Promise<{ model: string; browser: string }> {
+  const uad = (navigator as Navigator & { userAgentData?: UaData }).userAgentData;
+  if (!uad) return { model: "", browser: "" };
+  let list = uad.brands ?? [];
+  let model = "";
+  try {
+    const h = await uad.getHighEntropyValues?.(["model", "fullVersionList"]);
+    model = h?.model ?? "";
+    if (h?.fullVersionList?.length) list = h.fullVersionList;
+  } catch (_) {
+    /* hints refused: brands only */
+  }
+  const browser = list
+    .filter((b) => !/not.?a.?brand/i.test(b.brand))
+    .map((b) => `${b.brand} ${b.version}`)
+    .join(", ");
+  return { model, browser };
 }

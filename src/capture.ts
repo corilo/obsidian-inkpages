@@ -1,5 +1,5 @@
 import { App, Modal, Notice, Setting } from "obsidian";
-import { recognizeHandwriting } from "./recognize";
+import { recognizeHandwriting, recognizerName } from "./recognize";
 import type InkPagesPlugin from "./main";
 
 export interface CaptureOpts {
@@ -53,7 +53,7 @@ class HandwritingModal extends Modal {
     canvas.width = 680;
     canvas.height = 240;
     this.canvas = canvas;
-    const ctx = canvas.getContext("2d")!;
+    const ctx = canvas.getContext("2d");
     const clearCanvas = () => {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -120,10 +120,10 @@ class HandwritingModal extends Modal {
     this.recBtn = recBtn;
 
     // Inline enable toggle — recognition is off by default (it sends your ink
-    // to Google Input Tools), but you can turn it on right here, and it sticks.
+    // to Google or MyScript), but you can turn it on right here, and it sticks.
     new Setting(contentEl)
       .setName("Online handwriting recognition")
-      .setDesc("Converts your ink to text via Google Input Tools (needs internet).")
+      .setDesc(`Converts your ink to text with ${recognizerName()} (needs internet; change it in Settings → InkPages).`)
       .addToggle((t) =>
         t.setValue(this.plugin.settings.onlineOCR).onChange(async (v) => {
           this.plugin.settings.onlineOCR = v;
@@ -139,7 +139,7 @@ class HandwritingModal extends Modal {
       .addText((t) => {
         this.input = t.inputEl;
         t.setValue(this.opts.initial ?? "");
-        t.inputEl.style.width = "100%";
+        t.inputEl.addClass("ip-capture-input");
       })
       .settingEl.addClass("ip-capture-text");
 

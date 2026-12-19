@@ -2,7 +2,7 @@
 
 [![Plugin version](https://img.shields.io/github/manifest-json/v/corilo/obsidian-inkpages?label=plugin&color=7c3aed)](https://github.com/corilo/obsidian-inkpages/blob/main/manifest.json)
 [![Obsidian](https://img.shields.io/github/manifest-json/minAppVersion/corilo/obsidian-inkpages?label=Obsidian&logo=obsidian&logoColor=white&color=483699)](https://obsidian.md)
-[![InkPages Pen app](https://img.shields.io/badge/InkPages_Pen-0.6.6-3ddc84?logo=android&logoColor=white)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.6.apk)
+[![InkPages Pen app](https://img.shields.io/badge/InkPages_Pen-0.6.7-3ddc84?logo=android&logoColor=white)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)
 [![E-ink ready](https://img.shields.io/badge/e--ink-ready-000000)](#why-inkpages)
 [![Tested on](https://img.shields.io/badge/tested_on-BOOX_%7C_Windows_%7C_Linux-555555)](#notes--current-limits-v01)
 [![License: MIT](https://img.shields.io/github/license/corilo/obsidian-inkpages?color=blue)](LICENSE)
@@ -88,6 +88,7 @@ BOOX, the [InkPages Pen app](android/README.md).
 - [How notebooks live in your vault](#how-notebooks-live-in-your-vault)
   - [PDF notebooks: one folder each (v0.36)](#pdf-notebooks-one-folder-each-v036)
 - [Install (manual)](#install-manual)
+- [Network use and privacy](#network-use-and-privacy)
 - [Use](#use)
   - [Make a notebook or import a PDF](#make-a-notebook-or-import-a-pdf)
   - [Screen layout (BOOX Notes style)](#screen-layout-boox-notes-style)
@@ -372,6 +373,25 @@ If you installed from the provided `inkpages-plugin-<version>.zip` (e.g.
 the correctly-named `inkpages/` folder — just unzip it into
 `<vault>/.obsidian/plugins/`.
 
+## Network use and privacy
+
+InkPages works offline. It goes online only for the features below, only
+when you use them, and sends only what each one needs. There are no ads, no
+accounts and no analytics or telemetry.
+
+| Feature (and when) | Sends what | To |
+| :--- | :--- | :--- |
+| Handwriting recognition: Handwriting to text, ✍ Handwrite, searchable handwriting. **Off by default**: asks first. | The points of the pen strokes being read (not a picture) and the language code | Google Input Tools (`inputtools.google.com`), or, if you choose it, MyScript Cloud (`cloud.myscript.com`) with your own MyScript keys |
+| **Define** (dictionary), when the online dictionary is used (Settings → Dictionary) | The word looked up | `api.dictionaryapi.dev` (English), `en.wiktionary.org` (other languages, or words it does not know) |
+| Offline dictionary download, when you tap Download | Nothing (a file download) | `raw.githubusercontent.com` (this repository) |
+| Bible verses, when you insert a passage | The reference (e.g. John 3:16) and your API key for that provider | `bible-api.com` (default, no key), or `api.esv.org`, `api.nlt.to`, `rest.api.bible` / `api.scripture.api.bible`, with your own keys |
+| InkPages Pen app (BOOX, optional) | Pen and page positions | Only the app on the same tablet (`127.0.0.1`), never the internet |
+
+API keys you enter (MyScript, ESV, NLT, API.Bible) are kept in the plugin's
+settings file in your vault, so they sync with the vault. The settings
+buttons *Open the guide* and the donation links only open web pages in your
+browser.
+
 ---
 
 ## Use
@@ -478,6 +498,16 @@ the correctly-named `inkpages/` folder — just unzip it into
     colour filter, only boxes of that colour. Undo brings the box back
     together with the ink of the same swipe.
   - Each eraser swipe, loop, box or clear is **one undo step**.
+- **Scribble to erase** (v0.46, off by default): no need to switch to the
+  eraser. Turn it on in the Erase menu (tap **Erase** twice → *Scribble to
+  erase with the pen*) or in Settings. Then, with the pen or marker,
+  scratch out ink **side to side** — across it at least three times, on top
+  of the ink — and it's erased when you lift the pen. Handwriting moves on
+  along the line and never does that, so it still writes, however fast.
+  A zig-zag in empty space stays ink. One undo brings it back; text boxes
+  are never touched, and with layers only the current layer is erased.
+  *Scribble erases* picks **whole strokes it crosses** (default) or **just
+  the ink under the scribble** (cuts strokes like the partial eraser).
   - The Erase button's icon shows the mode, and the pen's side button uses
     the same mode and colour filter.
 - **Pen button = eraser**: press and hold the stylus **side button**
@@ -761,6 +791,13 @@ the correctly-named `inkpages/` folder — just unzip it into
   shows the text to check and correct: **Copy**, **Add as text box** (under
   the handwriting) or **Replace handwriting** (the strokes become a text box
   in the same place; undo brings them back).
+  Tick **Also add the text to Notebook.md** (v0.47) and the text also goes
+  to the end of the notebook's own note — Biology.md for Biology.ink — with
+  a link back to the page (`— from [[Biology.ink#p=…|Biology p.3]]`). It
+  lands below the note's generated index, which never touches it, and the
+  tick is remembered. So: lasso → **Aa Text** → tick → **Replace
+  handwriting** turns the writing into typed text on the page *and* in your
+  Markdown.
 - **⋯ → Handwriting to text (this page)…** reads the whole page, line by
   line, and keeps the text with the page: Pages → **Search** finds it, and
   the index note shows it under **Handwriting**, so **Obsidian's search finds
@@ -769,11 +806,23 @@ the correctly-named `inkpages/` folder — just unzip it into
   handwriting changed since it was last read. Setting **Keep handwriting
   searchable** does that by itself a few seconds after you stop writing on
   a page.
-- Reading is done online by Google's handwriting recognizer (the same one
-  as ✍ Handwrite for tags): the first time, InkPages asks before turning it
-  on. Only pen strokes are sent (their points, not a picture); highlighter
-  strokes and ruler / shape lines are left out. Set the language in
-  Settings → InkPages → *Recognition language*.
+- Reading is done online (the same recognizer as ✍ Handwrite for tags): the
+  first time, InkPages asks before turning it on. Only pen strokes are sent
+  (their points, not a picture); highlighter strokes and ruler / shape lines
+  are left out. Set the language in Settings → InkPages → *Recognition
+  language*.
+- **Pick the recognizer** (v0.48) in Settings → InkPages → *Recognizer*:
+  - **Google** (default): free, nothing to set up. Reads one line at a time
+    (strokes go to `inputtools.google.com`).
+  - **MyScript**: the most accurate handwriting recognizer (the one behind
+    Nebo). It reads a whole selection or page at once, so it gets the lines
+    and the context right. Strokes go to `cloud.myscript.com`. You need your
+    own keys: sign up at [developer.myscript.com](https://developer.myscript.com/),
+    create a key for the cloud (web) API, then paste the **application key**
+    and **HMAC key** into the settings and tap **Test**. The free developer
+    plan has a monthly allowance and MyScript's terms apply. The keys are kept
+    in the plugin's settings file in your vault, so they sync with it. The
+    HMAC key only signs requests on your device; it is never sent.
 
 ### Tags & properties
 - **Tag a selection of handwriting**: **Select** (lasso) a few words or a
@@ -906,7 +955,8 @@ the correctly-named `inkpages/` folder — just unzip it into
 - Recognition is **off by default**. Flip the *Online handwriting recognition*
   switch inside the box (or in settings) to use it (it also powers
   **Handwriting to text**). Note that it sends the ink you write in the box to
-  Google Input Tools. You can always just type instead.
+  the recognizer chosen in settings (Google Input Tools, or MyScript with
+  your own keys). You can always just type instead.
 
 ### Text boxes
 - **Text** (left rail) → tap an empty spot to create a box and type. While the
@@ -1168,7 +1218,7 @@ doesn't read them.
 Obsidian on Android runs in a WebView, so the pen reaches InkPages late and
 BOOX's fast handwriting mode only exists for a few approved apps (OneNote,
 Evernote, WPS). The **InkPages Pen** app (source in `android/`; download
-[InkPages-Pen-0.6.6.apk](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.6.apk)
+[InkPages-Pen-0.6.7.apk](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)
 from this repository)
 draws the stroke straight onto the e-ink screen with BOOX's pen engine while
 you write, and InkPages' own finished stroke replaces it when you lift the pen.
@@ -1223,6 +1273,16 @@ InkPages tells the app where the pages are and which pen you hold, so:
   to InkPages, which erases along it (within about a second; never twice).
   The app's screen shows a **Pen button** line (what BOOX reported, and
   how), and Settings → InkPages Pen → *Test* includes it.
+- app 0.6.7: **the quick line no longer borrows another app's pen**. BOOX has
+  one pen engine for the whole device; writing in NeoReader (or another
+  native app) leaves its pen — say a green marker — in that shared state, and
+  turning BOOX's raw drawing on resets the firmware's pen/style (and, on some
+  firmware, the draw area) to it. The app only re-sent InkPages' pen on a
+  page/pen change, so after such a reset the quick line kept drawing with the
+  other app's pen, outside the page, until something changed (a reboot cleared
+  it). The app now re-applies its own colour, style, width and page area after
+  every time it re-enables drawing (the area only between strokes, never
+  mid-stroke). InkPages' finished strokes were never affected.
 - app 0.6.4 / InkPages 0.35.6: the quick line no longer stays off on part
   of the page (for example the right half) while the finished stroke still
   appears. InkPages keeps the quick line off things drawn over the page
@@ -1276,6 +1336,85 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.48.1 (ready for the Obsidian community directory)
+- Passes the checks the community directory's automated review treats as
+  errors (Obsidian's `eslint-plugin-obsidianmd`, `npm run lint`):
+  - Styles that were set in code now live in `styles.css`: the keyboard-pinned
+    editor, cropped pictures, the capture box's text field. Panels and file
+    pickers are hidden with Obsidian's own helpers.
+  - Settings section titles use Obsidian's heading style, and the page no
+    longer repeats the plugin's name at the top.
+  - Saving big files in pieces checks that Obsidian has `appendBinary`
+    (new in Obsidian 1.12.3) before using it.
+  - The device report (pen latency check) reads the device model and browser
+    version from the browser's client hints instead of the user-agent string.
+- Texts that named the backups folder show the vault's real configuration
+  folder (it doesn't have to be `.obsidian`).
+- Tidying with no change in behaviour: unhandled promises marked, empty
+  `catch` blocks commented, unused code and type assertions removed.
+- README: a **Network use and privacy** section lists every feature that goes
+  online, what it sends and where.
+
+### Changes in v0.48.0 (MyScript handwriting recognition)
+- **New recognizer choice: MyScript.** Settings → InkPages → *Recognizer* →
+  **MyScript (most accurate, your keys)**, paste the application key and
+  HMAC key from [developer.myscript.com](https://developer.myscript.com/),
+  tap **Test**. It reads a whole lasso selection or page in one request
+  (Google reads one line per request), so mixed line heights, slanted lines
+  and words that only make sense in context come out better. Every
+  handwriting tool uses it: Lasso → Aa Text, page and notebook reading,
+  searchable handwriting, ✍ Tag / Property. Language codes with a region
+  work too (`pt-BR`, `en-GB`); a bare code picks the usual variant (`pt` →
+  Brazilian Portuguese, `en` → US English).
+- Google stays the default: free, no setup.
+- The "Turn on handwriting recognition?" prompt and the capture box now name
+  the recognizer that will receive your strokes.
+
+### Fixes in v0.47.1 (handwriting recognition works again)
+- **Handwriting to text always failed with "no answer from the recognizer
+  (offline?)", even online.** Google renamed its handwriting input method:
+  the name InkPages asked for (`en-t-i0-handwriting`) is now refused with
+  `INVALID_INPUT_METHOD_NAME`. InkPages now asks for `en-t-i0-handwrit`
+  (your *Recognition language* still applies), and falls back to Google's
+  older request form if a language code is refused. Lasso → Aa Text, page
+  and notebook reading, searchable handwriting and the ✍ Tag / Property
+  tools all work again.
+- When Google does refuse, the message now says what it answered instead
+  of guessing "offline?".
+
+### Changes in v0.47.0 (handwriting to text, into the note)
+- **Lasso → Aa Text** has a new tick box, **Also add the text to
+  Notebook.md**: with whichever button you pick (Copy, Add as text box,
+  Replace handwriting), the recognised text is also added to the end of the
+  notebook's own Markdown note, with a link back to the page it came from.
+  The note's generated index block is left alone and leaves the text alone.
+  The choice is remembered.
+
+### Fixes in v0.46.1 (scribble to erase erased handwriting)
+- **Fast handwriting was taken for a scribble and erased.** 0.46.0 counted
+  sharp turns, and quick cursive (m, n, u, w) is full of them, so a word
+  written next to other text could vanish. A scribble is now a scratch-out:
+  side to side across its whole width at least three times, with at least
+  a quarter of it lying on existing ink. Tested on generated fast cursive
+  (below, touching and over old text): never erased; scratch-outs of three
+  or more passes and scribble balls: always erased.
+- **Off by default**, and switched off once on update (it was on by default
+  in 0.46.0). Turn it on in the Erase menu (tap **Erase** twice) or in
+  Settings → *Scribble to erase*. Anything it took: **Undo**.
+
+### Changes in v0.46.0 (scribble to erase)
+- **Scribble to erase**: scribble quickly back and forth over ink with the
+  pen or marker and it is erased, without switching to the eraser. A plain
+  stroke still writes; only a tight zig-zag (several sharp turns, far
+  more path than span) that crosses existing ink erases. One undo step.
+  New settings: *Scribble to erase* (on by default) and *Scribble erases*
+  (whole strokes it crosses, or just the ink under the scribble).
+- **InkPages Pen 0.6.7** (BOOX): the quick line no longer borrows another
+  app's pen. After writing in NeoReader with, say, a green marker, the
+  quick line could keep drawing that green marker, outside the page, until
+  the tablet was restarted (InkPages' finished strokes were always right).
+  See *app 0.6.7* under the InkPages Pen app. Install the new app as well.
 
 ### Changes in v0.45.0 (Bible passages, reviewed)
 - **Wrong passages fixed**: `Isa 53` and `Is 53:5` gave **1 Samuel**;
@@ -1543,6 +1682,7 @@ Bug reports, photos from your device and ideas help just as much: open an
 ```bash
 npm install
 npm run build   # produces main.js (pdf.js worker included)
+npm run lint    # Obsidian's review rules (eslint-plugin-obsidianmd)
 ```
 Then copy `main.js`, `manifest.json`, `styles.css` into your
 plugin folder as above. `npm run dev` watches and rebuilds.

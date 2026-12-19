@@ -9,7 +9,6 @@ import workerSource from "inkpages-pdf-worker";
 import { PDFDocument } from "pdf-lib";
 // Use the "legacy" build: it is a classic (UMD) script, so its worker can run
 // as a classic Web Worker — important for the Android WebView on Boox.
-// eslint-disable-next-line @typescript-eslint/no-var-requires
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.js";
 
 const pdfjs: any = pdfjsLib as any;
@@ -18,7 +17,6 @@ let workerInitialised = false;
 let workerInitError: string | null = null;
 
 // (app and manifestDir are no longer needed; kept so callers don't change)
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export async function initPdfWorker(_app?: App, _manifestDir?: string) {
   if (workerInitialised) return;
   if (workerInitError) throw new Error(workerInitError);
@@ -139,7 +137,7 @@ export async function renderPdfPage(
   const height = Math.floor(viewport.height);
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext("2d", { willReadFrequently: false })!;
+  const ctx = canvas.getContext("2d", { willReadFrequently: false });
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, width, height);
   await page.render({
@@ -168,7 +166,7 @@ export async function renderPdfRegion(
   const viewport = page.getViewport({ scale: (pageW / base.width) * k });
   canvas.width = Math.max(1, Math.round((r[2] - r[0]) * k));
   canvas.height = Math.max(1, Math.round((r[3] - r[1]) * k));
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({

@@ -153,7 +153,9 @@ export class CropModal extends Modal {
     }
     try {
       this.stage.setPointerCapture(e.pointerId);
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== e.pointerId) return;
       const [x, y] = at(ev);
@@ -164,18 +166,18 @@ export class CropModal extends Modal {
         cx += dx;
         cy += dy;
       } else {
-        if (g!.includes("w")) {
+        if (g.includes("w")) {
           const nx = Math.min(c0.x + c0.w - MIN, Math.max(0, c0.x + dx));
           cw = c0.x + c0.w - nx;
           cx = nx;
         }
-        if (g!.includes("e")) cw = Math.min(1 - c0.x, Math.max(MIN, c0.w + dx));
-        if (g!.includes("n")) {
+        if (g.includes("e")) cw = Math.min(1 - c0.x, Math.max(MIN, c0.w + dx));
+        if (g.includes("n")) {
           const ny = Math.min(c0.y + c0.h - MIN, Math.max(0, c0.y + dy));
           ch = c0.y + c0.h - ny;
           cy = ny;
         }
-        if (g!.includes("s")) ch = Math.min(1 - c0.y, Math.max(MIN, c0.h + dy));
+        if (g.includes("s")) ch = Math.min(1 - c0.y, Math.max(MIN, c0.h + dy));
       }
       this.crop = clampCrop({ x: cx, y: cy, w: cw, h: ch });
       this.paint();

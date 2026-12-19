@@ -181,7 +181,7 @@ export class TemplateGalleryModal extends Modal {
         this.setup.orientation = o;
         if (!this.setup.size) {
           // no preset chosen: rotate the current size
-          this.setup.size = (detectSize(this.opts.page.w, this.opts.page.h)?.size ?? "a4") as PageSize;
+          this.setup.size = (detectSize(this.opts.page.w, this.opts.page.h)?.size ?? "a4");
           this.sizeSel.value = this.setup.size;
         }
         this.refresh();
@@ -322,7 +322,7 @@ export class TemplateGalleryModal extends Modal {
         if (!x.hasClass("ip-armed")) {
           x.addClass("ip-armed");
           x.setAttr("title", "Tap again to remove");
-          setTimeout(() => x.removeClass("ip-armed"), 3000);
+          window.setTimeout(() => x.removeClass("ip-armed"), 3000);
           return;
         }
         this.opts.onRemoveUser(t);
@@ -386,7 +386,7 @@ export class TemplateGalleryModal extends Modal {
     const img = this.template === "image";
     this.sizeSel.disabled = img;
     for (const o of Object.keys(this.orientBtns) as Orientation[]) {
-      const b = this.orientBtns[o]!;
+      const b = this.orientBtns[o];
       b.toggleClass("ip-active", this.setup.orientation === o);
       (b as HTMLButtonElement).disabled = img;
     }
@@ -440,7 +440,7 @@ export class TemplateGalleryModal extends Modal {
       const cv = this.previewCanvas;
       cv.width = PREV;
       cv.height = Math.round(PREV * (h / w));
-      const ctx = cv.getContext("2d")!;
+      const ctx = cv.getContext("2d");
       ctx.fillStyle = this.setup.bgColor;
       ctx.fillRect(0, 0, cv.width, cv.height);
       void this.opts.loadImage(this.user.path).then((img) => {
@@ -454,7 +454,7 @@ export class TemplateGalleryModal extends Modal {
     const cv = this.previewCanvas;
     cv.width = PREV;
     cv.height = Math.round(PREV * (h / w));
-    const ctx = cv.getContext("2d")!;
+    const ctx = cv.getContext("2d");
     const s = PREV / w;
     ctx.save();
     ctx.scale(s, s);
@@ -478,7 +478,7 @@ export class TemplateGalleryModal extends Modal {
       scope,
       this.template,
       this.template === "custom" ? this.rule : undefined,
-      this.template === "image" ? this.user! : undefined,
+      this.template === "image" ? this.user : undefined,
       { ...this.setup }
     );
     this.close();
