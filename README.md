@@ -385,6 +385,7 @@ accounts and no analytics or telemetry.
 | **Define** (dictionary), when the online dictionary is used (Settings → Dictionary) | The word looked up | `api.dictionaryapi.dev` (English), `en.wiktionary.org` (other languages, or words it does not know) |
 | Offline dictionary download, when you tap Download | Nothing (a file download) | `raw.githubusercontent.com` (this repository) |
 | Bible verses, when you insert a passage | The reference (e.g. John 3:16) and your API key for that provider | `bible-api.com` (default, no key), or `api.esv.org`, `api.nlt.to`, `rest.api.bible` / `api.scripture.api.bible`, with your own keys |
+| Logos links, only when you tap one | The reference and the translation, in the link's address | `ref.ly`, which opens the Logos app or `app.logos.com` |
 | InkPages Pen app (BOOX, optional) | Pen and page positions | Only the app on the same tablet (`127.0.0.1`), never the internet |
 
 API keys you enter (MyScript, ESV, NLT, API.Bible) are kept in the plugin's
@@ -1006,6 +1007,21 @@ browser.
   its own, with a blank line after it. While a passage loads, a ⏳ marker
   holds its place, so you can keep typing; if the lookup fails, your
   reference is put back.
+- **Links to Logos** (v0.49): the reference of an inserted passage is a link
+  that opens it in **Logos Bible Software**: the app if it's installed,
+  `app.logos.com` if not. It opens the same translation when Logos has it
+  under a name InkPages knows (ESV, NIV, NLT, KJV, NKJV, NASB95, CSB,
+  NRSVue, LEB), otherwise the ESV. In a list (`John 3:16, 18`) each part is
+  its own link. In a notebook the reference is a 🔗 box above the text;
+  outside Text mode, a tap opens it.
+  - Just the link, without the passage: **Link John 3:16** in the
+    suggestions, or **Link only** in the dialog. For a reference already in
+    a note, select it and run *Insert Bible passage…*.
+  - Turn it off with *Link references to Logos* in settings. Passages
+    inserted before v0.49 stay as they are.
+  - If a tap opens the browser instead of the app on Android, allow the
+    Logos app to open `ref.ly` links: Android Settings → Apps → Logos →
+    *Open by default*.
 - Optional **trigger prefix** in settings (e.g. `+`): then only `+John 3:16`
   is recognized, and `+Mar` also completes book names.
 
@@ -1336,6 +1352,14 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.49.0 (Bible references open Logos)
+- References of inserted Bible passages are links that open the passage in
+  Logos Bible Software, in notes and on notebook pages.
+- Insert just the reference as a link: **Link …** in the suggestions, **Link
+  only** in the dialog.
+- New setting *Link references to Logos* (on by default). See
+  [Bible verses](#bible-verses).
 
 ### Changes in v0.48.1 (ready for the Obsidian community directory)
 - Passes the checks the community directory's automated review treats as

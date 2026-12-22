@@ -2,6 +2,7 @@ import { App, Modal, Notice, Platform, Setting } from "obsidian";
 import { parseRefDetailed, BibleRef } from "./data";
 import { Provider, PROVIDER_LABELS, PROVIDERS, fetchPassage, BibleConfig, PassageResult, providerProblem } from "./providers";
 import { formatPassage, formatPassagePlain, BibleFormatOpts } from "./format";
+import { refLinks, refMarkdown, RefLink } from "./logos";
 import { captureHandwrittenText } from "../capture";
 import type InkPagesPlugin from "../main";
 
@@ -23,16 +24,32 @@ export function bibleFormatOpts(plugin: InkPagesPlugin): BibleFormatOpts {
     includeTranslation: s.bibleIncludeTranslation,
     includeCopyright: s.bibleIncludeCopyright,
     verseNumbers: s.bibleVerseNumbers !== false,
+    logosLinks: s.bibleLogosLinks !== false,
   };
+}
+// What a reference is quoted from with this provider, before it's fetched
+// (which Bible a link opens in Logos).
+export function providerTranslation(plugin: InkPagesPlugin, p: Provider): string {
+  const s = plugin.settings;
+  return p === "esv" ? "ESV" : p === "nlt" ? "NLT" : p === "apibible" ? s.apiBibleId || "" : s.webTranslation || "";
 }
 
 // The translation picked last in this session (the setting is the default).
 let lastProvider: Provider | null = null;
 
-// Opens a modal to look up a passage; resolves with the formatted text (or null
-// if cancelled). When `plain` is true, returns plain text (for a notebook's
-// text boxes); otherwise Markdown.
-export function openBibleInsert(app: App, plugin: InkPagesPlugin, initialRef = "", plain = false): Promise<string | null> {
+// What the dialog gives back. For a note: Markdown (`linkOnly`: just the
+// reference as a link, to go inside a sentence). For a notebook: plain text for
+// a text box ("" for a link only) and the reference as links of their own, as
+// a text box can't hold one.
+export interface BibleInsert {
+  text: string;
+  links: RefLink[];
+  linkOnly: boolean;
+}
+
+// Opens a modal to look up a passage; resolves with what to insert (or null if
+// cancelled). `plain`: for a notebook page; otherwise Markdown for a note.
+export function openBibleInsert(app: App, plugin: InkPagesPlugin, initialRef = "", plain = false): Promise<BibleInsert | null> {
   return new Promise((resolve) => {
     new BibleInsertModal(app, plugin, initialRef, plain, resolve).open();
   });
@@ -47,7 +64,7 @@ export class BibleInsertModal extends Modal {
   private insertBtn!: HTMLButtonElement;
   // the text shown in the preview, and what it was made from: Insert uses it
   // only if the reference and translation are still the same
-  private shown: { key: string; text: string } | null = null;
+  private shown: { key: string; text: string; insert: BibleInsert } | null = null;
   private seq = 0;
   private settled = false;
 
@@ -56,7 +73,7 @@ export class BibleInsertModal extends Modal {
     private plugin: InkPagesPlugin,
     private initialRef: string,
     private plain: boolean,
-    private resolve: (v: string | null) => void
+    private resolve: (v: BibleInsert | null) => void
   ) {
     super(app);
     this.provider = lastProvider || (plugin.settings.bibleDefault as Provider) || "web";
@@ -115,10 +132,14 @@ export class BibleInsertModal extends Modal {
         new Notice("Copied the passage.");
       }
     };
+    if (bibleFormatOpts(this.plugin).logosLinks) {
+      const link = foot.createEl("button", { text: "Link only" });
+      link.setAttr("aria-label", "Insert just the reference, as a link that opens Logos");
+      link.onclick = () => this.insertLink();
+    }
     this.insertBtn = foot.createEl("button", { text: "Insert", cls: "mod-cta" });
     this.insertBtn.onclick = async () => {
-      const t = await this.ensureText();
-      if (t) this.finish(t);
+      if ((await this.ensureText()) && this.shown) this.finish(this.shown.insert);
     };
 
     this.refInput.addEventListener("input", () => this.onRefChange());
@@ -172,6 +193,21 @@ export class BibleInsertModal extends Modal {
     } else this.preview.removeClass("is-stale");
   }
 
+  // The reference alone, as a link: nothing to look up.
+  private insertLink() {
+    const r = parseRefDetailed(this.refInput.value);
+    if (!r.ok) {
+      new Notice(r.error || "");
+      return;
+    }
+    const t = providerTranslation(this.plugin, this.provider);
+    this.finish(
+      this.plain
+        ? { text: "", links: refLinks(r.ref, t), linkOnly: true }
+        : { text: refMarkdown(r.ref, t), links: [], linkOnly: true }
+    );
+  }
+
   private async ensureText(): Promise<string | null> {
     const r = parseRefDetailed(this.refInput.value);
     if (r.ok && this.shown?.key === this.key(r.ref)) return this.shown.text;
@@ -201,7 +237,15 @@ export class BibleInsertModal extends Modal {
     if (mine !== this.seq) return null; // a newer request is on its way
     const opts = bibleFormatOpts(this.plugin);
     const text = this.plain ? formatPassagePlain(ref, res, opts) : formatPassage(ref, res, opts);
-    this.shown = { key: this.key(ref), text };
+    const insert: BibleInsert = { text, links: [], linkOnly: false };
+    if (this.plain && opts.logosLinks && opts.includeRef) {
+      // the reference goes in link boxes above the text, not in the text
+      insert.text = formatPassagePlain(ref, res, { ...opts, includeRef: false, includeTranslation: false });
+      insert.links = refLinks(ref, res.short);
+      // (the translation's name with it, unless the text ends in "(ESV)")
+      if (opts.includeTranslation && !res.credit) insert.links.forEach((l) => (l.text += ` (${res.short})`));
+    }
+    this.shown = { key: this.key(ref), text, insert };
     // the preview shows the passage as it will read
     this.preview.empty();
     this.preview.createDiv({ cls: "ip-bible-title", text: `${ref.human} (${res.short})` });
@@ -210,7 +254,7 @@ export class BibleInsertModal extends Modal {
     return text;
   }
 
-  private finish(v: string | null) {
+  private finish(v: BibleInsert | null) {
     if (this.settled) return;
     this.settled = true;
     this.resolve(v);

@@ -204,18 +204,35 @@ function spanText(s: Span, prev: Span | null, omitChapter: boolean): string {
   else if (s.v2 !== s.v1) out += `-${s.v2}`;
   return out;
 }
-function refText(book: Book, spans: Span[], forApi: boolean): string {
+// A reference part by part: "John 3:16" + ", " "18" + "; " "4:1"; `full` names
+// the book every time ("John 3:18").
+export interface RefPiece {
+  sep: string;
+  text: string;
+  full: string;
+  span: Span;
+}
+function pieces(book: Book, spans: Span[], forApi: boolean): RefPiece[] {
   const omit = book.chapters === 1 && !forApi;
-  let name = book.name;
   // "Psalm 23", but "Psalms 23-24"
-  if (book.osis === "PSA" && spans.length === 1 && spans[0].c1 === spans[0].c2) name = "Psalm";
-  let out = name + " ";
-  spans.forEach((s, i) => {
+  const psalm = (one: boolean) => (book.osis === "PSA" && one ? "Psalm" : book.name);
+  const name = psalm(spans.length === 1 && spans[0].c1 === spans[0].c2);
+  return spans.map((s, i) => {
     const prev = i ? spans[i - 1] : null;
-    if (prev) out += prev.v1 != null && s.v1 != null && prev.c2 === s.c1 ? ", " : "; ";
-    out += spanText(s, prev, omit);
+    const text = spanText(s, prev, omit);
+    return {
+      sep: !prev ? "" : prev.v1 != null && s.v1 != null && prev.c2 === s.c1 ? ", " : "; ",
+      text: prev ? text : `${name} ${text}`,
+      full: `${psalm(s.c1 === s.c2)} ${spanText(s, null, omit)}`,
+      span: s,
+    };
   });
-  return out;
+}
+export const refPieces = (ref: BibleRef) => pieces(ref.book, ref.spans, false);
+function refText(book: Book, spans: Span[], forApi: boolean): string {
+  return pieces(book, spans, forApi)
+    .map((p) => p.sep + p.text)
+    .join("");
 }
 
 export function parseRefDetailed(input: string): ParseResult {

@@ -162,6 +162,8 @@ interface InkPagesSettings {
   bibleIncludeRef: boolean;
   bibleIncludeTranslation: boolean;
   bibleIncludeCopyright: boolean;
+  // references are links that open Logos Bible Software (v0.49)
+  bibleLogosLinks?: boolean;
 }
 
 const DEFAULTS: InkPagesSettings = {
@@ -223,6 +225,7 @@ const DEFAULTS: InkPagesSettings = {
   bibleIncludeRef: true,
   bibleIncludeTranslation: true,
   bibleIncludeCopyright: true,
+  bibleLogosLinks: true,
 };
 
 export default class InkPagesPlugin extends Plugin {
@@ -727,9 +730,10 @@ export default class InkPagesPlugin extends Plugin {
     const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
     const editor = mdView?.editor;
     const initial = editor?.getSelection() || "";
-    const md = await openBibleInsert(this.app, this, initial);
-    if (!md) return;
-    if (editor) placePassage(editor, editor.getCursor("from"), editor.getCursor("to"), md, this.settings.bibleFormat === "inline");
+    const got = await openBibleInsert(this.app, this, initial);
+    if (!got) return;
+    const md = got.text;
+    if (editor) placePassage(editor, editor.getCursor("from"), editor.getCursor("to"), md, got.linkOnly || this.settings.bibleFormat === "inline");
     else {
       try {
         await navigator.clipboard.writeText(md);
@@ -1926,6 +1930,19 @@ class InkPagesSettingTab extends PluginSettingTab {
       new Setting(containerEl).setName(name).addToggle((t) =>
         t.setValue(s[k] as boolean).onChange(async (v) => {
           (s as any)[k] = v;
+          await this.plugin.saveSettings();
+        })
+      );
+    new Setting(containerEl)
+      .setName("Link references to Logos")
+      .setDesc(
+        "The reference of an inserted passage is a link that opens it in Logos Bible Software (the app if it's " +
+          "installed, app.logos.com if not), in the same translation when Logos has it, otherwise the ESV. " +
+          "Also offers “Link” to insert just the reference. Needs “Include the reference”."
+      )
+      .addToggle((t) =>
+        t.setValue(s.bibleLogosLinks !== false).onChange(async (v) => {
+          s.bibleLogosLinks = v;
           await this.plugin.saveSettings();
         })
       );

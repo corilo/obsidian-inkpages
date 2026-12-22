@@ -7650,8 +7650,8 @@ export class InkPagesView extends TextFileView {
     }
   }
   private async insertVerseFlow() {
-    const text = await openBibleInsert(this.app, this.plugin, "", true);
-    if (!text) return;
+    const got = await openBibleInsert(this.app, this.plugin, "", true);
+    if (!got) return;
     const p = this.pageRef;
     if (!p) return;
     if (!p.texts) p.texts = [];
@@ -7661,33 +7661,35 @@ export class InkPagesView extends TextFileView {
     const vx = Math.max(0, -this.pan.x / this.scale) + 40;
     const vy = Math.max(0, -this.pan.y / this.scale) + 40;
     const maxX = Math.max(20, pw - boxW - 20);
-    const box: TextBox = {
-      id: uid(),
-      x: Math.round(Math.min(vx, maxX)),
-      y: Math.round(vy),
-      w: boxW,
-      size: this.textSize,
-      color: this.color,
-      text,
-      serif: true,
-    };
-    p.texts.push(box);
+    const at = { x: Math.round(Math.min(vx, maxX)), w: boxW, size: this.textSize, color: this.color };
+    let y = Math.round(vy);
+    const boxes: TextBox[] = [];
+    // the reference: link boxes that open Logos, one under the other
+    for (const l of got.links) {
+      boxes.push({ ...at, id: uid(), y, text: l.text, link: l.url });
+      y += Math.round(this.textSize * 1.3) + 16; // the chip (line, padding, border) and a gap
+    }
+    if (got.text) boxes.push({ ...at, id: uid(), y, text: got.text, serif: true });
+    p.texts.push(...boxes);
     this.pushUndo({
       page: p,
       undo: () => {
-        const i = p.texts.indexOf(box);
-        if (i >= 0) p.texts.splice(i, 1);
+        p.texts = p.texts.filter((t) => !boxes.includes(t));
         this.renderTextLayer(p);
       },
       do: () => {
-        p.texts.push(box);
+        p.texts.push(...boxes);
         this.renderTextLayer(p);
       },
     });
     this.setTool("text");
     this.renderTextLayer(p);
     this.markDirty();
-    new Notice("Verse added as a text box — drag to position, A−/A+ to size.");
+    new Notice(
+      got.linkOnly
+        ? "Link added — drag to position; outside Text mode, a tap opens Logos."
+        : "Verse added as a text box — drag to position, A−/A+ to size."
+    );
   }
 
   // ---- text boxes -----------------------------------------------------------
