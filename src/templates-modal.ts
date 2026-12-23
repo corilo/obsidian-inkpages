@@ -239,7 +239,6 @@ export class TemplateGalleryModal extends Modal {
       this.linesSlider = s;
       s.setLimits(0, 60, 1)
         .setValue(this.rule.lines ?? 0)
-        .setDynamicTooltip()
         .onChange((v) => this.editRule({ lines: v }));
     });
 
@@ -259,7 +258,6 @@ export class TemplateGalleryModal extends Modal {
       this.colsSlider = s;
       s.setLimits(0, 40, 1)
         .setValue(this.rule.cols ?? 0)
-        .setDynamicTooltip()
         .onChange((v) => this.editRule({ cols: v }));
     });
 
@@ -269,7 +267,6 @@ export class TemplateGalleryModal extends Modal {
         s
           .setLimits(0, 200, 2)
           .setValue(this.rule.margin)
-          .setDynamicTooltip()
           .onChange((v) => this.editRule({ margin: v }))
       );
 

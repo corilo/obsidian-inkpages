@@ -151,9 +151,9 @@ export async function insertPassageAt(
   try {
     const res = await fetchPassage(provider, ref, bibleConfig(plugin));
     text = formatPassage(ref, res, opts);
-  } catch (e: any) {
+  } catch (e) {
     console.error("InkPages Bible insert failed", e);
-    new Notice(`Bible: ${e?.message || "lookup failed"}`);
+    new Notice(`Bible: ${e instanceof Error && e.message ? e.message : "lookup failed"}`);
     const at = find();
     if (at) editor.replaceRange(ref.human, at[0], at[1]);
     return;
@@ -164,7 +164,7 @@ export async function insertPassageAt(
     try {
       await navigator.clipboard.writeText(text);
       new Notice(`${ref.human}: the place was gone, so the passage was copied.`);
-    } catch (_) {
+    } catch {
       new Notice(`${ref.human}: the place was gone.`);
     }
     return;

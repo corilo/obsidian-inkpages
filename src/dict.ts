@@ -5,6 +5,7 @@
 // in English). Only the word itself is sent.
 
 import { requestUrl } from "obsidian";
+import { Obj, isObj, objs, plain } from "./util";
 
 export interface DictSense {
   pos: string; // part of speech
@@ -68,13 +69,13 @@ const stripHtml = (h: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-type Get = (url: string) => Promise<{ status: number; json: any }>;
+type Get = (url: string) => Promise<{ status: number; json: unknown }>;
 const httpGet: Get = async (url) => {
   const r = await requestUrl({ url, method: "GET", throw: false });
-  let json: any = null;
+  let json: unknown = null;
   try {
     json = r.json;
-  } catch (_) {
+  } catch {
     /* ignore */
   }
   return { status: r.status, json };
@@ -85,21 +86,22 @@ async function freeDictionary(word: string, get: Get): Promise<DictResult | null
   if (r.status !== 200 || !Array.isArray(r.json) || !r.json.length) return null;
   const senses: DictSense[] = [];
   let phonetic: string | undefined;
-  for (const e of r.json) {
-    phonetic ||= e.phonetic || (e.phonetics || []).find((p: any) => p.text)?.text;
-    for (const m of e.meanings || []) {
-      const defs = (m.definitions || [])
-        .filter((d: any) => d.definition)
-        .map((d: any) => ({ d: String(d.definition), ex: d.example ? String(d.example) : undefined }));
+  const entries = objs(r.json);
+  for (const e of entries) {
+    phonetic ||= plain(e.phonetic) || plain(objs(e.phonetics).find((p) => p.text)?.text) || undefined;
+    for (const m of objs(e.meanings)) {
+      const defs = objs(m.definitions)
+        .filter((d) => d.definition)
+        .map((d) => ({ d: plain(d.definition), ex: plain(d.example) || undefined }));
       if (!defs.length) continue;
       const same = senses.find((s) => s.pos === m.partOfSpeech);
       if (same) same.defs.push(...defs);
-      else senses.push({ pos: String(m.partOfSpeech || ""), defs });
+      else senses.push({ pos: plain(m.partOfSpeech), defs });
     }
   }
   if (!senses.length) return null;
   return {
-    word: r.json[0].word || word,
+    word: plain(entries[0]?.word) || word,
     phonetic,
     senses,
     source: "Free Dictionary API (Wiktionary content)",
@@ -109,20 +111,21 @@ async function freeDictionary(word: string, get: Get): Promise<DictResult | null
 
 async function wiktionary(word: string, get: Get): Promise<DictResult | null> {
   const r = await get(`https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(word)}`);
-  if (r.status !== 200 || !r.json || typeof r.json !== "object") return null;
+  if (r.status !== 200 || !isObj(r.json)) return null;
+  const byLang: Obj = r.json;
   const senses: DictSense[] = [];
   // English first, then the other languages in Wiktionary's order
-  const langs = Object.keys(r.json).sort((a, b) => (a === "en" ? -1 : b === "en" ? 1 : 0));
+  const langs = Object.keys(byLang).sort((a, b) => (a === "en" ? -1 : b === "en" ? 1 : 0));
   for (const code of langs) {
-    for (const e of r.json[code] || []) {
-      const defs = (e.definitions || [])
-        .map((d: any) => ({
-          d: stripHtml(String(d.definition || "")),
-          ex: d.examples?.length ? stripHtml(String(d.examples[0])) : undefined,
+    for (const e of objs(byLang[code])) {
+      const defs = objs(e.definitions)
+        .map((d) => ({
+          d: stripHtml(plain(d.definition)),
+          ex: Array.isArray(d.examples) && d.examples.length ? stripHtml(plain(d.examples[0])) : undefined,
         }))
-        .filter((d: any) => d.d);
+        .filter((d) => d.d);
       if (!defs.length) continue;
-      senses.push({ pos: String(e.partOfSpeech || ""), lang: code === "en" ? undefined : String(e.language || code), defs });
+      senses.push({ pos: plain(e.partOfSpeech), lang: code === "en" ? undefined : plain(e.language) || code, defs });
     }
   }
   if (!senses.length) return null;
@@ -140,7 +143,7 @@ export async function lookupWord(raw: string, get: Get = httpGet): Promise<DictR
       try {
         const r = await f(t, get);
         if (r) return r;
-      } catch (_e) {
+      } catch {
         failures++;
       }
     }

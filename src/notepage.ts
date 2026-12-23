@@ -5,7 +5,7 @@
 // Which notebook: by default one per note, next to it ("Meeting
 // (handwriting).ink" for "Meeting.md"); or a single notebook for every note
 // (Settings → InkPages → Notebook for pages made in notes).
-import { App, Editor, Notice, TFile, normalizePath } from "obsidian";
+import { App, Editor, FileView, Notice, TFile, normalizePath } from "obsidian";
 import { Notebook, PageSize, TemplateId, emptyNotebook, newTemplatePage, parseNotebook, serializeNotebook } from "./model";
 
 export interface NotePageOpts {
@@ -50,9 +50,7 @@ export async function addNotePage(
       pageId = pg.id;
       return serializeNotebook(nb);
     };
-    const vp = app.vault as any;
-    if (typeof vp.process === "function") await vp.process(existing, add);
-    else await app.vault.modify(existing, add(await app.vault.read(existing)));
+    await app.vault.process(existing, add);
     return { path, pageId, created: false };
   }
   const nb = emptyNotebook(opts.pageSize, opts.template);
@@ -86,7 +84,7 @@ export async function insertNotePage(
   // notebook if there is one, otherwise beside the note
   const shown = app.workspace
     .getLeavesOfType("inkpages-view")
-    .find((l) => (l.view as any).file?.path === r.path);
+    .find((l) => (l.view as FileView).file?.path === r.path);
   if (shown) {
     app.workspace.setActiveLeaf(shown, { focus: true });
     shown.view.setEphemeralState({ subpath: `#p=${r.pageId}` });

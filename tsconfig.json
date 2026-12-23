@@ -7,14 +7,14 @@
     "target": "ES2018",
     "allowJs": true,
     "noImplicitAny": false,
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "importHelpers": false,
     "isolatedModules": true,
     "strict": false,
     "skipLibCheck": true,
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
-    "lib": ["DOM", "ES2018", "ES2019", "ES2020", "DOM.Iterable", "ScriptHost"]
+    "lib": ["DOM", "ES2022.Error", "ES2018", "ES2019", "ES2020", "DOM.Iterable", "ScriptHost"]
   },
   "include": ["src/**/*.ts"]
 }

@@ -3,6 +3,8 @@
 // "[[Note#", that note's headings; aliases and other files too), after "#"
 // the tags in your vault.
 // Arrow keys + Enter / Tab, or tap a suggestion; Esc closes.
+import { tagCounts } from "./internals";
+import { plain } from "./util";
 import { App, TFile, prepareFuzzySearch } from "obsidian";
 
 interface Item {
@@ -20,9 +22,9 @@ interface Query {
 // A note's aliases from its properties (a list, or one text).
 function aliasesOf(app: App, f: TFile): string[] {
   const fm = app.metadataCache.getFileCache(f)?.frontmatter;
-  const raw = fm?.aliases ?? fm?.alias;
-  const xs = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
-  return xs.map((x) => String(x ?? "").trim()).filter(Boolean);
+  const raw: unknown = fm?.aliases ?? fm?.alias;
+  const xs: unknown[] = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(",") : [];
+  return xs.map((x) => plain(x).trim()).filter(Boolean);
 }
 
 // Text from the start of `el` to the caret, or null when the caret isn't in it.
@@ -31,7 +33,7 @@ function textBeforeCaret(el: HTMLElement): { text: string; range: Range } | null
   if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
   const r = sel.getRangeAt(0);
   if (!el.contains(r.startContainer)) return null;
-  const pre = document.createRange();
+  const pre = el.doc.createRange();
   pre.selectNodeContents(el);
   pre.setEnd(r.startContainer, r.startOffset);
   return { text: pre.toString(), range: r };
@@ -56,8 +58,7 @@ export function findQuery(app: App, before: string, sourcePath: string): Query |
 }
 
 export function vaultTags(app: App): [string, number][] {
-  const raw: Record<string, number> = (app.metadataCache as any).getTags?.() || {};
-  return Object.entries(raw)
+  return Object.entries(tagCounts(app))
     .map(([t, n]) => [t.replace(/^#/, ""), n] as [string, number])
     .sort((a, b) => b[1] - a[1]);
 }
@@ -123,7 +124,7 @@ export function itemsFor(app: App, q: Query, sourcePath: string, max = 8): Item[
 // The text node and offset at character `pos` of el's text (Range.toString
 // counts only text nodes, and so does this).
 function pointAt(el: HTMLElement, pos: number): [Node, number] {
-  const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const tw = el.doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   let last: Text | null = null;
   while (tw.nextNode()) {
     const n = tw.currentNode as Text;
@@ -143,14 +144,14 @@ export function replaceBeforeCaret(el: HTMLElement, count: number, text: string)
   const end = caretOffset(el);
   if (end == null) return;
   const start = Math.max(0, end - count);
-  const r = document.createRange();
+  const r = el.doc.createRange();
   r.setStart(...pointAt(el, start));
   r.setEnd(...pointAt(el, end));
   r.deleteContents();
-  r.insertNode(document.createTextNode(text));
+  r.insertNode(el.doc.createTextNode(text));
   el.normalize();
   const sel = window.getSelection();
-  const after = document.createRange();
+  const after = el.doc.createRange();
   after.setStart(...pointAt(el, start + text.length));
   after.collapse(true);
   sel.removeAllRanges();
@@ -186,7 +187,7 @@ export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => strin
   };
   const draw = (caretRect: DOMRect | null) => {
     if (!pop) {
-      pop = document.body.createDiv({ cls: "ip-suggest" });
+      pop = el.doc.body.createDiv({ cls: "ip-suggest" });
       pop.setAttribute("role", "listbox");
       // keep the caret in the box while picking
       pop.addEventListener("pointerdown", (e) => e.preventDefault());
@@ -227,7 +228,7 @@ export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => strin
     let rect: DOMRect | null = null;
     try {
       rect = b.range.getBoundingClientRect();
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     draw(rect);
@@ -251,6 +252,6 @@ export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => strin
     },
     true
   );
-  el.addEventListener("blur", () => window.setTimeout(() => document.activeElement !== el && close(), 150));
+  el.addEventListener("blur", () => window.setTimeout(() => el.doc.activeElement !== el && close(), 150));
   return { close, isOpen: () => !!pop };
 }

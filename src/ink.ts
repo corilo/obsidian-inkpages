@@ -99,8 +99,14 @@ function styleAt(pts: number[][], size: number, o: PenOpts, pi: number, a: numbe
       // speed: sample spacing around pi (events arrive at a steady rate)
       let seg = 0;
       let m = 0;
-      if (pi > 0) (seg += dist(pts[pi - 1], pts[pi])), m++;
-      if (pi + 1 < pts.length && !tail) (seg += dist(pts[pi], pts[pi + 1])), m++;
+      if (pi > 0) {
+        seg += dist(pts[pi - 1], pts[pi]);
+        m++;
+      }
+      if (pi + 1 < pts.length && !tail) {
+        seg += dist(pts[pi], pts[pi + 1]);
+        m++;
+      }
       if (m) w *= 1 / (1 + seg / m / 30);
       w *= 0.35 + 0.65 * Math.min(1, distFromStart(pts, pi, BRUSH_TAPER) / BRUSH_TAPER);
       if (tail) w *= 0.4;
@@ -152,7 +158,7 @@ function grainTile(color: string, lvl: number): HTMLCanvasElement | null {
   if (hit) return hit;
   if (typeof document === "undefined") return null;
   const N = 64;
-  const c = document.createElement("canvas");
+  const c = createEl("canvas");
   c.width = c.height = N;
   const ctx = c.getContext("2d");
   if (!ctx) return null;
@@ -423,7 +429,10 @@ export function cutStroke(s: Stroke, cx: number, cy: number, r: number): number[
         t0 = (-B - sq) / (2 * A);
         t1 = (-B + sq) / (2 * A);
       }
-    } else if (inside(b)) (t0 = -1), (t1 = 2);
+    } else if (inside(b)) {
+      t0 = -1;
+      t1 = 2;
+    }
     if (t0 >= 1 || t1 <= 0) {
       // segment entirely outside the circle
       if (cur) cur.push(b);

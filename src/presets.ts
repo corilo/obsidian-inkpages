@@ -1,6 +1,7 @@
 // Pen presets (BOOX Notes style): a row of saved pens in the top bar, each
 // with its own type, width, pressure sensitivity and colour.
 
+import { objs, plain } from "./util";
 import { PAGE_PX } from "./model";
 import { PenType, PEN_TYPES } from "./ink";
 
@@ -116,16 +117,15 @@ export function clampWidth(tool: PresetTool, px: number, pen?: PenType): number 
 export function sanitizePresets(list: unknown): PenPreset[] {
   if (!Array.isArray(list) || !list.length) return defaultPresets();
   const out: PenPreset[] = [];
-  for (const raw of list) {
-    if (!raw || typeof raw !== "object") continue;
+  for (const raw of objs(list)) {
     const tool: PresetTool = raw.tool === "highlighter" ? "highlighter" : "pen";
     const pen: PenType | undefined =
-      tool === "pen" && PEN_TYPES.includes(raw.pen) && raw.pen !== "ballpoint" ? raw.pen : undefined;
+      tool === "pen" && raw.pen !== "ballpoint" ? PEN_TYPES.find((t) => t === raw.pen) : undefined;
     const p: PenPreset = {
       id: typeof raw.id === "string" ? raw.id : presetId(),
       tool,
       size: clampWidth(tool, Number(raw.size) || mmToPx(0.5), pen),
-      color: /^#[0-9a-f]{6}$/i.test(raw.color) ? raw.color : "#111111",
+      color: /^#[0-9a-f]{6}$/i.test(plain(raw.color)) ? plain(raw.color) : "#111111",
       ps: Math.max(0, Math.min(1, Number(raw.ps ?? 0.5))),
     };
     if (pen) p.pen = pen;

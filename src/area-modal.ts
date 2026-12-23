@@ -45,7 +45,7 @@ export class AreaModal extends Modal {
   }
 
   onOpen() {
-    (this as any).containerEl?.addClass?.("ip-area-modal-wrap");
+    this.containerEl.addClass("ip-area-modal-wrap");
     this.modalEl.addClass("ip-area-modal");
     if (this.opts.atTop) this.modalEl.addClass("ip-area-top");
     const { contentEl } = this;
@@ -57,7 +57,6 @@ export class AreaModal extends Modal {
       s
         .setLimits(1, 60, 1)
         .setValue(this.rule.lines ?? 1)
-        .setDynamicTooltip()
         .onChange((v) => this.edit({ lines: v }))
     );
     new Setting(contentEl)
@@ -69,7 +68,6 @@ export class AreaModal extends Modal {
       this.colsCtl = s;
       s.setLimits(0, 40, 1)
         .setValue(0)
-        .setDynamicTooltip()
         .onChange((v) => this.edit({ cols: v }));
     });
     new Setting(contentEl).setName("Style").addDropdown((d) =>

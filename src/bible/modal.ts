@@ -227,10 +227,10 @@ export class BibleInsertModal extends Modal {
     let res: PassageResult;
     try {
       res = await fetchPassage(this.provider, ref, bibleConfig(this.plugin));
-    } catch (e: any) {
+    } catch (e) {
       if (mine !== this.seq) return null;
       this.preview.setText("");
-      this.status.setText(e?.message || "Lookup failed.");
+      this.status.setText(e instanceof Error && e.message ? e.message : "Lookup failed.");
       this.status.addClass("is-error");
       return null;
     }

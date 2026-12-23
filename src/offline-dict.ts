@@ -10,6 +10,7 @@
 // word ("key\tentry JSON"), chosen by a hash of the word: a look-up reads one
 // small file, nothing is held in memory.
 
+import { Obj, isObj, objs, parseJson, plain } from "./util";
 import type { DataAdapter } from "obsidian";
 import type { DictResult, DictSense } from "./dict";
 import { baseForms, cleanWord } from "./dict";
@@ -92,8 +93,8 @@ export function markupToText(s: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d))
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_m, d: string) => String.fromCodePoint(+d))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, h: string) => String.fromCodePoint(parseInt(h, 16)))
     .replace(/&amp;/g, "&")
     .replace(/[ \t]+/g, " ")
     .replace(/ *\n */g, "\n")
@@ -161,10 +162,10 @@ export class OfflineDicts {
     if (this.listCache) return this.listCache;
     try {
       if (await this.adapter.exists(this.indexPath)) {
-        const j = JSON.parse(await this.adapter.read(this.indexPath));
-        if (Array.isArray(j)) return (this.listCache = j.filter((d) => d && typeof d.id === "string"));
+        const j = objs(parseJson(await this.adapter.read(this.indexPath)));
+        return (this.listCache = j.filter((d) => typeof d.id === "string") as unknown as OfflineDictInfo[]);
       }
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     return (this.listCache = []);
@@ -191,7 +192,7 @@ export class OfflineDicts {
         const f = partFile(dir, SHARD_NAMES[i], part);
         try {
           if (await this.adapter.exists(f)) await withTimeout(this.adapter.remove(f), WRITE_MS, "removing a file took over 30 s");
-        } catch (_) {
+        } catch {
           /* ignore */
         }
         if (i % 32 === 31) {
@@ -201,7 +202,7 @@ export class OfflineDicts {
       }
     try {
       await withTimeout(this.adapter.rmdir(dir, false), 10_000, "removing a folder took over 10 s"); // an empty folder left is harmless
-    } catch (_) {
+    } catch {
       /* ignore */
     }
   }
@@ -249,7 +250,7 @@ export class OfflineDicts {
       if (ref.w)
         try {
           await this.removeFiles(ref.w.dir, ref.w.parts + 1);
-        } catch (_) {
+        } catch {
           /* ignore */
         }
       throw e;
@@ -259,15 +260,16 @@ export class OfflineDicts {
     const bytes = new Uint8Array(data);
     if (!isGzip(bytes)) throw new Error("the download is not a dictionary file");
     const dec = new TextDecoder("utf-8");
-    let header: any = null;
+    let header: Obj | null = null;
     let w: ShardWriter | null = null;
     let rest = "";
     const take = async (line: string) => {
       if (!line) return;
       if (!header) {
-        header = JSON.parse(line);
-        if (header?.format !== "inkpages-dict" || typeof header.id !== "string") throw new Error("not an InkPages dictionary");
-        w = ref.w = await this.startInstall(header.id, say);
+        const h = parseJson(line);
+        if (!isObj(h) || h.format !== "inkpages-dict" || typeof h.id !== "string") throw new Error("not an InkPages dictionary");
+        header = h;
+        w = ref.w = await this.startInstall(h.id, say);
         return;
       }
       const t = line.indexOf("\t");
@@ -288,24 +290,28 @@ export class OfflineDicts {
       }
     } catch (e) {
       // the unpacking itself failed: a cut-off or damaged download
-      if (e instanceof TypeError) throw new Error("the download was cut off or is damaged");
+      if (e instanceof TypeError) throw new Error("the download was cut off or is damaged", { cause: e });
       throw e;
     }
     rest += dec.decode();
     await take(rest);
     if (!header || !w) throw new Error("the dictionary file is empty");
     const writer = w;
-    if (header.count && writer.count !== header.count) throw new Error(`the download is incomplete (${writer.count} of ${header.count} words)`);
+    const head: Obj = header;
+    const id = plain(head.id),
+      name = plain(head.name) || id,
+      count = Number(head.count) || 0;
+    if (count && writer.count !== count) throw new Error(`the download is incomplete (${writer.count} of ${count} words)`);
     await writer.flush();
     const info: OfflineDictInfo = {
       dir: writer.dir,
       parts: writer.parts,
-      id: header.id,
-      name: String(header.name || header.id),
-      lang: header.lang,
-      source: String(header.source || header.name || header.id),
+      id,
+      name,
+      lang: plain(head.lang),
+      source: plain(head.source) || name,
       count: writer.count,
-      kind: header.id === WORDNET_ID ? "wordnet" : "stardict",
+      kind: id === WORDNET_ID ? "wordnet" : "stardict",
       added: Date.now(),
     };
     await this.register(info, say);
@@ -426,7 +432,7 @@ export class OfflineDicts {
       const f = partFile(dir, shardOf(key), part);
       try {
         if (await this.adapter.exists(f)) text += await this.adapter.read(f);
-      } catch (_) {
+      } catch {
         /* ignore */
       }
     }
@@ -443,8 +449,8 @@ export class OfflineDicts {
       const start = i === 0 && text.startsWith(needle) ? needle.length : i + 1 + needle.length;
       const end = text.indexOf("\n", start);
       try {
-        out.push(JSON.parse(text.slice(start, end < 0 ? undefined : end)));
-      } catch (_) {
+        out.push(JSON.parse(text.slice(start, end < 0 ? undefined : end)) as Entry);
+      } catch {
         /* ignore */
       }
       i = text.indexOf("\n" + needle, start);

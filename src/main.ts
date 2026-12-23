@@ -1,3 +1,5 @@
+import { InkPagesSettingTab } from "./settings-tab";
+import { internals } from "./internals";
 import { PenHelper, helperSupported, HelperLook } from "./penhelper";
 import { registerInkEmbeds, inkEmbedPostProcessor } from "./embed";
 import { insertNotePage } from "./notepage";
@@ -9,8 +11,6 @@ import type { ViewSpot } from "./view";
 import {
   App,
   Plugin,
-  PluginSettingTab,
-  Setting,
   Menu,
   Notice,
   TFile,
@@ -20,7 +20,7 @@ import {
   normalizePath,
   requestUrl,
 } from "obsidian";
-import { setRecognizer, testRecognizer, OcrProvider } from "./recognize";
+import { setRecognizer, OcrProvider } from "./recognize";
 import {
   Notebook,
   Page,
@@ -31,20 +31,20 @@ import {
   PAGE_PX,
   UserTemplate,
   PageSize,
+  Stroke,
+  TextBox,
 } from "./model";
 import { InkPagesView, VIEW_TYPE_INK } from "./view";
-import { TEMPLATE_LABELS, TEMPLATE_ORDER } from "./templates";
 import { BibleSuggest, placePassage } from "./bible/suggest";
 import { openBibleInsert } from "./bible/modal";
-import { Provider, PROVIDER_LABELS } from "./bible/providers";
 import { withTimeout, errText } from "./util";
-import { PenPreset, defaultPresets, sanitizePresets } from "./presets";
+import { PenPreset, sanitizePresets } from "./presets";
 import { Backups } from "./backup";
 import { DeviceCheckModal } from "./devicecheck";
-import { OfflineDicts, WORDNET_URL, WORDNET_ID } from "./offline-dict";
+import { OfflineDicts, WORDNET_URL } from "./offline-dict";
 import { lookupWord as lookupOnline, DictResult } from "./dict";
 
-interface InkPagesSettings {
+export interface InkPagesSettings {
   penColor: string;
   penSize: number;
   // BOOX-style pen presets (top bar) and which one is in use
@@ -233,7 +233,7 @@ export default class InkPagesPlugin extends Plugin {
   private pdfReady = false;
   penHelper: PenHelper | null = null;
   // lasso copy / cut: kept in memory (any page, any notebook) until replaced
-  inkClipboard: { strokes: any[]; texts: any[] } | null = null;
+  inkClipboard: { strokes: Stroke[]; texts: TextBox[] } | null = null;
   // backup copies of notebooks (S5)
   backups!: Backups;
   dicts!: OfflineDicts;
@@ -272,7 +272,7 @@ export default class InkPagesPlugin extends Plugin {
       penApp: async () => {
         if (!helperSupported()) return "not Android";
         if (st.penHelper === "off" || !this.penHelper) return "link off";
-        const r = await this.penHelper.ping().catch(() => null);
+        const r = await this.penHelper.ping().catch((): null => null);
         return r ? `${r.version ?? "?"} running${r.button ? `, button: ${r.button}` : ""}` : `no answer (${this.penHelper.lastError || "not running"})`;
       },
     }).open();
@@ -290,7 +290,7 @@ export default class InkPagesPlugin extends Plugin {
     if (mode === "offline") throw new Error("No offline dictionary yet: download one in Settings → InkPages → Dictionary.");
     try {
       return await lookupOnline(raw);
-    } catch (_) {
+    } catch {
       throw new Error(
         have && mode === "auto"
           ? "Not in your offline dictionary, and there is no connection to look further."
@@ -311,49 +311,10 @@ export default class InkPagesPlugin extends Plugin {
     for (const f of this.dictWatchers) f();
   }
 
-  // The download, with its progress. fetch() gives the progress (GitHub
-  // allows it from any page); if it can't be used, Obsidian's requestUrl.
-  private async fetchDictionary(url: string, say: (m: string) => void): Promise<ArrayBuffer> {
-    let status = 0;
-    try {
-      const ctl = new AbortController();
-      let timer = window.setTimeout(() => ctl.abort(), 60_000);
-      const res = await fetch(url, { signal: ctl.signal, cache: "no-store" });
-      status = res.status;
-      if (!res.ok || !res.body) throw new Error(`the server answered ${res.status}`);
-      const total = Number(res.headers.get("content-length")) || 0;
-      const reader = res.body.getReader();
-      const parts: Uint8Array[] = [];
-      let n = 0;
-      let shown = -1;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        window.clearTimeout(timer);
-        timer = window.setTimeout(() => ctl.abort(), 60_000); // 60 s without data: give up
-        parts.push(value);
-        n += value.length;
-        const pct = total ? Math.floor((n * 100) / total) : -1;
-        if (pct !== shown) {
-          shown = pct;
-          say(total ? `Downloading… ${pct}%` : `Downloading… ${mb(n)}`);
-        }
-      }
-      window.clearTimeout(timer);
-      const out = new Uint8Array(n);
-      let o = 0;
-      for (const p of parts) {
-        out.set(p, o);
-        o += p.length;
-      }
-      return out.buffer;
-    } catch (e) {
-      if (status && status !== 200) throw e; // the server said no: requestUrl won't do better
-      say("Downloading…");
-      const r = await withTimeout(requestUrl({ url, method: "GET", throw: false }), 180_000, "the download took over 3 minutes");
-      if (r.status !== 200) throw new Error(`the server answered ${r.status}`);
-      return r.arrayBuffer;
-    }
+  private async fetchDictionary(url: string): Promise<ArrayBuffer> {
+    const r = await withTimeout(requestUrl({ url, method: "GET", throw: false }), 180_000, "the download took over 3 minutes");
+    if (r.status !== 200) throw new Error(`the server answered ${r.status}`);
+    return r.arrayBuffer;
   }
 
   async downloadEnglishDictionary(): Promise<void> {
@@ -362,8 +323,8 @@ export default class InkPagesPlugin extends Plugin {
     const say = (m: string) => this.dictStatus(m, n);
     const t0 = Date.now();
     try {
-      say("Downloading…");
-      const data = await this.fetchDictionary(this.dictUrl, say);
+      say("Downloading 6.4 MB…");
+      const data = await this.fetchDictionary(this.dictUrl);
       const info = await this.dicts.installIpd(data, say);
       n.hide();
       new Notice(`Offline dictionary ready: ${info.name}, ${info.count.toLocaleString()} words (${Math.round((Date.now() - t0) / 1000)} s). Define now works without a connection.`, 8000);
@@ -428,7 +389,7 @@ export default class InkPagesPlugin extends Plugin {
     // What this device gives InkPages: pen samples, lateness, frame rate,
     // the pen button, palm touches (S1, S4). Makes a report to send.
     this.addCommand({
-      id: "inkpages-device-check",
+      id: "device-check",
       name: "Device check (pen, refresh, pen button)",
       callback: () => this.openDeviceCheck(),
     });
@@ -436,7 +397,7 @@ export default class InkPagesPlugin extends Plugin {
     // Which ways of saving a file work on this device (BOOX: exports came out
     // cut short). Leaves the test files in "InkPages save test/".
     this.addCommand({
-      id: "inkpages-save-test",
+      id: "save-test",
       name: "Test saving PDFs on this device",
       callback: async () => {
         const n = new Notice("InkPages: testing ways of saving a 3 MB file…", 0);
@@ -459,14 +420,14 @@ export default class InkPagesPlugin extends Plugin {
 
     // every notebook and its titled / tagged / bookmarked pages (v0.39)
     this.addCommand({
-      id: "inkpages-goto-page",
+      id: "goto-page",
       name: "Go to a notebook page…",
       callback: () => new NotebookPageSwitcher(this.app).open(),
     });
 
     // A handwritten page inside a Markdown note (v0.39)
     this.addCommand({
-      id: "inkpages-insert-note-page",
+      id: "insert-note-page",
       name: "Insert a handwritten page here",
       editorCheckCallback: (checking, editor, ctx) => {
         const note = ctx.file;
@@ -501,14 +462,14 @@ export default class InkPagesPlugin extends Plugin {
             .setTitle("Insert a handwritten page here")
             .setIcon("pen-tool")
             .onClick(() =>
-              (this.app as any).commands?.executeCommandById?.(`${this.manifest.id}:inkpages-insert-note-page`)
+              internals(this.app).commands?.executeCommandById?.(`${this.manifest.id}:insert-note-page`)
             )
         );
       })
     );
 
     this.addCommand({
-      id: "inkpages-new-notebook",
+      id: "new-notebook",
       name: "New blank notebook",
       callback: () => this.createBlankNotebook(),
     });
@@ -516,13 +477,13 @@ export default class InkPagesPlugin extends Plugin {
     // The "does it all" import: pick a PDF from the device, copy it into the
     // vault, and open it as an annotatable notebook — one step.
     this.addCommand({
-      id: "inkpages-import-pdf",
+      id: "import-pdf",
       name: "Import a PDF (from this device) and open it",
       callback: () => this.importPdfFromDevice(),
     });
 
     this.addCommand({
-      id: "inkpages-open-vault-pdf",
+      id: "open-vault-pdf",
       name: "Annotate a PDF already in the vault",
       callback: () => this.pickPdfToImport(),
     });
@@ -530,7 +491,7 @@ export default class InkPagesPlugin extends Plugin {
     // Bible reference recognition while typing in markdown notes
     this.registerEditorSuggest(new BibleSuggest(this));
     this.addCommand({
-      id: "inkpages-insert-bible",
+      id: "insert-bible",
       name: "Insert Bible passage…",
       callback: () => this.insertBibleCommand(),
     });
@@ -552,7 +513,7 @@ export default class InkPagesPlugin extends Plugin {
     // Keep the companion index note with its notebook when it is renamed or
     // moved (Obsidian updates the links inside it).
     this.registerEvent(
-      this.app.vault.on("rename", async (file, oldPath) => {
+      this.app.vault.on("rename", (file, oldPath) => void (async () => {
         if (file instanceof TFile && file.extension.toLowerCase() === "pdf") {
           await this.pdfMoved(oldPath, file.path);
           return;
@@ -575,7 +536,7 @@ export default class InkPagesPlugin extends Plugin {
             console.error("InkPages: could not move the index note", e);
           }
         }
-      })
+      })())
     );
 
     // Right-click a notebook → open its index note
@@ -597,7 +558,7 @@ export default class InkPagesPlugin extends Plugin {
     );
 
     this.addCommand({
-      id: "inkpages-split-view",
+      id: "split-view",
       name: "Split view: the book, another page or a note beside this page",
       checkCallback: (checking) => {
         const v = this.app.workspace.getActiveViewOfType(InkPagesView);
@@ -607,7 +568,7 @@ export default class InkPagesPlugin extends Plugin {
       },
     });
     this.addCommand({
-      id: "inkpages-export-text",
+      id: "export-text",
       name: "Export this notebook's text (Markdown)",
       checkCallback: (checking) => {
         const v = this.app.workspace.getActiveViewOfType(InkPagesView);
@@ -617,7 +578,7 @@ export default class InkPagesPlugin extends Plugin {
       },
     });
     this.addCommand({
-      id: "inkpages-tidy-folder",
+      id: "tidy-folder",
       name: "Put this notebook, its PDF and exports in one folder",
       checkCallback: (checking) => {
         const v = this.app.workspace.getActiveViewOfType(InkPagesView);
@@ -628,7 +589,7 @@ export default class InkPagesPlugin extends Plugin {
     });
 
     this.addCommand({
-      id: "inkpages-open-index-note",
+      id: "open-index-note",
       name: "Open the index note of this notebook",
       checkCallback: (checking) => {
         const v = this.app.workspace.getActiveViewOfType(InkPagesView);
@@ -649,16 +610,16 @@ export default class InkPagesPlugin extends Plugin {
           return true;
         },
       });
-    viewCmd("inkpages-bookmark", "Bookmark this page (on/off)", (v) => v.toggleBookmark());
-    viewCmd("inkpages-next-bookmark", "Go to the next bookmarked page", (v) => v.stepBookmark(1));
-    viewCmd("inkpages-prev-bookmark", "Go to the previous bookmarked page", (v) => v.stepBookmark(-1));
-    viewCmd("inkpages-search", "Search this notebook", (v) => v.openSearch());
-    viewCmd("inkpages-page-to-text", "Handwriting to text: this page", (v) => v.pageToText());
-    viewCmd("inkpages-notebook-to-text", "Handwriting to text: whole notebook (makes it searchable)", (v) => v.notebookToText());
-    viewCmd("inkpages-selection-to-text", "Handwriting to text: lasso selection", (v) => v.selectionToTextFlow());
+    viewCmd("bookmark", "Bookmark this page (on/off)", (v) => v.toggleBookmark());
+    viewCmd("next-bookmark", "Go to the next bookmarked page", (v) => v.stepBookmark(1));
+    viewCmd("prev-bookmark", "Go to the previous bookmarked page", (v) => v.stepBookmark(-1));
+    viewCmd("search", "Search this notebook", (v) => v.openSearch());
+    viewCmd("page-to-text", "Handwriting to text: this page", (v) => v.pageToText());
+    viewCmd("notebook-to-text", "Handwriting to text: whole notebook (makes it searchable)", (v) => v.notebookToText());
+    viewCmd("selection-to-text", "Handwriting to text: lasso selection", (v) => v.selectionToTextFlow());
 
     this.addCommand({
-      id: "inkpages-ruler",
+      id: "ruler",
       name: "Ruler on/off",
       checkCallback: (checking) => {
         const v = this.app.workspace.getActiveViewOfType(InkPagesView);
@@ -668,7 +629,7 @@ export default class InkPagesPlugin extends Plugin {
       },
     });
     this.addCommand({
-      id: "inkpages-continuous",
+      id: "continuous",
       name: "Continuous scrolling (pages in one long column) on/off",
       checkCallback: (checking) => {
         const v = this.app.workspace.getActiveViewOfType(InkPagesView);
@@ -680,7 +641,7 @@ export default class InkPagesPlugin extends Plugin {
 
     // PDF ink round trip (BOOX NeoReader, Acrobat, Xodo…)
     this.addCommand({
-      id: "inkpages-export-editable-ink",
+      id: "export-editable-ink",
       name: "Export PDF with editable ink (NeoReader, Acrobat…)",
       checkCallback: (checking) => {
         const v = this.app.workspace.getActiveViewOfType(InkPagesView);
@@ -690,7 +651,7 @@ export default class InkPagesPlugin extends Plugin {
       },
     });
     this.addCommand({
-      id: "inkpages-import-pdf-ink",
+      id: "import-pdf-ink",
       name: "Import ink written on this notebook's PDF",
       checkCallback: (checking) => {
         const v = this.app.workspace.getActiveViewOfType(InkPagesView);
@@ -713,10 +674,10 @@ export default class InkPagesPlugin extends Plugin {
           return true;
         },
       });
-    selCmd("inkpages-copy-selection", "Copy the lasso selection", (v) => v.hasSelection(), (v) => v.copySelection());
-    selCmd("inkpages-cut-selection", "Cut the lasso selection", (v) => v.hasSelection(), (v) => v.cutSelection());
-    selCmd("inkpages-pen-show-area", "InkPages Pen: show where instant ink works", () => !!this.penHelper, (v) => v.showHelperArea());
-    selCmd("inkpages-paste-selection", "Paste handwriting / text here", () => !!this.inkClipboard, (v) => v.pasteClip());
+    selCmd("copy-selection", "Copy the lasso selection", (v) => v.hasSelection(), (v) => v.copySelection());
+    selCmd("cut-selection", "Cut the lasso selection", (v) => v.hasSelection(), (v) => v.cutSelection());
+    selCmd("pen-show-area", "InkPages Pen: show where instant ink works", () => !!this.penHelper, (v) => v.showHelperArea());
+    selCmd("paste-selection", "Paste handwriting / text here", () => !!this.inkClipboard, (v) => v.pasteClip());
 
     this.addSettingTab(new InkPagesSettingTab(this.app, this));
   }
@@ -738,7 +699,7 @@ export default class InkPagesPlugin extends Plugin {
       try {
         await navigator.clipboard.writeText(md);
         new Notice("No note focused — passage copied to clipboard.");
-      } catch (_) {
+      } catch {
         new Notice("No markdown note is focused to insert into.");
       }
     }
@@ -748,8 +709,7 @@ export default class InkPagesPlugin extends Plugin {
   // settings that change the view's layout: apply to the open notebooks
   refreshLayout() {
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK)) {
-      const v = leaf.view as any;
-      if (v && typeof v.applyLayoutSettings === "function") v.applyLayoutSettings();
+      if (leaf.view instanceof InkPagesView) leaf.view.applyLayoutSettings();
     }
   }
 
@@ -761,7 +721,7 @@ export default class InkPagesPlugin extends Plugin {
   }
 
   async loadSettings() {
-    this.settings = Object.assign({}, DEFAULTS, await this.loadData());
+    this.settings = Object.assign({}, DEFAULTS, (await this.loadData()) as Partial<InkPagesSettings> | null);
     this.settings.presets = sanitizePresets(this.settings.presets);
     if (!Array.isArray(this.settings.userTemplates)) this.settings.userTemplates = [];
     this.settings.customColors = (Array.isArray(this.settings.customColors) ? this.settings.customColors : [])
@@ -856,7 +816,7 @@ export default class InkPagesPlugin extends Plugin {
         .setIcon("folder-open")
         .onClick(() => this.pickPdfToImport())
     );
-    if (evt instanceof MouseEvent) menu.showAtMouseEvent(evt);
+    if ("clientX" in evt) menu.showAtMouseEvent(evt);
     else menu.showAtPosition({ x: 0, y: 0 });
   }
 
@@ -864,11 +824,11 @@ export default class InkPagesPlugin extends Plugin {
   // then open it as a notebook. Works on desktop and on mobile/Boox (Obsidian
   // runs in a WebView, so a file <input> opens the system picker).
   private importPdfFromDevice() {
-    const input = document.createElement("input");
+    const input = createEl("input");
     input.type = "file";
     input.accept = "application/pdf,.pdf";
     input.hide();
-    input.addEventListener("change", async () => {
+    input.addEventListener("change", () => void (async () => {
       const chosen = input.files && input.files[0];
       input.remove();
       if (!chosen) return;
@@ -908,9 +868,9 @@ export default class InkPagesPlugin extends Plugin {
         console.error("InkPages: device PDF import failed", e);
         new Notice(`InkPages could not import that PDF: ${errText(e)}`, 12000);
       }
-    });
+    })());
     // Safari/WebView needs the element in the DOM before click().
-    document.body.appendChild(input);
+    activeDocument.body.appendChild(input);
     input.click();
   }
 
@@ -922,7 +882,7 @@ export default class InkPagesPlugin extends Plugin {
       new Notice("No PDFs found in your vault. Add one first.");
       return;
     }
-    new PdfPickerModal(this.app, pdfs, (f) => this.importPdf(f)).open();
+    new PdfPickerModal(this.app, pdfs, (f) => void this.importPdf(f)).open();
   }
 
   // `placed`: the PDF was just put where it belongs (device import), don't move it
@@ -957,7 +917,7 @@ export default class InkPagesPlugin extends Plugin {
             `page ${i} timed out`
           );
           h = Math.round(targetW * (pdfHeight / pdfWidth));
-        } catch (_) {
+        } catch {
           /* ignore */
         }
         pages.push({
@@ -1025,22 +985,6 @@ export default class InkPagesPlugin extends Plugin {
   }
 }
 
-class IfoPickerModal extends FuzzySuggestModal<TFile> {
-  constructor(app: App, private files: TFile[], private onPick: (f: TFile) => void) {
-    super(app);
-    this.setPlaceholder("Pick the dictionary's .ifo (or .ipd.gz) file…");
-  }
-  getItems() {
-    return this.files;
-  }
-  getItemText(f: TFile) {
-    return f.path;
-  }
-  onChooseItem(f: TFile) {
-    this.onPick(f);
-  }
-}
-
 class PdfPickerModal extends FuzzySuggestModal<TFile> {
   constructor(
     app: App,
@@ -1058,949 +1002,5 @@ class PdfPickerModal extends FuzzySuggestModal<TFile> {
   }
   onChooseItem(f: TFile): void {
     this.onPick(f);
-  }
-}
-
-class InkPagesSettingTab extends PluginSettingTab {
-  constructor(app: App, private plugin: InkPagesPlugin) {
-    super(app, plugin);
-  }
-
-  display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
-
-    new Setting(containerEl)
-      .setName("Guide and support")
-      .setDesc("The full guide is online. InkPages is free and open source: help support its development and maintenance by donating.")
-      .addButton((b) => b.setButtonText("Open the guide").onClick(() => window.open("https://corilo.github.io/obsidian-inkpages/")))
-      .addButton((b) => b.setButtonText("♥ Sponsor").onClick(() => window.open("https://github.com/sponsors/corilo")))
-      .addButton((b) => b.setButtonText("♥ PayPal").onClick(() => window.open("https://paypal.me/YuriCorilo")));
-
-    new Setting(containerEl)
-      .setName("Stylus only (palm rejection)")
-      .setDesc(
-        "On: the pen draws, and fingers pan/pinch-zoom the page (recommended for Boox). " +
-          "Off: a single finger also draws, two fingers still pinch-zoom."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.penOnly).onChange(async (v) => {
-          this.plugin.settings.penOnly = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Tool rail side")
-      .setDesc("Left suits right-handed writing; right keeps the rail away from a left hand.")
-      .addDropdown((d) =>
-        d
-          .addOption("left", "Left (right-handed)")
-          .addOption("right", "Right (left-handed)")
-          .setValue(this.plugin.settings.railSide)
-          .onChange(async (v) => {
-            this.plugin.settings.railSide = v === "right" ? "right" : "left";
-            await this.plugin.saveSettings();
-            this.plugin.refreshLayout();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Swipe to turn pages")
-      .setDesc(
-        "A quick sideways finger swipe turns the page while the page fits the width (not zoomed in). " +
-          "Zoomed in, a swipe pans as before."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.swipePages).onChange(async (v) => {
-          this.plugin.settings.swipePages = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Scroll past a page to turn it")
-      .setDesc(
-        "Scrolling (finger or mouse wheel) well past the bottom of a page opens the next page at its top; " +
-          "past the top, the previous page at its bottom. Always on with scroll lock."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.scrollPages).onChange(async (v) => {
-          this.plugin.settings.scrollPages = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Page in the chapter")
-      .setDesc("On PDF notebooks with a table of contents, show by the page slider which page of its chapter you are on (1/6 on the chapter's first page, 6/6 on its last).")
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.chapterLeft).onChange(async (v) => {
-          this.plugin.settings.chapterLeft = v;
-          await this.plugin.saveSettings();
-          this.plugin.refreshLayout();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Hold to make a clean shape")
-      .setDesc(
-        "Draw a line, box, circle, triangle or arrow with the pen or highlighter and keep the pen still " +
-          "for a moment at the end: it turns into a clean shape. Lift without pausing to keep it as drawn. " +
-          "Undo brings the hand-drawn one back."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.shapeHold).onChange(async (v) => {
-          this.plugin.settings.shapeHold = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Scribble to erase")
-      .setDesc(
-        "Without switching to the eraser, scratch out ink with the pen or highlighter: go side to side " +
-          "across it at least three times, on top of the ink, and it is erased when you lift the pen. " +
-          "Handwriting never does that, so it still writes. Undo brings it back. Also in the Erase menu."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.scribbleErase === true).onChange(async (v) => {
-          this.plugin.settings.scribbleErase = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Scribble erases")
-      .setDesc(
-        "What a scribble takes out. Whole strokes it crosses: the simplest and most predictable. " +
-          "Just the ink under the scribble: rubs out only the covered part, splitting strokes."
-      )
-      .addDropdown((d) =>
-        d
-          .addOption("stroke", "Whole strokes it crosses")
-          .addOption("partial", "Just the ink under the scribble")
-          .setValue(this.plugin.settings.scribbleEraseMode === "partial" ? "partial" : "stroke")
-          .onChange(async (v) => {
-            this.plugin.settings.scribbleEraseMode = v as "stroke" | "partial";
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Low-latency ink")
-      .setDesc(
-        "Draw the stroke you're writing on a separate screen-sized layer that the system can " +
-          "show without waiting for the rest of the page (fastest on most devices). Turn off " +
-          "to compare, if writing feels slower with it."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.fastInk !== false).onChange(async (v) => {
-          this.plugin.settings.fastInk = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Sharp ink when zoomed")
-      .setDesc(
-        "When you zoom in past the page's fitted size, redraw what is on screen (ink, lines, PDF) " +
-          "at full screen resolution once the page stops moving. Off: the page is enlarged as is, " +
-          "which is a little softer but saves one redraw (and one e-ink refresh) after each zoom."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.sharpZoom !== false).onChange(async (v) => {
-          this.plugin.settings.sharpZoom = v;
-          await this.plugin.saveSettings();
-          this.plugin.refreshLayout();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Backup copies of notebooks")
-      .setDesc(
-        "Before InkPages first saves over a notebook you opened, and then at most every 10 minutes, " +
-          `it keeps a copy in its own folder (${this.plugin.manifest.dir || `${this.app.vault.configDir}/plugins/inkpages`}/backups, the 12 most ` +
-          "recent notebooks). A notebook that can't be read offers to restore one. Big notebooks " +
-          "take as much space again."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.backups !== false).onChange(async (v) => {
-          this.plugin.settings.backups = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Draw ahead of the pen")
-      .setDesc(
-        "While you write, draw a short guessed line past the last pen sample and " +
-          "replace it with the real ink as samples arrive. Off by default: the guess " +
-          "overshoots on sharp turns, especially on e-ink. Needs Low-latency ink."
-      )
-      .addDropdown((d) =>
-        d
-          .addOptions({
-            off: "Off",
-            short: "A little (25 ms)",
-            long: "More (50 ms)",
-          })
-          .setValue(this.plugin.settings.penPredict || "off")
-          .onChange(async (v) => {
-            this.plugin.settings.penPredict = v as any;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl).setName("Instant ink on BOOX").setHeading();
-    new Setting(containerEl)
-      .setName("Instant ink with the InkPages Pen app")
-      .setDesc(
-        "On a BOOX, the free InkPages Pen app draws your stroke straight onto the e-ink " +
-          "screen while you write, with no lag, the way BOOX Notes does. InkPages tells it " +
-          "where the page is and which pen you hold, so it never draws on menus, toolbars " +
-          "or other apps. Install the app, open it once, then leave this on."
-      )
-      .addDropdown((d) =>
-        d
-          .addOptions({ on: "On", off: "Off" })
-          .setValue(this.plugin.settings.penHelper || "on")
-          .onChange(async (v) => {
-            this.plugin.settings.penHelper = v as any;
-            await this.plugin.saveSettings();
-            this.plugin.syncPenHelper();
-          })
-      )
-      .addButton((b) =>
-        b.setButtonText("Test").onClick(async () => {
-          if (!helperSupported()) return new Notice("The InkPages Pen app is for BOOX (Android) tablets.");
-          this.plugin.syncPenHelper();
-          const h = this.plugin.penHelper;
-          if (!h) return new Notice("Turn the setting on first.");
-          const r = await h.ping();
-          new Notice(
-            r
-              ? `InkPages Pen ${r.version ?? ""} is running` +
-                  (r.cal ? ` (screen offset ${r.cal[0]}, ${r.cal[1]} px).` : ".") +
-                  (r.button ? ` Pen button: ${r.button}.` : "") +
-                  " Open a notebook and write."
-              : `No answer from the InkPages Pen app (${h.lastError || "not running"}). ` +
-                  "Open the app once on the tablet; if it is open, restart Obsidian.",
-            10000
-          );
-        })
-      );
-    new Setting(containerEl)
-      .setName("Quick line: brush")
-      .setDesc(
-        "How the app draws while you write. “Match my pen” uses an even pencil line for " +
-          "pencil and low-pressure pens and a pressure fountain pen otherwise. The finished " +
-          "stroke always uses your InkPages pen."
-      )
-      .addDropdown((d) =>
-        d
-          .addOptions({
-            auto: "Match my pen",
-            pencil: "Pencil (even width)",
-            fountain: "Fountain pen (pressure)",
-            brush: "Brush (pressure, soft)",
-            charcoal: "Charcoal (textured)",
-            marker: "Marker (wide, flat)",
-          })
-          .setValue(this.plugin.settings.penHelperStyle || "auto")
-          .onChange(async (v) => {
-            this.plugin.settings.penHelperStyle = v as any;
-            await this.plugin.saveSettings();
-          })
-      );
-    new Setting(containerEl)
-      .setName("Quick line: width")
-      .setDesc("Relative to your pen's width at the current zoom. 100% = the same.")
-      .addSlider((sl) =>
-        sl
-          .setLimits(50, 200, 10)
-          .setValue(this.plugin.settings.penHelperWidth ?? 100)
-          .setDynamicTooltip()
-          .onChange(async (v) => {
-            this.plugin.settings.penHelperWidth = v;
-            await this.plugin.saveSettings();
-          })
-      );
-    new Setting(containerEl)
-      .setName("Quick line: darkness")
-      .setDesc("Light pen colours can be hard to see on e-ink while you write; this only changes the quick line.")
-      .addDropdown((d) =>
-        d
-          .addOptions({ pen: "My pen's colour", black: "Black", dark: "Dark grey", grey: "Grey" })
-          .setValue(this.plugin.settings.penHelperShade || "pen")
-          .onChange(async (v) => {
-            this.plugin.settings.penHelperShade = v as any;
-            await this.plugin.saveSettings();
-          })
-      );
-    new Setting(containerEl)
-      .setName("Quick line: stays after lifting the pen (ms)")
-      .setDesc(
-        "How long the screen keeps the quick line before it refreshes to show InkPages' " +
-          "finished stroke. Shorter feels snappier; too short (under ~300 ms) can flash an " +
-          "empty spot before the finished stroke appears, and more refreshes cost battery. Default 600."
-      )
-      .addSlider((sl) =>
-        sl
-          .setLimits(150, 3000, 50)
-          .setValue(this.plugin.settings.penHelperRefreshMs ?? 600)
-          .setDynamicTooltip()
-          .onChange(async (v) => {
-            this.plugin.settings.penHelperRefreshMs = v;
-            await this.plugin.saveSettings();
-          })
-      );
-    new Setting(containerEl)
-      .setName("Switch off after leaving Obsidian (ms)")
-      .setDesc(
-        "When Obsidian goes to the background it stops talking to the app; after this long " +
-          "the app stops drawing. Shorter protects other apps sooner; too short can switch it " +
-          "off while Obsidian is just busy. Default 2500."
-      )
-      .addSlider((sl) =>
-        sl
-          .setLimits(1500, 10000, 250)
-          .setValue(this.plugin.settings.penHelperQuietMs ?? 2500)
-          .setDynamicTooltip()
-          .onChange(async (v) => {
-            this.plugin.settings.penHelperQuietMs = v;
-            await this.plugin.saveSettings();
-          })
-      );
-    new Setting(containerEl)
-      .setName("Also draw InkPages' own live stroke")
-      .setDesc(
-        "Off: while the app shows the stroke, InkPages skips drawing it a second time " +
-          "(less work, no double line). The finished stroke is drawn when you lift the pen either way."
-      )
-      .addToggle((t) =>
-        t.setValue(!!this.plugin.settings.penHelperOwnInk).onChange(async (v) => {
-          this.plugin.settings.penHelperOwnInk = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Show pen latency stats")
-      .setDesc(
-        "After each stroke, show in the bottom bar how long pen events waited before being " +
-          "drawn, how long drawing took, and the pen's sample rate. Useful for tuning a device."
-      )
-      .addToggle((t) =>
-        t.setValue(!!this.plugin.settings.showInputStats).onChange(async (v) => {
-          this.plugin.settings.showInputStats = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Device check")
-      .setDesc(
-        "A writing pad that measures what this device gives InkPages: pen samples per second, how late " +
-          "they arrive, frame rate, the pen's side button and eraser end, and palm touches. Run it once " +
-          "per refresh mode and copy the report into an issue: it is how InkPages gets tuned for devices."
-      )
-      .addButton((b) => b.setButtonText("Open").onClick(() => this.plugin.openDeviceCheck()));
-
-    new Setting(containerEl)
-      .setName("Pen settings open as")
-      .setDesc(
-        "Tap a pen at the top to change it. Pop-up: under that pen, as on a computer. " +
-          "Panel at the bottom: full width along the bottom of the screen, on a touch screen only."
-      )
-      .addDropdown((d) =>
-        d
-          .addOption("popup", "Pop-up under the pen")
-          .addOption("sheet", "Panel at the bottom (touch screens)")
-          .setValue(this.plugin.settings.penPanel === "sheet" ? "sheet" : "popup")
-          .onChange(async (v) => {
-            this.plugin.settings.penPanel = v as "popup" | "sheet";
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Show keyboard measurements")
-      .setDesc(
-        "Troubleshooting: while on, a line at the top of the screen shows how InkPages sizes the page " +
-          "around the on-screen keyboard. If the keyboard leaves a gap or covers the page, take a photo of it while typing."
-      )
-      .addToggle((t) =>
-        t.setValue(!!this.plugin.settings.kbDebug).onChange(async (v) => {
-          this.plugin.settings.kbDebug = v;
-          await this.plugin.saveSettings();
-        })
-      );
-    new Setting(containerEl)
-      .setName("Show the fit to keyboard tab")
-      .setDesc(
-        "While you type, a ⇕ tab on top of the footer lets you drag the page's bottom to the keyboard's top " +
-          "(remembered; double-tap it for the automatic fit). Turn it on only if the page and the keyboard don't line up."
-      )
-      .addToggle((t) =>
-        t.setValue(!!this.plugin.settings.kbGrip).onChange(async (v) => {
-          this.plugin.settings.kbGrip = v;
-          await this.plugin.saveSettings();
-          for (const lf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK)) (lf.view as InkPagesView).refreshKeyboardFit?.();
-        })
-      );
-    new Setting(containerEl)
-      .setName("Keyboard fit")
-      .setDesc(
-        this.plugin.settings.kbScale || this.plugin.settings.kbNudge
-          ? "Fitted by hand with the ⇕ tab (applies even while the tab is hidden). Reset to go back to the automatic fit."
-          : "Automatic. If the page doesn't reach the keyboard while typing, turn on the tab above and drag it to the keyboard."
-      )
-      .addButton((b) =>
-        b
-          .setButtonText("Reset")
-          .setDisabled(!this.plugin.settings.kbScale && !this.plugin.settings.kbNudge)
-          .onClick(async () => {
-            delete this.plugin.settings.kbScale;
-            delete this.plugin.settings.kbNudge;
-            await this.plugin.saveSettings();
-            this.display();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Pen side button")
-      .setDesc(
-        "What the stylus side button (or a pen's eraser end) does. Hold to erase: erase while you hold it, " +
-          "back to your pen when you let go. Switch to the eraser: press it once and the eraser stays on; " +
-          "press it again to go back to your pen. Off: InkPages leaves the button alone. " +
-          "On a BOOX, InkPages sees the button through the InkPages Pen app (switching back needs app 0.6.5); " +
-          "if nothing happens, check that BOOX's own settings don't use the side button for something else."
-      )
-      .addDropdown((d) =>
-        d
-          .addOption("hold", "Hold to erase")
-          .addOption("toggle", "Switch to the eraser (press again to go back)")
-          .addOption("off", "Off")
-          .setValue(this.plugin.settings.penButton ?? (this.plugin.settings.penButtonErases === false ? "off" : "hold"))
-          .onChange(async (v) => {
-            this.plugin.settings.penButton = v as "hold" | "toggle" | "off";
-            this.plugin.settings.penButtonErases = v !== "off";
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Snap shapes to grid")
-      .setDesc(
-        "When drawing lines/shapes, snap endpoints to the template's grid/lines " +
-          "and snap line & arrow angles to 45°."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.snapToGrid).onChange(async (v) => {
-          this.plugin.settings.snapToGrid = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Default page size")
-      .addDropdown((d) =>
-        d
-          .addOption("a4", "A4")
-          .addOption("a5", "A5")
-          .addOption("b5", "B5")
-          .addOption("letter", "US Letter")
-          .addOption("legal", "US Legal")
-          .setValue(this.plugin.settings.defaultPageSize)
-          .onChange(async (v) => {
-            this.plugin.settings.defaultPageSize = v as PageSize;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Live pictures in index notes")
-      .setDesc(
-        "Tagged and linked selections in a notebook's index note are shown straight from the notebook " +
-          "(always up to date, no picture files in InkPages/clips). Off: a PNG snapshot each, which also " +
-          "shows on devices without InkPages."
-      )
-      .addToggle((t) =>
-        t.setValue(!!this.plugin.settings.indexEmbeds).onChange(async (v) => {
-          this.plugin.settings.indexEmbeds = v;
-          await this.plugin.saveSettings();
-          // rewrite the index notes of open notebooks now, not at their next save
-          for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK))
-            void (leaf.view as InkPagesView).syncIndexNow?.();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Notebook for pages made in notes")
-      .setDesc(
-        "“Insert a handwritten page here” (in a Markdown note) adds the page to this notebook. " +
-          "Empty: each note gets its own, next to it (“Meeting (handwriting).ink”)."
-      )
-      .addText((t) =>
-        t
-          .setPlaceholder("one per note")
-          .setValue(this.plugin.settings.notePagesNotebook || "")
-          .onChange(async (v) => {
-            this.plugin.settings.notePagesNotebook = v.trim();
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Keep each PDF notebook in its own folder")
-      .setDesc(
-        "Importing a PDF, or annotating one already in the vault, puts the PDF in a folder named after it, " +
-          "with its notebook, index note and exports. Links to the PDF keep working. For older notebooks: " +
-          "the command “Put this notebook, its PDF and exports in one folder”."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.pdfFolders).onChange(async (v) => {
-          this.plugin.settings.pdfFolders = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Default template")
-      .addDropdown((d) => {
-        for (const t of TEMPLATE_ORDER) d.addOption(t, TEMPLATE_LABELS[t]);
-        d.setValue(this.plugin.settings.defaultTemplate).onChange(
-          async (v) => {
-            this.plugin.settings.defaultTemplate = v as TemplateId;
-            await this.plugin.saveSettings();
-          }
-        );
-      });
-
-    this.renderDictionarySettings(containerEl);
-
-    new Setting(containerEl).setName("Handwriting recognition").setHeading();
-
-    new Setting(containerEl)
-      .setName("Enable online recognition")
-      .setDesc(
-        "Turns handwriting into text: Handwriting to text (lasso Aa Text, ⋯ menu, commands) " +
-          "and the ✍ Tag / ✍ Property tools. When on, the pen strokes being read (their points, " +
-          "not a picture) are sent over the network to the recognizer chosen below. Off by default."
-      )
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.onlineOCR).onChange(async (v) => {
-          this.plugin.settings.onlineOCR = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    const st = this.plugin.settings;
-    new Setting(containerEl)
-      .setName("Recognizer")
-      .setDesc(
-        "Google: free, nothing to set up, reads one line at a time (inputtools.google.com). " +
-          "MyScript: more accurate, reads whole pages at once, needs your own keys (cloud.myscript.com)."
-      )
-      .addDropdown((d) =>
-        d
-          .addOption("google", "Google (free, no setup)")
-          .addOption("myscript", "MyScript (most accurate, your keys)")
-          .setValue(st.ocrProvider || "google")
-          .onChange(async (v) => {
-            st.ocrProvider = v === "myscript" ? "myscript" : "google";
-            await this.plugin.saveSettings();
-            this.display();
-          })
-      );
-    if (st.ocrProvider === "myscript") {
-      const keyDesc = createFragment((f) => {
-        f.appendText("Sign up at ");
-        f.createEl("a", { text: "developer.myscript.com", href: "https://developer.myscript.com/" });
-        f.appendText(
-          ", create a key for the cloud (web) API, and paste its application key and HMAC key here. " +
-            "The free developer plan has a monthly allowance; MyScript's terms apply. " +
-            "The keys are kept in this plugin's settings file in your vault, so they sync with it."
-        );
-      });
-      new Setting(containerEl).setName("MyScript application key").setDesc(keyDesc).addText((t) => {
-        t.inputEl.type = "password";
-        t.setPlaceholder("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
-          .setValue(st.myscriptAppKey || "")
-          .onChange(async (v) => {
-            st.myscriptAppKey = v.trim();
-            await this.plugin.saveSettings();
-          });
-      });
-      new Setting(containerEl)
-        .setName("MyScript HMAC key")
-        .setDesc("Used to sign each request on this device; it is never sent itself.")
-        .addText((t) => {
-          t.inputEl.type = "password";
-          t.setValue(st.myscriptHmacKey || "").onChange(async (v) => {
-            st.myscriptHmacKey = v.trim();
-            await this.plugin.saveSettings();
-          });
-        })
-        .addButton((b) =>
-          b.setButtonText("Test").onClick(async () => {
-            b.setDisabled(true);
-            try {
-              const r = await testRecognizer(st.ocrLang || "en");
-              new Notice(r ? `MyScript works: it read “${r}”.` : "MyScript answered, but read no text.");
-            } catch (e) {
-              new Notice(`MyScript test failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
-            } finally {
-              b.setDisabled(false);
-            }
-          })
-        );
-    }
-
-    new Setting(containerEl)
-      .setName("Recognition language")
-      .setDesc("Language code for recognition, e.g. en, es, fr, de, zh, ja (or with a region: pt-BR, en-GB).")
-      .addText((t) =>
-        t
-          .setValue(this.plugin.settings.ocrLang)
-          .onChange(async (v) => {
-            this.plugin.settings.ocrLang = v.trim() || "en";
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Keep handwriting searchable")
-      .setDesc(
-        "Read a page again a few seconds after you stop writing on it, so Search and the index " +
-          "note (Obsidian search) always find your handwriting. Needs online recognition; sends " +
-          "every page you write on."
-      )
-      .addToggle((t) =>
-        t.setValue(!!this.plugin.settings.autoOcr).onChange(async (v) => {
-          this.plugin.settings.autoOcr = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl).setName("Tags & index notes").setHeading();
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text:
-        "Each notebook (Name.ink) has an index note (Name.md) next to it. Its properties and tags are the notebook's; InkPages keeps a generated block in it listing tagged pages, tagged selections (with a snapshot) and links, each linking back into the notebook. Write anything else in that note freely.",
-    });
-    new Setting(containerEl)
-      .setName("InkPages folder")
-      .setDesc("Where clip snapshots (…/clips) and your template images (…/templates) are stored.")
-      .addText((t) =>
-        t.setValue(this.plugin.settings.assetFolder).onChange(async (v) => {
-          this.plugin.settings.assetFolder = v.trim().replace(/^\/+|\/+$/g, "") || "InkPages";
-          await this.plugin.saveSettings();
-        })
-      );
-    new Setting(containerEl)
-      .setName("Background around the page")
-      .setDesc(
-        "The 'desk' the page sits on. A darker desk makes a white page stand out. " +
-          "Auto: medium grey with a light Obsidian theme, dark grey with a dark theme."
-      )
-      .addDropdown((d) =>
-        d
-          .addOptions({ auto: "Auto (follow theme)", light: "Light grey", medium: "Medium grey", dark: "Dark" })
-          .setValue(this.plugin.settings.deskColor || "auto")
-          .onChange(async (v) => {
-            this.plugin.settings.deskColor = v as InkPagesSettings["deskColor"];
-            await this.plugin.saveSettings();
-            this.app.workspace.getLeavesOfType(VIEW_TYPE_INK).forEach((l) => {
-              const v = l.view;
-              if (v instanceof InkPagesView) v.applyDesk();
-            });
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Show tag markers on pages")
-      .setDesc("Dotted outline + tag chip around tagged handwriting (screen only, never exported).")
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.showTagMarkers).onChange(async (v) => {
-          this.plugin.settings.showTagMarkers = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl).setName("Pages & pen").setHeading();
-
-    new Setting(containerEl)
-      .setName("Pen presets")
-      .setDesc(
-        "Pens, widths and colours are set from the preset row in the notebook's top bar (tap a preset twice to edit it, ＋ to add one). This restores the four starting presets."
-      )
-      .addButton((b) =>
-        b.setButtonText("Reset presets").onClick(async () => {
-          this.plugin.settings.presets = defaultPresets();
-          this.plugin.settings.activePreset = this.plugin.settings.presets[0].id;
-          await this.plugin.saveSettings();
-          new Notice("Pen presets reset. Reopen notebooks to see them.");
-        })
-      );
-
-    this.renderBibleSettings(containerEl);
-
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text:
-        "Tip: on your Boox, open a .ink notebook, pick a template with “＋ Page”, and write with the stylus. Use “⤓ Export PDF” to flatten everything (including imported PDF pages) into a shareable PDF.",
-    });
-  }
-
-  // Dictionary (Define on a selected word): offline dictionaries (v0.43)
-  private renderDictionarySettings(containerEl: HTMLElement) {
-    const st = this.plugin.settings;
-    new Setting(containerEl).setName("Dictionary").setHeading();
-    const sec = containerEl.createDiv();
-    // an install running: its step, live (also after reopening Settings)
-    let busyEl: HTMLElement | null = null;
-    let wasBusy = !!this.plugin.dictBusy;
-    const watch = () => {
-      if (!sec.isConnected) return void this.plugin.dictWatchers.delete(watch);
-      const busy = this.plugin.dictBusy;
-      if (busy && busyEl) busyEl.setText(busy);
-      if (!!busy !== wasBusy) {
-        wasBusy = !!busy;
-        void draw(); // started or finished: buttons as they should be now
-      }
-    };
-    this.plugin.dictWatchers.add(watch);
-    const draw = async () => {
-      sec.empty();
-      const dicts = await this.plugin.dicts.list();
-      const busy = this.plugin.dictBusy;
-      busyEl = busy ? sec.createDiv({ cls: "setting-item-description ip-dict-busy", text: busy }) : null;
-      new Setting(sec)
-        .setName("Look words up")
-        .setDesc(
-          "Define (select a word on a page) shows its meaning. Offline: from the dictionaries below, on this device, " +
-            "nothing sent. Online: the Free Dictionary API and Wiktionary (only the word is sent)."
-        )
-        .addDropdown((d) =>
-          d
-            .addOptions({ auto: "Offline first, then online", offline: "Offline only", online: "Online only" })
-            .setValue(st.dictMode || "auto")
-            .onChange(async (v) => {
-              st.dictMode = v as "auto" | "offline" | "online";
-              await this.plugin.saveSettings();
-            })
-        );
-      const wn = dicts.find((d) => d.id === WORDNET_ID);
-      new Setting(sec)
-        .setName("English offline dictionary")
-        .setDesc(
-          wn
-            ? `Installed: ${wn.name}, ${wn.count.toLocaleString()} words and phrases, with irregular forms (ran → run). WordNet 3.1 © 2011 Princeton University.`
-            : "WordNet 3.1 (Princeton University): about 150,000 English words and phrases, with examples. A 6.4 MB download, once; about 25 MB on the device."
-        )
-        .addButton((b) => {
-          b.setButtonText(busy ? "Working…" : wn ? "Remove" : "Download");
-          if (!wn && !busy) b.setCta();
-          b.setDisabled(!!busy);
-          b.onClick(async () => {
-            b.setDisabled(true);
-            try {
-              if (wn) {
-                b.setButtonText("Removing…");
-                await this.plugin.dicts.remove(wn.id);
-              } else await this.plugin.downloadEnglishDictionary();
-            } catch (_) {
-              /* ignore */
-            }
-            void draw();
-          });
-        });
-      new Setting(sec)
-        .setName("Add a dictionary (any language)")
-        .setDesc(
-          "A StarDict dictionary, the format BOOX and many reading apps use: copy its files (.ifo, .idx, .dict or .dict.dz, " +
-            "and .syn if there is one) into your vault, then pick its .ifo file here. It is converted once and kept with InkPages. " +
-            "The English one can be added this way too: put en-wordnet-3.1.ipd.gz (from the InkPages repository) in the vault."
-        )
-        .addButton((b) =>
-          b
-            .setButtonText("Add…")
-            .setDisabled(!!busy)
-            .onClick(() => {
-              const files = this.app.vault.getFiles().filter((f) => f.extension.toLowerCase() === "ifo" || /\.ipd\.gz$/i.test(f.name));
-              if (!files.length) {
-                new Notice("No .ifo (or .ipd.gz) file in the vault. Copy the dictionary's files into the vault first (any folder).", 8000);
-                return;
-              }
-              new IfoPickerModal(this.app, files, async (f) => {
-                try {
-                  await this.plugin.addDictionaryFile(f);
-                } catch (_) {
-                  /* ignore */
-                }
-                void draw();
-              }).open();
-            })
-        );
-      for (const d of dicts.filter((x) => x.id !== WORDNET_ID))
-        new Setting(sec)
-          .setName(d.name)
-          .setDesc(`${d.count.toLocaleString()} words · added ${new Date(d.added).toLocaleDateString()}`)
-          .addButton((b) =>
-            b
-              .setButtonText("Remove")
-              .setDisabled(!!busy)
-              .onClick(async () => {
-                b.setDisabled(true);
-                b.setButtonText("Removing…");
-                await this.plugin.dicts.remove(d.id);
-                void draw();
-              })
-          );
-    };
-    void draw();
-  }
-
-  private renderBibleSettings(containerEl: HTMLElement) {
-    const s = this.plugin.settings;
-    new Setting(containerEl).setName("Bible verses").setHeading();
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text:
-        "Type a reference like “John 3:16” in any markdown note and pick the suggestion to insert the verse. ESV, NIV and NLT are copyrighted, so their text is fetched from official/licensed APIs using your own key — none is bundled. WEB (public domain) works with no key.",
-    });
-
-    new Setting(containerEl)
-      .setName("Recognize references while typing")
-      .addToggle((t) =>
-        t.setValue(s.bibleEnabled).onChange(async (v) => {
-          s.bibleEnabled = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Default translation")
-      .addDropdown((d) => {
-        (["web", "esv", "nlt", "apibible"] as Provider[]).forEach((p) =>
-          d.addOption(p, PROVIDER_LABELS[p])
-        );
-        d.setValue(s.bibleDefault).onChange(async (v) => {
-          s.bibleDefault = v;
-          await this.plugin.saveSettings();
-        });
-      });
-
-    new Setting(containerEl)
-      .setName("Optional trigger prefix")
-      .setDesc(
-        "Leave empty to recognize book names directly. Set e.g. “+” to only " +
-          "trigger after that character (quieter in long prose)."
-      )
-      .addText((t) =>
-        t.setValue(s.bibleTriggerPrefix).onChange(async (v) => {
-          s.bibleTriggerPrefix = v;
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl)
-      .setName("Insert style")
-      .addDropdown((d) =>
-        d
-          .addOption("blockquote", "Blockquote")
-          .addOption("callout", "Quote callout (> [!quote])")
-          .addOption("inline", "Inline")
-          .setValue(s.bibleFormat)
-          .onChange(async (v) => {
-            s.bibleFormat = v as "blockquote" | "callout" | "inline";
-            await this.plugin.saveSettings();
-          })
-      );
-
-    const toggles: [keyof typeof s, string][] = [
-      ["bibleVerseNumbers", "Verse numbers (when there is more than one verse)"],
-      ["bibleIncludeRef", "Include the reference"],
-      ["bibleIncludeTranslation", "Include the translation label"],
-      ["bibleIncludeCopyright", "Include the copyright / attribution line"],
-    ];
-    for (const [k, name] of toggles)
-      new Setting(containerEl).setName(name).addToggle((t) =>
-        t.setValue(s[k] as boolean).onChange(async (v) => {
-          (s as any)[k] = v;
-          await this.plugin.saveSettings();
-        })
-      );
-    new Setting(containerEl)
-      .setName("Link references to Logos")
-      .setDesc(
-        "The reference of an inserted passage is a link that opens it in Logos Bible Software (the app if it's " +
-          "installed, app.logos.com if not), in the same translation when Logos has it, otherwise the ESV. " +
-          "Also offers “Link” to insert just the reference. Needs “Include the reference”."
-      )
-      .addToggle((t) =>
-        t.setValue(s.bibleLogosLinks !== false).onChange(async (v) => {
-          s.bibleLogosLinks = v;
-          await this.plugin.saveSettings();
-        })
-      );
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text: "ESV and NLT always keep their initials, “(ESV)” / “(NLT)”, after each quotation: their publishers require it.",
-    });
-
-    new Setting(containerEl).setName("ESV (Crossway)").setHeading();
-    new Setting(containerEl)
-      .setName("ESV API key")
-      .setDesc("Free from api.esv.org. Subject to Crossway's usage limits.")
-      .addText((t) =>
-        t.setValue(s.esvApiKey).onChange(async (v) => {
-          s.esvApiKey = v.trim();
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl).setName("NLT (Tyndale)").setHeading();
-    new Setting(containerEl)
-      .setName("NLT API key")
-      .setDesc("From api.nlt.to (the demo key “TEST” works for up to 50 verses at a time). Tyndale closes the NLT API on 1 January 2027; after that InkPages gets the NLT from API.Bible with your API.Bible key below.")
-      .addText((t) =>
-        t.setValue(s.nltApiKey).onChange(async (v) => {
-          s.nltApiKey = v.trim();
-          await this.plugin.saveSettings();
-        })
-      );
-
-    new Setting(containerEl).setName("NIV / other (API.Bible)").setHeading();
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text:
-        "NIV has no free public API. If API.Bible (api.bible) has given your key access to the NIV or another Bible, paste the key and the Bible here: its ID, or just its abbreviation (e.g. NIV). You are responsible for your licensing.",
-    });
-    new Setting(containerEl).setName("API.Bible key").addText((t) =>
-      t.setValue(s.apiBibleKey).onChange(async (v) => {
-        s.apiBibleKey = v.trim();
-        await this.plugin.saveSettings();
-      })
-    );
-    new Setting(containerEl).setName("API.Bible Bible (ID or abbreviation)").addText((t) =>
-      t.setValue(s.apiBibleId).onChange(async (v) => {
-        s.apiBibleId = v.trim();
-        await this.plugin.saveSettings();
-      })
-    );
-
-    new Setting(containerEl).setName("WEB / public-domain").setHeading();
-    new Setting(containerEl)
-      .setName("Public-domain translation code")
-      .setDesc("For the free option (bible-api.com): web, kjv, asv, bbe, bsb, oeb-us, webbe… and other languages; the list is at bible-api.com.")
-      .addText((t) =>
-        t.setValue(s.webTranslation).onChange(async (v) => {
-          s.webTranslation = v.trim() || "web";
-          await this.plugin.saveSettings();
-        })
-      );
   }
 }

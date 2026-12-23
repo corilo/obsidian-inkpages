@@ -157,7 +157,7 @@ export async function recognizeStrokes(
       .join("\n");
   }
   const lines = groupLines(strokes);
-  const out: string[] = new Array(lines.length).fill("");
+  const out = lines.map(() => "");
   let next = 0,
     done = 0,
     reached = 0; // lines the recognizer answered (with words or without)

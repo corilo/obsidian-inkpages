@@ -14,7 +14,8 @@
 // on the page and sits where that stroke sits is skipped (unchanged); one that
 // was moved replaces the original stroke; everything else is new ink.
 
-import { PDFDocument, PDFHexString, PDFName, PDFString, PDFArray, PDFDict } from "pdf-lib";
+import { PDFDocument, PDFHexString, PDFName, PDFPage, PDFString, PDFDict } from "pdf-lib";
+import type { PdfDoc } from "./pdfjs";
 import { Page, Stroke, TextBox, uid } from "./model";
 import { penPathRuns, polylinePath, penOpts, pencilFlatColor } from "./ink";
 import { hiddenLayers, strokeVisible } from "./layers";
@@ -50,6 +51,21 @@ export const CONVERTED_SUBTYPES = new Set([
   "PolyLine",
   "FreeText",
 ]);
+
+// What pdf.js says about an annotation (the fields used here). Points come as
+// one flat list: x, y, x, y…
+interface PdfAnnot {
+  annotationType: number;
+  hidden?: boolean;
+  color?: ArrayLike<number> | null;
+  borderStyle?: { width?: number };
+  contentsObj?: { str?: string };
+  rect?: number[];
+  inkLists?: ArrayLike<number>[];
+  quadPoints?: ArrayLike<number> | null; // 8 numbers each
+  vertices?: ArrayLike<number> | null;
+  defaultAppearanceData?: { fontSize?: number; fontColor?: ArrayLike<number> };
+}
 
 export const OWN_PREFIX = "inkpages:";
 
@@ -109,17 +125,22 @@ export interface PageAnnotImport {
 
 // Read one PDF page's markup annotations, in the InkPages page `p`'s pixel
 // space. `doc` is a pdf.js document.
-export async function readPageAnnots(doc: any, pdfPage: number, p: Page): Promise<PageAnnotImport> {
+export async function readPageAnnots(doc: PdfDoc, pdfPage: number, p: Page): Promise<PageAnnotImport> {
   const res: PageAnnotImport = { strokes: [], texts: [], replaced: [], moved: [], unchanged: 0, skipped: 0, found: false };
   const page = await doc.getPage(pdfPage);
   const base = page.getViewport({ scale: 1 });
   const scale = p.w / base.width;
   const vp = page.getViewport({ scale });
   const pt = (x: number, y: number): number[] => {
-    const [a, b] = vp.convertToViewportPoint(x, y);
+    const [a, b] = vp.convertToViewportPoint(x, y) as [number, number];
     return [a, b, 0.5];
   };
-  const annots: any[] = await page.getAnnotations({ intent: "display" });
+  const ptsOf = (flat: ArrayLike<number>) => {
+    const out: number[][] = [];
+    for (let i = 0; i + 1 < flat.length; i += 2) out.push(pt(flat[i], flat[i + 1]));
+    return out;
+  };
+  const annots = (await page.getAnnotations({ intent: "display" })) as PdfAnnot[];
 
   // existing strokes by fingerprint, for the round trip — and so importing
   // the same PDF again doesn't add its ink a second time
@@ -142,7 +163,7 @@ export async function readPageAnnots(doc: any, pdfPage: number, p: Page): Promis
     const t = a.annotationType;
     const color = toHex(a.color);
     const width = Math.max(0.5, (a.borderStyle?.width ?? 1) * scale);
-    const contents: string = a.contentsObj?.str || "";
+    const contents = a.contentsObj?.str || "";
     const add = (points: number[][], extra: Partial<Stroke> = {}) => {
       if (!points.length) return;
       push({ tool: "pen", kind: "poly", color, size: width, ps: 0, points, ...extra });
@@ -150,14 +171,14 @@ export async function readPageAnnots(doc: any, pdfPage: number, p: Page): Promis
     switch (t) {
       case T.INK: {
         res.found = true;
-        const lists: { x: number; y: number }[][] = a.inkLists || [];
+        const lists = (a.inkLists || []).map(ptsOf);
         let tool: Stroke["tool"] = "pen";
         if (contents.startsWith(OWN_PREFIX)) {
           // one of ours: unchanged → skip, moved → replace the original
           const [, kind, hash] = contents.split(":");
           if (kind === "h") tool = "highlighter";
           const orig = own.get(hash);
-          const pts = lists.flat().map((v) => pt(v.x, v.y));
+          const pts = lists.flat();
           if (orig && pts.length) {
             const A = bboxOf(orig.points),
               B = bboxOf(pts);
@@ -183,8 +204,7 @@ export async function readPageAnnots(doc: any, pdfPage: number, p: Page): Promis
             continue;
           }
         }
-        for (const l of lists) {
-          const pts = l.map((v) => pt(v.x, v.y));
+        for (const pts of lists) {
           if (tool === "highlighter") add(pts, { tool, kind: undefined, ps: undefined });
           else add(pts);
         }
@@ -195,11 +215,10 @@ export async function readPageAnnots(doc: any, pdfPage: number, p: Page): Promis
       case T.SQUIGGLY:
       case T.STRIKEOUT: {
         res.found = true;
-        for (const q of (a.quadPoints || []) as { x: number; y: number }[][]) {
-          // q = [top-left, top-right, bottom-left, bottom-right] in PDF space
-          const tl = pt(q[0].x, q[0].y),
-            tr = pt(q[1].x, q[1].y),
-            bl = pt(q[2].x, q[2].y);
+        const corners = ptsOf(a.quadPoints || []);
+        for (let i = 0; i + 3 < corners.length; i += 4) {
+          // top-left, top-right, bottom-left, bottom-right in PDF space
+          const [tl, tr, bl] = corners.slice(i, i + 3);
           const h = Math.abs(bl[1] - tl[1]) || Math.abs(bl[0] - tl[0]);
           if (t === T.HIGHLIGHT) {
             const my = (tl[1] + bl[1]) / 2;
@@ -228,7 +247,7 @@ export async function readPageAnnots(doc: any, pdfPage: number, p: Page): Promis
       case T.POLYLINE:
       case T.POLYGON: {
         res.found = true;
-        const pts = ((a.vertices || []) as { x: number; y: number }[]).map((v) => pt(v.x, v.y));
+        const pts = ptsOf(a.vertices || []);
         if (t === T.POLYGON && pts.length > 2) pts.push(pts[0].slice());
         add(pts);
         break;
@@ -260,7 +279,7 @@ export async function readPageAnnots(doc: any, pdfPage: number, p: Page): Promis
         break;
       }
       case T.LINE:
-        // pdf.js 3.x reports the line's end points sorted (as a rectangle),
+        // pdf.js reports the line's end points sorted (as a rectangle),
         // which loses its direction — a diagonal could come back mirrored.
         res.found = true;
         res.skipped++;
@@ -341,7 +360,7 @@ function rgbOp(hex: string) {
 
 // Add the page's visible strokes to `page` (a pdf-lib PDFPage) as Ink
 // annotations. `scale` = PDF points per page pixel.
-export function addInkAnnots(out: PDFDocument, page: any, p: Page, scale: number) {
+export function addInkAnnots(out: PDFDocument, page: PDFPage, p: Page, scale: number) {
   const ctx = out.context;
   const H = page.getHeight();
   const hidden = hiddenLayers(p);
@@ -373,7 +392,7 @@ export function addInkAnnots(out: PDFDocument, page: any, p: Page, scale: number
     for (const q of s.points) ink.push(+(q[0] * scale).toFixed(2), +(H - q[1] * scale).toFixed(2));
     if (ink.length === 2) ink.push(ink[0] + 0.01, ink[1]);
 
-    const resources: any = {};
+    const resources: Record<string, Record<string, Record<string, string | number>>> = {};
     if (hl) {
       ops.splice(1, 0, "/GS0 gs");
       resources.ExtGState = { GS0: { Type: "ExtGState", CA: 0.33 } };
@@ -407,8 +426,8 @@ export function addInkAnnots(out: PDFDocument, page: any, p: Page, scale: number
 
 // Remove the annotations we convert from a copied page (used when the
 // notebook already holds them as strokes, so they'd otherwise appear twice).
-export function stripConvertedAnnots(page: any) {
-  const annots = page.node.Annots() as PDFArray | undefined;
+export function stripConvertedAnnots(page: PDFPage) {
+  const annots = page.node.Annots();
   if (!annots) return;
   const ctx = page.doc.context;
   for (let i = annots.size() - 1; i >= 0; i--) {

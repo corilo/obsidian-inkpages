@@ -278,7 +278,7 @@ export class PagesPanel {
         let url: string | null = null;
         try {
           url = await this.host.thumbUrl(c.page, want);
-        } catch (_) {
+        } catch {
           url = null;
         }
         if (gen !== this.gen) break;
@@ -331,10 +331,10 @@ export class PagesPanel {
     let entries: { title: string; index: number; level: number }[] = [];
     if (this.host.hasPdf()) {
       const wait = list.createDiv({ cls: "ip-ol-empty", text: "Reading the PDF's outline…" });
-      let raw: OutlineEntry[] = [];
+      let raw: OutlineEntry[];
       try {
         raw = await this.host.pdfOutline();
-      } catch (_) {
+      } catch {
         raw = [];
       }
       if (gen !== this.gen) return;
@@ -448,9 +448,9 @@ export class PagesPanel {
         // the match in bold
         const k = h.snippet.toLowerCase().indexOf(q.toLowerCase());
         if (k >= 0) {
-          sn.appendChild(document.createTextNode(h.snippet.slice(0, k)));
+          sn.appendText(h.snippet.slice(0, k));
           sn.createEl("b", { text: h.snippet.slice(k, k + q.length) });
-          sn.appendChild(document.createTextNode(h.snippet.slice(k + q.length)));
+          sn.appendText(h.snippet.slice(k + q.length));
         } else sn.setText(h.snippet);
         r.onclick = () => this.pick(h.index);
       }

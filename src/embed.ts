@@ -14,17 +14,19 @@ import { Notebook, Page, parseNotebook } from "./model";
 import { parseSubpath, clipStrokes, strokesBBox } from "./index-note";
 import { drawPageImage, loadPageImages } from "./pagedraw";
 import { withTimeout } from "./util";
+import { internals } from "./internals";
+import type { PdfDoc } from "./pdfjs";
 
 // ---- source PDFs, shared by every embed of the same book ---------------------
 interface DocEntry {
-  p: Promise<any | null>;
+  p: Promise<PdfDoc | null>;
   users: number;
   timer: number | null;
   mtime: number;
 }
 const docs = new Map<string, DocEntry>();
 
-async function openDoc(plugin: InkPagesPlugin, path: string): Promise<any | null> {
+async function openDoc(plugin: InkPagesPlugin, path: string): Promise<PdfDoc | null> {
   try {
     await plugin.ensurePdfReady();
     const bytes = await plugin.app.vault.adapter.readBinary(path);
@@ -36,7 +38,7 @@ async function openDoc(plugin: InkPagesPlugin, path: string): Promise<any | null
     return null;
   }
 }
-function acquireDoc(plugin: InkPagesPlugin, path: string): Promise<any | null> {
+function acquireDoc(plugin: InkPagesPlugin, path: string): Promise<PdfDoc | null> {
   const f = plugin.app.vault.getAbstractFileByPath(path);
   if (!(f instanceof TFile)) return Promise.resolve(null);
   let e = docs.get(path);
@@ -64,7 +66,7 @@ function dropDoc(path: string) {
   if (!e) return;
   docs.delete(path);
   if (e.timer != null) window.clearTimeout(e.timer);
-  void e.p.then((d) => d && Promise.resolve(d.destroy?.()).catch(() => {}));
+  void e.p.then((d) => d?.destroy().catch(() => {}));
 }
 export function dropAllEmbedDocs() {
   for (const k of [...docs.keys()]) dropDoc(k);
@@ -236,7 +238,7 @@ export class InkEmbed extends Component {
         // added since (sent from the notebook before it saved)
         if (!keep || this.fixed || this.subpath) this.pickPage();
         else this.idx = Math.min(this.idx, Math.max(0, nb.pages.length - 1));
-      } catch (_e) {
+      } catch {
         this.showProblem("This notebook could not be read.");
         return;
       }
@@ -262,11 +264,11 @@ export class InkEmbed extends Component {
         if (gen !== this.gen) return;
         if (doc) {
           const { renderPdfPage } = await import("./pdfjs");
-          pdfBg = document.createElement("canvas");
+          pdfBg = createEl("canvas");
           const bgW = Math.min(3000, Math.round(p.w * pageScale));
           await withTimeout(renderPdfPage(doc, p.pdfPage, pdfBg, bgW, !nb.source.annotsImported), 30000, "embed timed out");
         }
-      } catch (_) {
+      } catch {
         pdfBg = undefined;
       } finally {
         releaseDoc(path);
@@ -274,7 +276,7 @@ export class InkEmbed extends Component {
     }
     await loadPageImages(this.app, p);
     if (gen !== this.gen) return;
-    const off = document.createElement("canvas");
+    const off = createEl("canvas");
     drawPageImage(p, off, pxW, { pdfBg, region, images: true });
     // swap in one go, so the embed never shows a half-drawn page
     this.canvas.width = off.width;
@@ -346,11 +348,11 @@ function widthOf(el: HTMLElement): number | undefined {
 // Obsidian's own embed registry (how it shows PDFs and pictures): works in
 // Reading view and Live Preview. It isn't in the public API, so check first.
 export function registerInkEmbeds(plugin: InkPagesPlugin): boolean {
-  const reg = (plugin.app as any).embedRegistry;
+  const reg = internals(plugin.app).embedRegistry;
   if (!reg || typeof reg.registerExtension !== "function") return false;
   try {
-    reg.registerExtension("ink", (ctx: any, file: TFile, subpath: string) => {
-      const host: HTMLElement = ctx.containerEl;
+    reg.registerExtension("ink", (ctx, file, subpath) => {
+      const host = ctx.containerEl;
       return new InkEmbed(plugin, { containerEl: host, sourcePath: ctx.sourcePath || "", width: widthOf(host) }, file, subpath || "");
     });
   } catch (e) {
@@ -360,7 +362,7 @@ export function registerInkEmbeds(plugin: InkPagesPlugin): boolean {
   plugin.register(() => {
     try {
       reg.unregisterExtension?.("ink");
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     dropAllEmbedDocs();

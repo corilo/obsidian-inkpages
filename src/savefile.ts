@@ -1,4 +1,7 @@
+import { deviceGet, deviceSet } from "./internals";
+import { LocalReply, localRequest } from "./localhttp";
 import { App, Notice, Platform, TFile, apiVersion } from "obsidian";
+import { plain } from "./util";
 
 // Saving a PDF (an export, an imported book) so that it really arrives
 // whole. On a BOOX tablet every PDF over 0.5–1 MB came out cut short:
@@ -20,14 +23,17 @@ export interface SaveResult {
   way?: string;
 }
 
-type Adapter = App["vault"]["adapter"] & {
-  appendBinary?: (p: string, d: ArrayBuffer) => Promise<void>;
-};
+type Adapter = App["vault"]["adapter"];
+// adding to a file (Obsidian 1.12.3+): only for the save test
+interface CanAppend {
+  appendBinary?(p: string, d: ArrayBuffer): Promise<void>;
+}
+const canAppend = (ad: Adapter) => ad as unknown as CanAppend;
 
 const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
 async function sizeOf(ad: Adapter, path: string): Promise<number> {
-  const st = await Promise.resolve(ad.stat?.(path)).catch(() => null);
+  const st = await ad.stat(path).catch((): null => null);
   return st ? st.size : -1;
 }
 
@@ -90,10 +96,10 @@ export function fullUri(ad: Adapter, path: string): string | null {
   const a = ad as unknown as { getFullPath?: (p: string) => unknown; getFullRealPath?: (p: string) => unknown };
   for (const g of [a.getFullRealPath, a.getFullPath]) {
     try {
-      const v = typeof g === "function" ? g.call(ad, path) : null;
+      const v: unknown = typeof g === "function" ? g.call(ad, path) : null;
       if (typeof v === "string" && v.startsWith("/")) return "file://" + v;
       if (typeof v === "string" && v.startsWith("file:")) return v;
-    } catch (_) {
+    } catch {
       /* next */
     }
   }
@@ -101,20 +107,20 @@ export function fullUri(ad: Adapter, path: string): string | null {
     const r = ad.getResourcePath(path);
     const m = /_capacitor_file_(\/[^?#]*)/.exec(r || "");
     if (m) return "file://" + decodeURIComponent(m[1]);
-  } catch (_) {
+  } catch {
     /* none */
   }
   return null;
 }
 
 async function capSize(ad: Adapter, path: string): Promise<number> {
-  const fs = capFs();
-  const uri = fs?.stat ? fullUri(ad, path) : null;
-  if (!fs?.stat || !uri) return -1;
+  const capFiles = capFs();
+  const uri = capFiles?.stat ? fullUri(ad, path) : null;
+  if (!capFiles?.stat || !uri) return -1;
   try {
-    const r = (await fs.stat({ path: uri })) as { size?: number };
+    const r = (await capFiles.stat({ path: uri })) as { size?: number };
     return typeof r?.size === "number" ? r.size : -1;
-  } catch (_) {
+  } catch {
     return -1;
   }
 }
@@ -126,15 +132,15 @@ async function readDisk(ad: Adapter, path: string): Promise<ArrayBuffer | null> 
   try {
     const url = ad.getResourcePath(path);
     if (url && !/^app:\/\//.test(url)) {
-      const r = await fetch(url + (url.includes("?") ? "&" : "?") + "ip=" + Date.now(), { cache: "no-store" });
-      if (r.ok) return await r.arrayBuffer();
+      const r = await localRequest(url + (url.includes("?") ? "&" : "?") + "ip=" + Date.now());
+      if (r.status === 200) return r.data;
     }
-  } catch (_) {
+  } catch {
     /* next */
   }
   try {
     return await ad.readBinary(path);
-  } catch (_) {
+  } catch {
     return null;
   }
 }
@@ -161,7 +167,7 @@ async function sampled(ad: Adapter, path: string, want: Uint8Array): Promise<num
   let url: string;
   try {
     url = ad.getResourcePath(path);
-  } catch (_) {
+  } catch {
     return null;
   }
   if (!url || /^app:\/\//.test(url)) return null;
@@ -171,22 +177,20 @@ async function sampled(ad: Adapter, path: string, want: Uint8Array): Promise<num
   const at: number[] = [];
   for (let i = 0; i < 24; i++) at.push(Math.floor(((total - W) * i) / 23));
   for (const a of at) {
-    let r: Response;
+    let r: LocalReply;
     try {
-      r = await fetch(url, { headers: { Range: `bytes=${a}-${a + W - 1}` }, cache: "no-store" });
-    } catch (_) {
+      r = await localRequest(url, { range: `bytes=${a}-${a + W - 1}`, only: 206 });
+    } catch {
       return null;
     }
-    const cr = /bytes (\d+)-(\d+)\/(\d+)/.exec(r.headers.get("Content-Range") || "");
+    const cr = /bytes (\d+)-(\d+)\/(\d+)/.exec(r.range);
     if (r.status !== 206 || !cr || +cr[1] !== a) {
-      void r.body?.cancel().catch(() => {});
       return null;
     }
     if (+cr[3] !== total) {
-      void r.body?.cancel().catch(() => {});
       return +cr[3];
     }
-    const b = new Uint8Array(await r.arrayBuffer());
+    const b = new Uint8Array(r.data);
     if (b.length !== W) return null;
     for (let i = 0; i < W; i++) if (b[i] !== want[a + i]) return -2;
   }
@@ -199,18 +203,17 @@ async function diskSize(ad: Adapter, path: string): Promise<number> {
   let url: string;
   try {
     url = ad.getResourcePath(path);
-  } catch (_) {
+  } catch {
     return -1;
   }
   if (!url || /^app:\/\//.test(url)) return -1;
   url += (url.includes("?") ? "&" : "?") + "ip=" + Date.now();
   try {
-    const r = await fetch(url, { headers: { Range: "bytes=0-0" }, cache: "no-store" });
-    const cr = /\/(\d+)\s*$/.exec(r.headers.get("Content-Range") || "");
+    const r = await localRequest(url, { range: "bytes=0-0", only: 206 });
+    const cr = /\/(\d+)\s*$/.exec(r.range);
     if (r.status === 206 && cr) return +cr[1];
-    const cl = r.headers.get("Content-Length");
-    if (r.status === 200 && cl) return +cl;
-  } catch (_) {
+    if (r.status === 200 && r.length >= 0) return r.length;
+  } catch {
     /* can't tell */
   }
   return -1;
@@ -248,7 +251,7 @@ function base64(d: Uint8Array): Promise<string> {
   return new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => {
-      const u = String(r.result || "");
+      const u = typeof r.result === "string" ? r.result : "";
       res(u.slice(u.indexOf(",") + 1));
     };
     r.onerror = () => rej(r.error || new Error("couldn't encode"));
@@ -314,30 +317,30 @@ export const WAYS: Way[] = [
       return capOk(ad) && !!f && typeof f.getUri === "function" && typeof f.copy === "function" && typeof f.stat === "function";
     },
     run: async (ad, path, d, show) => {
-      const fs = capFs();
+      const capFiles = capFs();
       const name = `inkpages-saving-${Date.now().toString(36)}.bin`;
       const at = { path: name, directory: "CACHE" };
       try {
-        await withTimeout(fs.writeFile({ ...at, data: await base64(d.subarray(0, CHUNK)) }), 120000);
+        await withTimeout(capFiles.writeFile({ ...at, data: await base64(d.subarray(0, CHUNK)) }), 120000);
         for (let o = CHUNK; o < d.length; o += CHUNK) {
           show(o);
-          await withTimeout(fs.appendFile({ ...at, data: await base64(d.subarray(o, Math.min(o + CHUNK, d.length))) }), 120000);
+          await withTimeout(capFiles.appendFile({ ...at, data: await base64(d.subarray(o, Math.min(o + CHUNK, d.length))) }), 120000);
         }
         show(d.length);
-        const st = (await fs.stat(at)) as { size?: number };
+        const st = (await capFiles.stat(at)) as { size?: number };
         if (st?.size !== d.length) throw new Error(`the app's storage kept ${mb(st?.size ?? 0)}`);
-        const { uri } = await fs.getUri(at);
+        const { uri } = await capFiles.getUri(at);
         const to = fullUri(ad, path);
         try {
-          await withTimeout(fs.copy({ from: uri, to }), 180000);
+          await withTimeout(capFiles.copy({ from: uri, to }), 180000);
         } catch (e) {
           // (some versions won't copy over a file: this one is our own, new)
-          if (!fs.deleteFile) throw e;
-          await fs.deleteFile({ path: to }).catch(() => {});
-          await withTimeout(fs.copy({ from: uri, to }), 180000);
+          if (!capFiles.deleteFile) throw e;
+          await capFiles.deleteFile({ path: to }).catch(() => {});
+          await withTimeout(capFiles.copy({ from: uri, to }), 180000);
         }
       } finally {
-        await fs.deleteFile?.(at).catch(() => {});
+        await capFiles.deleteFile?.(at).catch(() => {});
       }
     },
   },
@@ -358,13 +361,14 @@ export const WAYS: Way[] = [
     text: false,
     test: true,
     max: Infinity,
-    can: (ad) => typeof ad.appendBinary === "function",
+    can: (ad) => typeof canAppend(ad).appendBinary === "function",
     run: async (ad, path, d, show) => {
       // appendBinary is new in Obsidian 1.12.3 (can() checked it is there)
-      if (!ad.appendBinary) throw new Error("this Obsidian can't append to a file");
+      const to = canAppend(ad);
+      if (!to.appendBinary) throw new Error("this Obsidian can't append to a file");
       await ad.writeBinary(path, ab(d, 0, PIECE));
       for (let o = PIECE; o < d.length; o += PIECE) {
-        await ad.appendBinary(path, ab(d, o, Math.min(o + PIECE, d.length)));
+        await to.appendBinary(path, ab(d, o, Math.min(o + PIECE, d.length)));
         show(o);
       }
     },
@@ -377,11 +381,11 @@ export const WAYS: Way[] = [
     max: Infinity,
     can: capOk,
     run: async (ad, path, d, show) => {
-      const fs = capFs();
+      const capFiles = capFs();
       const uri = fullUri(ad, path);
-      await fs.writeFile({ path: uri, data: await base64(d.subarray(0, PIECE)) });
+      await capFiles.writeFile({ path: uri, data: await base64(d.subarray(0, PIECE)) });
       for (let o = PIECE; o < d.length; o += PIECE) {
-        await fs.appendFile({ path: uri, data: await base64(d.subarray(o, Math.min(o + PIECE, d.length))) });
+        await capFiles.appendFile({ path: uri, data: await base64(d.subarray(o, Math.min(o + PIECE, d.length))) });
         show(o);
       }
     },
@@ -397,7 +401,7 @@ export async function writeBinaryChecked(
   what = "the PDF",
   asText?: () => Promise<Uint8Array | null>
 ): Promise<SaveResult> {
-  const ad = app.vault.adapter as Adapter;
+  const ad = app.vault.adapter;
   const bin: Uint8Array = new Uint8Array(buf);
   const total = bin.length;
 
@@ -415,12 +419,7 @@ export async function writeBinaryChecked(
   const tried: string[] = [];
   let last = 0;
   try {
-    let remembered = "";
-    try {
-      remembered = window.localStorage.getItem(WAY_KEY) || "";
-    } catch (_) {
-      /* none */
-    }
+    const remembered = plain(deviceGet(app, WAY_KEY)); // (each device has its own)
     // never hand a way more than it can take (a too-big single write closed Obsidian)
     const order = WAYS.filter((w) => !w.test && w.can(ad) && total <= w.max);
     // a way that worked before goes first; when that wasn't Obsidian's own
@@ -450,7 +449,7 @@ export async function writeBinaryChecked(
         if (total > w.max) continue;
         if (text === undefined) {
           note.setMessage(`Making a text-only copy of ${what}…`);
-          text = asText ? await asText().catch(() => null) : null;
+          text = asText ? await asText().catch((): null => null) : null;
         }
         if (!text) continue;
         data = text;
@@ -475,18 +474,14 @@ export async function writeBinaryChecked(
 }
 
 async function done(app: App, path: string, file: TFile | null, size: number, id: string, label?: string): Promise<SaveResult> {
-  try {
-    window.localStorage.setItem(WAY_KEY, id);
-  } catch (_) {
-    /* fine */
-  }
+  deviceSet(app, WAY_KEY, id);
   return { ok: true, size, total: size, file: file ?? (await findFile(app, path)), way: label ?? "one write" };
 }
 
 // Command "Test saving PDFs on this device": each way with a 3 MB file, kept in
 // "InkPages save test/" so the sizes can also be checked in a file manager.
 export async function saveTest(app: App): Promise<string[]> {
-  const ad = app.vault.adapter as Adapter;
+  const ad = app.vault.adapter;
   const folder = "InkPages save test";
   if (!(await ad.exists(folder))) await ad.mkdir(folder);
   const n = 3 * 1048576;

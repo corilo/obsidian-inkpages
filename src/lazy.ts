@@ -12,7 +12,8 @@
 // getter. If the scan meets anything unexpected, the file is parsed the
 // normal way instead.
 
-import type { Page, Stroke } from "./model";
+import { Obj, isObj, parseJson } from "./util";
+import type { Notebook, Page, Stroke } from "./model";
 
 const raw = new WeakMap<object, string>(); // page -> its "strokes" JSON text
 let materialized = 0; // for tests and the stats line
@@ -45,10 +46,10 @@ function makeLazy(p: Page, text: string) {
     enumerable: true,
     get(this: Page) {
       const t = raw.get(this);
-      let list: Stroke[] = [];
+      let list: Stroke[];
       try {
-        const v = JSON.parse(t ?? "[]");
-        list = Array.isArray(v) ? v : [];
+        const v = parseJson(t ?? "[]");
+        list = Array.isArray(v) ? (v as Stroke[]) : [];
         roundStrokes(list);
         raw.delete(this);
       } catch (e) {
@@ -163,7 +164,7 @@ function members(
 
 // Parse a big notebook with lazy page strokes; null if it isn't the usual
 // shape (the caller then parses it normally).
-export function parseLazy(data: string): any | null {
+export function parseLazy(data: string): Notebook | null {
   try {
     const start = skipWs(data, 0);
     const pages: Page[] = [];
@@ -176,7 +177,7 @@ export function parseLazy(data: string): any | null {
         const ps = j;
         const [m, pe] = members(data, ps);
         const st = m.get("strokes");
-        if (!st || data.charCodeAt(st[0]) !== 91) pages.push(JSON.parse(data.slice(ps, pe + 1)));
+        if (!st || data.charCodeAt(st[0]) !== 91) pages.push(JSON.parse(data.slice(ps, pe + 1)) as Page);
         else {
           // the page without its strokes, which stay text for now
           const p = JSON.parse(data.slice(ps, st[0]) + "0" + data.slice(st[1] + 1, pe + 1)) as Page;
@@ -194,7 +195,7 @@ export function parseLazy(data: string): any | null {
     if (skipWs(data, end + 1) !== data.length) return null;
     const pg = top.get("pages");
     if (!pg) return null;
-    const nb = JSON.parse(data.slice(start, pg[0]) + "0" + data.slice(pg[1] + 1, end + 1));
+    const nb = JSON.parse(data.slice(start, pg[0]) + "0" + data.slice(pg[1] + 1, end + 1)) as Notebook;
     nb.pages = pages;
     return nb;
   } catch (e) {
@@ -212,14 +213,14 @@ export function pageJson(p: Page): string {
   const t = raw.get(p);
   if (t === undefined) return JSON.stringify(p);
   const shell: Record<string, unknown> = {};
-  for (const k of Object.keys(p)) shell[k] = k === "strokes" ? MARK : (p as any)[k];
+  for (const k of Object.keys(p)) shell[k] = k === "strokes" ? MARK : p[k as keyof Page];
   return JSON.stringify(shell).replace(HOLE, () => t);
 }
 
 // JSON.stringify(nb) with pageJson for the pages (identical output).
 export function notebookJson(nb: { pages: Page[] }, pageText: (p: Page) => string = pageJson): string {
   const shell: Record<string, unknown> = {};
-  for (const k of Object.keys(nb)) shell[k] = k === "pages" ? MARK : (nb as any)[k];
+  for (const k of Object.keys(nb)) shell[k] = k === "pages" ? MARK : (nb as unknown as Obj)[k];
   return JSON.stringify(shell).replace(HOLE, () => "[" + nb.pages.map(pageText).join(",") + "]");
 }
 
@@ -232,27 +233,27 @@ export function hasLazyPages(nb: { pages: Page[] }): boolean {
 // written, or edited by hand): the settings before "pages" and every whole
 // page. A damaged page is skipped up to the next one. Null if there is no
 // "pages" list at all.
-export function salvageNotebook(data: string): { nb: any; pages: number; skipped: number; cut: boolean } | null {
+export function salvageNotebook(data: string): { nb: Obj; pages: number; skipped: number; cut: boolean } | null {
   const k = data.search(/"pages"\s*:\s*\[/);
   if (k < 0) return null;
-  let nb: any = {};
+  let nb: Obj = {};
   try {
-    const head = JSON.parse(data.slice(0, k).replace(/,\s*$/, "") + "}");
-    if (head && typeof head === "object" && !Array.isArray(head)) nb = head;
+    const head = parseJson(data.slice(0, k).replace(/,\s*$/, "") + "}");
+    if (isObj(head)) nb = head;
   } catch {
     nb = {};
   }
-  const pages: any[] = [];
+  const pages: Obj[] = [];
   let skipped = 0;
   let cut = true;
   let j = skipWs(data, data.indexOf("[", k) + 1);
   if (data.charCodeAt(j) === 93) cut = false;
   while (j < data.length && data.charCodeAt(j) === 123) {
-    let next = -1;
+    let next: number;
     try {
       const e = containerEnd(data, j);
-      const p = JSON.parse(data.slice(j, e + 1));
-      if (p && typeof p === "object" && !Array.isArray(p)) pages.push(p);
+      const p = parseJson(data.slice(j, e + 1));
+      if (isObj(p)) pages.push(p);
       else skipped++;
       next = skipWs(data, e + 1);
       const c = data.charCodeAt(next);

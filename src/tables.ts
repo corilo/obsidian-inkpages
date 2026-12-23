@@ -7,7 +7,7 @@
 // heading row on or off and deletes it; column borders can be dragged.
 
 import { App, Modal } from "obsidian";
-import { rgb } from "pdf-lib";
+import { PDFFont, PDFPage, rgb } from "pdf-lib";
 import { TableObj, uid } from "./model";
 
 export const TABLE_FONT = "Helvetica, Arial, sans-serif";
@@ -159,17 +159,17 @@ export function drawTableCanvas(ctx: CanvasRenderingContext2D, t: TableObj, pape
 }
 
 // Text a standard PDF font can draw (it knows only Latin-1-ish letters).
-function pdfSafe(font: any, s: string): string {
+function pdfSafe(font: PDFFont, s: string): string {
   try {
     font.widthOfTextAtSize(s, 10);
     return s;
-  } catch (_) {
+  } catch {
     return s.replace(/[^\x20-\x7e\xa0-\xff]/g, "?");
   }
 }
 
 // Draw into a pdf-lib page; `scale` page px → PDF points.
-export function drawTablePdf(page: any, t: TableObj, scale: number, font: any, bold: any, paper = "#ffffff") {
+export function drawTablePdf(page: PDFPage, t: TableObj, scale: number, font: PDFFont, bold: PDFFont, paper = "#ffffff") {
   const Hpt = page.getHeight();
   const m: Measure = (s, b) => (b ? bold : font).widthOfTextAtSize(pdfSafe(font, s), t.size);
   const L = layoutTable(t, m);
@@ -372,7 +372,7 @@ export function renderTableEl(
     e.stopPropagation();
     try {
       move.setPointerCapture(e.pointerId);
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     const b = snap(t);
@@ -406,7 +406,7 @@ export function renderTableEl(
       e.stopPropagation();
       try {
         h.setPointerCapture(e.pointerId);
-      } catch (_) {
+      } catch {
         /* ignore */
       }
       commitTyping();
@@ -444,13 +444,13 @@ export function renderTableEl(
 
 function placeCaretEnd(el: HTMLElement) {
   try {
-    const r = document.createRange();
+    const r = el.doc.createRange();
     r.selectNodeContents(el);
     r.collapse(false);
     const s = window.getSelection();
     s?.removeAllRanges();
     s?.addRange(r);
-  } catch (_) {
+  } catch {
     /* ignore */
   }
 }

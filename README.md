@@ -388,6 +388,17 @@ accounts and no analytics or telemetry.
 | Logos links, only when you tap one | The reference and the translation, in the link's address | `ref.ly`, which opens the Logos app or `app.logos.com` |
 | InkPages Pen app (BOOX, optional) | Pen and page positions | Only the app on the same tablet (`127.0.0.1`), never the internet |
 
+What it touches on your device:
+
+- **Your vault's files.** It lists the vault's files to offer them in its
+  pickers (link to a note, pick a PDF, find a picture or a dictionary), to
+  suggest property values already in use, and to keep links to a PDF right when
+  it moves. The list never leaves the device. It reads and writes files only
+  in the vault; on Android and iOS, a big export or a shared one is first put
+  together in Obsidian's own app storage.
+- **The clipboard.** It only writes to it, when you tap a copy button (a link,
+  a Bible passage, the recognized text, the device report). It never reads it.
+
 API keys you enter (MyScript, ESV, NLT, API.Bible) are kept in the plugin's
 settings file in your vault, so they sync with the vault. The settings
 buttons *Open the guide* and the donation links only open web pages in your
@@ -1352,6 +1363,31 @@ Settings → InkPages → *Instant ink on BOOX*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.50.0 (community directory review, warnings and recommendations)
+- **Custom hotkeys for InkPages commands need setting once more.** The
+  commands' internal names no longer repeat the plugin's name (Obsidian adds
+  it itself), so Obsidian sees them as new commands: Settings → Hotkeys,
+  search for *InkPages*. The commands themselves are the same.
+- **Settings are found by Obsidian's own settings search** (Obsidian 1.13 and
+  newer). Older versions show the same page. A few rows moved: *Notebooks* and
+  *Pen, keyboard and device* are sections now, and the Bible keys are together.
+- **Newer PDF reader** (pdf.js 4.10): JPEG 2000 pictures in scanned PDFs, which
+  could come out nearly black, are drawn right. It no longer contains code
+  that reads files outside the vault, and a library with known security
+  problems (`tar`) is gone.
+- Deleted pictures go to the trash you chose in Obsidian (Settings → Files and
+  links), not always the system's.
+- The split view's size and what was open in it are kept in Obsidian's own
+  per-device storage. They start fresh once after this update.
+- Notebooks moved to a pop-out window hear the keyboard shortcuts there.
+- The offline dictionary downloads through Obsidian's own network function;
+  it no longer counts the percentage.
+- Releases are built and attested by GitHub, so anyone can check that the files
+  come from this source: `gh attestation verify main.js -R corilo/obsidian-inkpages`.
+- No change to see: every value from files and web services is checked before
+  it is used, `styles.css` has no `!important`, and the code passes
+  `npm run lint` with nothing left to report.
 
 ### Fixes in v0.49.1 (community directory review)
 - **No code in the plugin can load scripts or run text as code any more.**

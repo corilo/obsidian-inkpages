@@ -16,7 +16,8 @@
 //  - API.Bible: base URL rest.api.bible/v1; a whole chapter is a chapter id
 //    (JHN.3), a passage is JHN.3.16-JHN.4.2.
 
-import { requestUrl } from "obsidian";
+import { RequestUrlResponse, requestUrl } from "obsidian";
+import { Obj, isObj, objs, plain } from "../util";
 import { BibleRef, Book, Span, apiBibleIds } from "./data";
 
 export type Provider = "web" | "esv" | "nlt" | "apibible";
@@ -95,17 +96,17 @@ export async function fetchPassage(provider: Provider, ref: BibleRef, cfg: Bible
       res = await fetchWeb(ref, cfg);
   }
   if (!res.verses.length) throw new BibleError(`${ref.human} wasn't found in that translation.`);
-  if (cache.size > 100) cache.delete(cache.keys().next().value);
+  if (cache.size > 100) cache.delete([...cache.keys()][0]);
   cache.set(key, res);
   return res;
 }
 
 // requestUrl, with errors people can act on
 async function get(url: string, headers: Record<string, string>, service: string) {
-  let res;
+  let res: RequestUrlResponse;
   try {
     res = await requestUrl({ url, headers, throw: false });
-  } catch (_e) {
+  } catch {
     throw new BibleError(`Couldn't reach ${service}. Check the connection.`);
   }
   if (res.status === 401 || res.status === 403) throw new BibleError(`${service} didn't accept the key (${res.status}). Check it in InkPages settings.`);
@@ -113,6 +114,17 @@ async function get(url: string, headers: Record<string, string>, service: string
   if (res.status === 429) throw new BibleError(`${service}: too many requests just now. Try again in a minute.`);
   if (res.status >= 400) throw new BibleError(`${service} error ${res.status}.`);
   return res;
+}
+// the answer as an object
+function body(res: RequestUrlResponse): Obj {
+  let j: unknown;
+  try {
+    j = res.json;
+  } catch {
+    j = null; // not JSON: a web page (a Wi-Fi sign-in page?) or an error
+  }
+  if (!isObj(j)) throw new BibleError("The Bible service sent an answer that can't be read. Check the connection and try again.");
+  return j;
 }
 
 // "One part of a reference" as text the APIs understand ("John 3:16-18")
@@ -178,22 +190,22 @@ async function fetchWeb(ref: BibleRef, cfg: BibleConfig): Promise<PassageResult>
       `https://bible-api.com/${encodeURIComponent(q)}?translation=${encodeURIComponent(t)}`,
       {},
       "bible-api.com"
-    ).catch((e) => {
+    ).catch((e: unknown) => {
       // its 404 is also "no such translation"
-      if (/not found/.test(e.message)) throw new BibleError(`bible-api.com: “${q}” not found in translation “${t}”.`);
+      if (e instanceof Error && /not found/.test(e.message)) throw new BibleError(`bible-api.com: “${q}” not found in translation “${t}”.`);
       throw e;
     });
-    const json = res.json;
-    if (json?.error) throw new BibleError(`bible-api.com: ${json.error}`);
-    name = json.translation_name || name;
-    id = json.translation_id || id;
+    const json = body(res);
+    if (json.error) throw new BibleError(`bible-api.com: ${plain(json.error) || "error"}`);
+    name = plain(json.translation_name) || name;
+    id = plain(json.translation_id) || id;
     let prevPoetry = false;
-    for (const x of json.verses || []) {
-      const text = cleanLines(String(x.text || ""));
+    for (const x of objs(json.verses)) {
+      const text = cleanLines(plain(x.text));
       if (!text) continue;
       // no paragraph data here: poetry (lines) keeps a line per verse
       const poetry = text.includes("\n");
-      verses.push({ c: x.chapter, v: x.verse, text, newLine: poetry || prevPoetry });
+      verses.push({ c: Number(x.chapter), v: Number(x.verse), text, newLine: poetry || prevPoetry });
       prevPoetry = poetry;
     }
   }
@@ -217,8 +229,10 @@ async function fetchEsv(ref: BibleRef, cfg: BibleConfig): Promise<PassageResult>
       "&include-verse-numbers=true&include-first-verse-numbers=true&include-short-copyright=false" +
       "&indent-paragraphs=0&indent-poetry=false&indent-declares=0&indent-psalm-doxology=0";
     const res = await get(url, { Authorization: `Token ${cfg.esvApiKey}` }, "The ESV API");
-    const passages: string[] = res.json?.passages || [];
-    const c0 = res.json?.passage_meta?.[0]?.chapter_start?.[0];
+    const json = body(res);
+    const passages = Array.isArray(json.passages) ? json.passages.map(plain) : [];
+    const start = objs(json.passage_meta)[0]?.chapter_start;
+    const c0: unknown = Array.isArray(start) ? start[0] : null;
     const chapter = typeof c0 === "number" ? Math.floor(c0 / 1000) % 1000 : firstChapter(q);
     verses.push(...versesFromMarkers(passages.join("\n"), chapter));
   }
@@ -277,7 +291,7 @@ export function parseNltHtml(html: string): Verse[] {
     // a line per block
     const firstBlock = el.querySelector("p");
     const startsBlock = !!firstBlock && !(firstBlock.previousSibling && (firstBlock.previousSibling.textContent || "").trim());
-    el.querySelectorAll("p, div, br").forEach((x) => x.before(document.createTextNode("\n")));
+    el.querySelectorAll("p, div, br").forEach((x) => x.before("\n"));
     const text = cleanLines(el.textContent || "");
     if (!text) return;
     out.push({ c, v, text, newLine: startsBlock, title: title || undefined });
@@ -312,8 +326,9 @@ async function resolveBible(key: string, idOrAbbr: string): Promise<{ id: string
     let abbr = "";
     try {
       const r = await apiBibleGet(`/bibles/${encodeURIComponent(want)}`, key);
-      abbr = r.json?.data?.abbreviationLocal || r.json?.data?.abbreviation || "";
-    } catch (_) {
+      const b = body(r).data;
+      if (isObj(b)) abbr = plain(b.abbreviationLocal) || plain(b.abbreviation);
+    } catch {
       /* the label is a nicety */
     }
     const hit = { id: want, abbr };
@@ -321,14 +336,14 @@ async function resolveBible(key: string, idOrAbbr: string): Promise<{ id: string
     return hit;
   }
   const r = await apiBibleGet(`/bibles?abbreviation=${encodeURIComponent(want)}`, key);
-  const list: any[] = r.json?.data || [];
+  const list = objs(body(r).data);
   const lw = want.toLowerCase();
   const best =
-    list.find((b) => String(b.abbreviationLocal).toLowerCase() === lw && b.language?.id === "eng") ||
-    list.find((b) => String(b.abbreviationLocal).toLowerCase() === lw || String(b.abbreviation).toLowerCase() === lw) ||
+    list.find((b) => plain(b.abbreviationLocal).toLowerCase() === lw && isObj(b.language) && b.language.id === "eng") ||
+    list.find((b) => plain(b.abbreviationLocal).toLowerCase() === lw || plain(b.abbreviation).toLowerCase() === lw) ||
     list[0];
   if (!best) throw new BibleError(`API.Bible: your key has no Bible called “${want}”.`);
-  const hit = { id: best.id, abbr: best.abbreviationLocal || best.abbreviation || want };
+  const hit = { id: plain(best.id), abbr: plain(best.abbreviationLocal) || plain(best.abbreviation) || want };
   bibleIds.set(lw, hit);
   return hit;
 }
@@ -342,9 +357,10 @@ async function fetchApiBible(ref: BibleRef, cfg: BibleConfig, bible: string): Pr
   let copyright = "";
   for (const part of apiBibleIds(ref)) {
     const path = `/bibles/${encodeURIComponent(id)}/${part.kind === "chapter" ? "chapters" : "passages"}/${encodeURIComponent(part.id)}?${q}`;
-    const data = (await apiBibleGet(path, cfg.apiBibleKey)).json?.data;
-    copyright = String(data?.copyright || copyright).trim();
-    verses.push(...versesFromMarkers(String(data?.content || ""), Number(part.id.split(".")[1]) || ref.chapter));
+    const got = body(await apiBibleGet(path, cfg.apiBibleKey)).data;
+    const data = isObj(got) ? got : {};
+    copyright = (plain(data.copyright) || copyright).trim();
+    verses.push(...versesFromMarkers(plain(data.content), Number(part.id.split(".")[1]) || ref.chapter));
   }
   const short = (abbr || "API.Bible").toUpperCase();
   return { verses, short, credit: `(${short})`, attribution: copyright };
