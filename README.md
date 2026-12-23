@@ -1364,6 +1364,10 @@ Settings → InkPages → *Instant ink on BOOX*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
+### Fixes in v0.50.1 (community directory review)
+- Settings page: the review's last 11 warnings are fixed. Nothing changes in
+  how the plugin looks or works.
+
 ### Changes in v0.50.0 (community directory review, warnings and recommendations)
 - **Custom hotkeys for InkPages commands need setting once more.** The
   commands' internal names no longer repeat the plugin's name (Obsidian adds

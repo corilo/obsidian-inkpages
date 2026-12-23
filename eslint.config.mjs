@@ -15,4 +15,9 @@ export default defineConfig([
       },
     },
   },
+  {
+    // the directory's review also runs the original, stricter rule
+    files: ["src/**/*.ts"],
+    rules: { "@typescript-eslint/no-misused-promises": "error" },
+  },
 ]);
