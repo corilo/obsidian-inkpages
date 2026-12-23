@@ -88,7 +88,7 @@ export async function insertNotePage(
     .getLeavesOfType("inkpages-view")
     .find((l) => (l.view as any).file?.path === r.path);
   if (shown) {
-    void app.workspace.revealLeaf(shown);
+    app.workspace.setActiveLeaf(shown, { focus: true });
     shown.view.setEphemeralState({ subpath: `#p=${r.pageId}` });
     return;
   }

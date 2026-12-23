@@ -948,7 +948,7 @@ export class InkPagesView extends TextFileView {
       if (!this.kbPinned) return;
       this.kbPinned = false;
       root.removeClass("ip-kb-pinned");
-      for (const k of ["top", "left", "width", "height"] as const) root.style[k] = "";
+      for (const k of ["top", "left", "width", "height"]) root.style.removeProperty(k);
     };
     // the keyboard's height as Obsidian's app knows it (on some devices,
     // BOOX among them, the window doesn't shrink, so the visible area alone
@@ -1237,7 +1237,7 @@ export class InkPagesView extends TextFileView {
     this.kbPinned = false;
     if (this.contentEl) {
       this.contentEl.removeClass("ip-kb-pinned");
-      for (const k of ["position", "top", "left", "width", "height", "zIndex"] as const) this.contentEl.style[k] = "";
+      for (const k of ["position", "top", "left", "width", "height", "z-index"]) this.contentEl.style.removeProperty(k);
     }
   }
 
@@ -1614,7 +1614,7 @@ export class InkPagesView extends TextFileView {
     // never past the bottom of the notebook: it scrolls inside instead
     // (its padding and border come on top of max-height)
     pop.style.maxHeight = Math.max(160, Math.round(rr.height - (ar.bottom - rr.top + 6) - 8 - 32)) + "px";
-    if (sheet) pop.style.left = pop.style.top = pop.style.width = pop.style.maxHeight = "";
+    if (sheet) for (const k of ["left", "top", "width", "max-height"]) pop.style.removeProperty(k);
 
     // close on a tap outside / Escape
     const onDown = (e: PointerEvent) => {
@@ -3849,7 +3849,7 @@ export class InkPagesView extends TextFileView {
         sl.sharp.bg.remove();
         sl.sharp.bg = undefined;
       }
-      sl.bg.style.clipPath = "";
+      sl.bg.style.removeProperty("clip-path");
       return;
     }
     const next = document.createElement("canvas");
@@ -3904,8 +3904,8 @@ export class InkPagesView extends TextFileView {
       c.remove();
     }
     sl.sharp = undefined;
-    sl.ink.style.clipPath = "";
-    sl.bg.style.clipPath = "";
+    sl.ink.style.removeProperty("clip-path");
+    sl.bg.style.removeProperty("clip-path");
   }
   // Draw the strokes over `area` (page px; null = all of it) on a slot's
   // sharp layer, clipped to the area, leaving out `skip`.
@@ -8574,7 +8574,7 @@ export class InkPagesView extends TextFileView {
     const c = im.crop;
     el.toggleClass("ip-cropped", !!c);
     if (!c) {
-      img.style.cssText = "";
+      for (const k of ["width", "height", "left", "top"]) img.style.removeProperty(k);
       return;
     }
     img.style.width = (100 / c.w).toFixed(4) + "%";

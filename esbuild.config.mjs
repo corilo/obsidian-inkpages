@@ -54,6 +54,13 @@ if (prod) {
     if (extra.length) console.error("  extra script files next to main.js: " + extra.join(", "));
     process.exit(1);
   }
+  // Nothing in main.js may add <script> elements or run text as code (the
+  // community directory's review refuses it). Libraries can bring it in.
+  const unsafe = out.match(/createElement\(\s*["'`]script["'`]|\bnew Function\b|\bFunction\(\s*["'`]|(?<![\w.$])eval\(/g);
+  if (unsafe) {
+    console.error("InkPages build: main.js adds scripts or runs text as code: " + [...new Set(unsafe)].join(", "));
+    process.exit(1);
+  }
   process.exit(0);
 } else {
   await context.watch();
