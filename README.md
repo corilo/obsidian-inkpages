@@ -1,6 +1,7 @@
 # InkPages — handwriting and typed notes that live inside Obsidian
 
 [![Plugin version](https://img.shields.io/github/manifest-json/v/corilo/obsidian-inkpages?label=plugin&color=7c3aed)](https://github.com/corilo/obsidian-inkpages/blob/main/manifest.json)
+[![Install from Obsidian's community plugins](https://img.shields.io/badge/install-Obsidian_community_plugins-7c3aed?logo=obsidian&logoColor=white)](https://community.obsidian.md/plugins/inkpages)
 [![Obsidian](https://img.shields.io/github/manifest-json/minAppVersion/corilo/obsidian-inkpages?label=Obsidian&logo=obsidian&logoColor=white&color=483699)](https://obsidian.md)
 [![InkPages Pen app](https://img.shields.io/badge/InkPages_Pen-0.6.7-3ddc84?logo=android&logoColor=white)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)
 [![E-ink ready](https://img.shields.io/badge/e--ink-ready-000000)](#why-inkpages)
@@ -71,8 +72,8 @@ All taken in the Obsidian desktop app, with the plugin as it is in this reposito
 | <img src="docs/img/obsidian-link-suggest.webp" alt="Typing [[Pho in a text box on the page shows Obsidian notes to link" width="400"> | <img src="docs/img/obsidian-page-switcher.webp" alt="The Go to a notebook page switcher listing notebook pages by title" width="400"> |
 | **`[[` and `#` suggestions** while typing on the page | **Go to a notebook page…**: every titled page |
 
-**Get it:** [install the plugin](#install-manual) (three files) and, on
-BOOX, the [InkPages Pen app](android/README.md).
+**Get it:** [InkPages in Obsidian's community plugins](https://community.obsidian.md/plugins/inkpages)
+([how to install](#install)) and, on BOOX, the [InkPages Pen app](android/README.md).
 
 📖 **Guide:** [corilo.github.io/obsidian-inkpages](https://corilo.github.io/obsidian-inkpages/)
 
@@ -87,7 +88,8 @@ BOOX, the [InkPages Pen app](android/README.md).
 - [Features](#features)
 - [How notebooks live in your vault](#how-notebooks-live-in-your-vault)
   - [PDF notebooks: one folder each (v0.36)](#pdf-notebooks-one-folder-each-v036)
-- [Install (manual)](#install-manual)
+- [Install](#install)
+  - [Install by hand](#install-by-hand)
 - [Network use and privacy](#network-use-and-privacy)
 - [Use](#use)
   - [Make a notebook or import a PDF](#make-a-notebook-or-import-a-pdf)
@@ -347,31 +349,46 @@ Romans/
 
 ---
 
-## Install (manual)
+## Install
 
-1. In your vault, create the folder:
-   `<vault>/.obsidian/plugins/inkpages/`
-2. Copy these three files into it:
-   - `main.js`
-   - `manifest.json`
-   - `styles.css`
+InkPages is in Obsidian's community plugins:
+**[community.obsidian.md/plugins/inkpages](https://community.obsidian.md/plugins/inkpages)**.
+It needs Obsidian 1.4.4 or newer, on a computer, tablet or phone.
 
-   (Since v0.27.1 the PDF reader is built into `main.js`; an old
-   `pdf.worker.js` in the folder is ignored and can be deleted. It used to be
-   a fourth file, which Obsidian Sync and BRAT don't copy, so PDFs stopped
-   opening on the other device with "pdf.worker.js not found".)
-3. In Obsidian: **Settings → Community plugins** → turn **Community plugins**
-   on if needed → **Reload plugins** (or restart Obsidian) → enable
-   **InkPages**.
+**In Obsidian**
 
-> On the Boox, the easiest path is to put the three files into that folder using
-> the Boox file manager (or sync them into the vault), then enable the plugin
-> in Obsidian's mobile settings.
+1. **Settings → Community plugins**. If they are off, tap **Turn on community
+   plugins**.
+2. **Browse** → search for **InkPages** → **Install** → **Enable**.
 
-If you installed from the provided `inkpages-plugin-<version>.zip` (e.g.
-`inkpages-plugin-0.26.1.zip`), it already contains
-the correctly-named `inkpages/` folder — just unzip it into
-`<vault>/.obsidian/plugins/`.
+**From your browser:** open the
+[InkPages page](https://community.obsidian.md/plugins/inkpages) on the device
+that has Obsidian and click **Add to Obsidian**. Obsidian opens at InkPages:
+**Install**, then **Enable**.
+
+**Then**
+
+- **Start writing:** tap the pencil icon (*InkPages*) in Obsidian's ribbon,
+  or see [Make a notebook or import a PDF](#make-a-notebook-or-import-a-pdf).
+- **On a BOOX:** also install the free
+  [InkPages Pen app](#instant-ink-on-boox-inkpages-pen-app) for ink without lag.
+- **Updates:** **Settings → Community plugins → Check for updates**.
+
+### Install by hand
+
+For a version that isn't in the directory yet, or a device that can't reach
+it.
+
+1. Download `main.js`, `manifest.json` and `styles.css` from the
+   [latest release](https://github.com/corilo/obsidian-inkpages/releases/latest).
+2. Put them in `<vault>/.obsidian/plugins/inkpages/` (make the folder if it
+   isn't there). On a BOOX, use its file manager, or let your sync bring them.
+3. Restart Obsidian, then turn **InkPages** on in **Settings → Community
+   plugins**.
+
+Already installed by hand? There is nothing to move: it is the same plugin,
+and **Check for updates** brings the next versions. Your notebooks and settings
+stay.
 
 ## Network use and privacy
 
