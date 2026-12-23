@@ -108,6 +108,7 @@ import {
 import { exportNotebookToPdf } from "./export";
 import { PageRangeModal, rangeLabel, notebookMarkdown, pdfPagesToPng, shareFile } from "./exportmore";
 import { SplitPane, SplitHost } from "./splitpane";
+import { QuickPanel } from "./quick";
 import { buildShape, ShapeKind, SHAPE_LABELS, SHAPE_ORDER } from "./shapes";
 import { recognizeShape, RecShape } from "./shaperec";
 import { recognizerName } from "./recognize";
@@ -466,6 +467,17 @@ export class InkPagesView extends TextFileView {
     super(leaf);
     this.plugin = plugin;
     this.nb = parseNotebook("");
+    this.quick = new QuickPanel({
+      app: this.app,
+      plugin,
+      root: () => this.contentEl,
+      button: () => this.quickBtn,
+      allowReading: (then) => this.ocrAllowed(then),
+      changed: () => {
+        plugin.refreshLayout();
+        this.scheduleAutoOcr(); // (just turned on: this page too)
+      },
+    });
   }
 
   getViewType() {
@@ -926,6 +938,7 @@ export class InkPagesView extends TextFileView {
     await this.flushSave();
     await this.flushIndexSync();
     this.closePresetPop();
+    this.quick.close();
     this.endButtonErase();
     this.removeKeyboardViewportFix();
     this.releaseCanvases();
@@ -1320,6 +1333,43 @@ export class InkPagesView extends TextFileView {
     bar.createDiv({ cls: "ip-sep" });
     this.iconBtn(bar, "columns-2", "Split view: the book, another page or a note beside this page", () => this.toggleSplit(), "Split");
     this.iconBtn(bar, "download", "Export a PDF, or bring in ink written on it elsewhere", (e) => this.pdfMenu(e), "Export");
+    this.quickBtn = this.iconBtn(bar, "sliders-horizontal", "Quick settings: battery saver and other switches", () => this.quick.toggle(), "Quick");
+    this.quickBtn.setAttr("aria-expanded", "false");
+    this.updateQuick();
+  }
+
+  // ---- quick settings (the switches at hand) -------------------------------------
+  private quickBtn?: HTMLButtonElement;
+  private quick: QuickPanel; // (made in the constructor)
+  // The battery saver was switched: start or stop what it pauses.
+  saverChanged() {
+    this.applyLayoutSettings();
+    this.scheduleAutoOcr();
+  }
+  toggleQuick() {
+    this.quick.toggle();
+  }
+  // Keep the top bar on one row when it can: if its buttons don't fit beside
+  // the pens, they go without the words next to their icons.
+  private fitTopbar() {
+    const bar = this.toolbarEl;
+    const pens = this.presetRowEl;
+    if (!bar || !this.quickBtn) return;
+    bar.removeClass("ip-narrow");
+    if (this.quickBtn.offsetTop >= pens.offsetTop + pens.offsetHeight - 4) bar.addClass("ip-narrow");
+  }
+  // The button shows when the battery saver is on.
+  private updateQuick() {
+    const b = this.quickBtn;
+    if (!b) return;
+    const on = this.plugin.batterySaver;
+    b.toggleClass("ip-saver", on);
+    const ic = b.querySelector<HTMLElement>(".ip-ic");
+    if (ic) setIcon(ic, on ? "battery-low" : "sliders-horizontal");
+    const name = on ? "Quick settings (battery saver is on)" : "Quick settings: battery saver and other switches";
+    b.setAttr("aria-label", name);
+    b.setAttr("title", name);
+    this.quick.draw();
   }
 
   // ---- split view -------------------------------------------------------------
@@ -1385,6 +1435,7 @@ export class InkPagesView extends TextFileView {
         this.openPresetPop(np, btns[btns.length - 1] as HTMLElement);
       };
     }
+    this.fitTopbar();
   }
   // Make `p` the pen in use (tool, width, colour, pressure).
   private applyPreset(p: PenPreset, save: boolean) {
@@ -2593,6 +2644,7 @@ export class InkPagesView extends TextFileView {
     if (this.hasSel()) return off("something is selected");
     if (this.uiDoc.querySelector(".modal-container, .menu, .suggestion-container")) return off("a menu or dialog is open");
     if (this.presetPopOpen() || (this.layersEl && this.layersEl.isConnected)) return off("a pen or layers panel is open");
+    if (this.quick.open) return off("the quick settings are open");
     const ae = this.uiDoc.activeElement as HTMLElement | null;
     if (ae && (ae.isContentEditable || ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return off("typing");
     const p = this.pageRef;
@@ -3426,6 +3478,7 @@ export class InkPagesView extends TextFileView {
     if (Math.abs(w - this.lastStageW) < 2) return;
     const oldW = this.lastStageW;
     this.lastStageW = w;
+    this.fitTopbar();
     this.updateViewButtons();
     const want = this.continuousActive()
       ? this.columnIndices().length
@@ -3769,7 +3822,7 @@ export class InkPagesView extends TextFileView {
     // never while writing or during a gesture: the pen comes first
     if (this.drawing || this.activePointerId !== null || this.touch.size > 0) return this.scheduleSharp(300);
     const dpr = window.devicePixelRatio || 1;
-    const on = this.plugin.settings.sharpZoom !== false;
+    const on = this.plugin.settings.sharpZoom !== false && !this.plugin.batterySaver;
     const st = this.stageEl.getBoundingClientRect();
     const mx = st.width * 0.15,
       my = st.height * 0.15;
@@ -4125,7 +4178,7 @@ export class InkPagesView extends TextFileView {
   }
   // Guessed lead from Settings. Off is 0: no predicted line.
   private extraPredictMs() {
-    if (this.plugin.settings.fastInk === false) return 0;
+    if (this.plugin.settings.fastInk === false || this.plugin.batterySaver) return 0;
     const m = this.plugin.settings.penPredict;
     return m === "short" ? 25 : m === "long" ? 50 : 0;
   }
@@ -4992,6 +5045,7 @@ export class InkPagesView extends TextFileView {
     this.rootEl?.toggleClass("ip-rail-right", this.plugin.settings.railSide === "right");
     this.updateChapterLabel();
     this.scheduleSharp(0);
+    this.updateQuick();
   }
 
   // ---- pen / mouse / finger-draw tool logic ---------------------------------
@@ -8396,17 +8450,21 @@ export class InkPagesView extends TextFileView {
       new Notice(failed ? `Read ${ok} page(s); ${failed} failed (offline?).` : `Read ${ok} page(s). Search finds them now.`);
     })());
   }
-  // Settings → "Keep handwriting searchable": a page is read again a little
+  // Settings → "Read handwriting automatically": a page is read again a little
   // while after you stop writing on it.
+  private autoReads() {
+    const st = this.plugin.settings;
+    return st.onlineOCR && st.autoOcr && !this.plugin.batterySaver;
+  }
   private autoOcrTimer = 0;
   private autoOcrBusy = false;
   private scheduleAutoOcr() {
-    const st = this.plugin.settings;
-    if (!st.onlineOCR || !st.autoOcr) return;
     window.clearTimeout(this.autoOcrTimer);
+    if (!this.autoReads()) return;
     const p = this.pageRef;
     if (!p) return;
     this.autoOcrTimer = window.setTimeout(() => void (async () => {
+      if (!this.autoReads()) return; // switched off meanwhile
       if (this.autoOcrBusy || this.activePointerId !== null) return this.scheduleAutoOcr();
       if (!pageHasWriting(p) || !pageOcrStale(p)) return;
       this.autoOcrBusy = true;

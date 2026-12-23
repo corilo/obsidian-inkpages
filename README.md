@@ -426,7 +426,8 @@ browser.
 - **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
   Text · **Layers** (the badge shows which layer you're on when a page has
   more than one) · **Ruler** | **Insert** · **Paper** (page template gallery) · **Pages** (thumbnails, outline, tags).
-- **Top strip**: your **pen presets**, undo / redo, Export.
+- **Top strip**: your **pen presets**, undo / redo, Split, Export, **Quick**
+  (battery saver and other switches at hand, v0.51).
 - **Bottom bar**: ‹ page › · add page (pick template) · duplicate · delete ·
   zoom − / + / fit · ★ saved views.
 - **Insert** menu: link to a note, image / attachment, take a photo, table,
@@ -478,12 +479,12 @@ browser.
   - **Felt‑tip**: constant width, ignores pressure.
   - **Marker**: the translucent highlighter.
 - Your existing presets stay as they are (they become Ballpoint).
-  *Settings → Reset presets* gives the new defaults: ballpoint, fountain,
+  *Settings → Writing and erasing → Reset presets* gives the new defaults: ballpoint, fountain,
   pencil, brush and marker.
 - **＋** adds a new preset (a copy of the current one, opened for editing);
   the trash icon in the pop-up deletes a preset. Up to 10.
 - The rail's **Pen** / **Mark** buttons switch to the last pen / marker
-  preset you used. *Settings → Reset presets* restores the defaults.
+  preset you used. *Settings → Writing and erasing → Reset presets* restores the defaults.
 
 ### Writing
 - **Eraser**: tap **Erase** in the left rail to pick it, and tap it again
@@ -538,7 +539,8 @@ browser.
     a very quick swipe is turned into erasing right after you lift. This
     works where the app's quick line works (the page, with the pen or
     marker selected).
-  - Turn this off with *Settings → Pen button erases*. If nothing happens on
+  - Turn this off with *Settings → Writing and erasing → Pen side
+    button*. If nothing happens on
     a Boox, check that the InkPages Pen app is running and draws the quick
     line; the system may also be using the side button for something else
     (the stylus settings in the Boox system settings).
@@ -815,9 +817,11 @@ browser.
   the index note shows it under **Handwriting**, so **Obsidian's search finds
   your handwriting across all notebooks**. Correct it in the same dialog.
 - Command *Handwriting to text: whole notebook* reads every page whose
-  handwriting changed since it was last read. Setting **Keep handwriting
-  searchable** does that by itself a few seconds after you stop writing on
-  a page.
+  handwriting changed since it was last read. **Read
+  handwriting automatically** (the Quick button, or Settings) does that by
+  itself a few seconds after you stop writing on a page.
+- **Turn it on or off** with *Handwriting to text* on the Quick button at the
+  top of a notebook. Off, nothing is read or sent.
 - Reading is done online (the same recognizer as ✍ Handwrite for tags): the
   first time, InkPages asks before turning it on. Only pen strokes are sent
   (their points, not a picture); highlighter strokes and ruler / shape lines
@@ -1364,6 +1368,28 @@ Settings → InkPages → *Instant ink on BOOX*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
+### Changes in v0.51.0 (quick settings, battery, tidier settings)
+- **Quick button** at the top of a notebook (also the command *Quick
+  settings*): switches at hand, without opening Settings. *Handwriting to
+  text*, *Read handwriting automatically*, *Sharp ink when zoomed*, *Instant
+  ink*, *Stylus only*, *Hold for a clean shape*, *Scribble to erase* and
+  *Snap shapes to grid*.
+- **Battery saver**, there and in Settings (also the command *Battery saver
+  on or off*): pauses reading handwriting automatically, sharp ink when zoomed
+  and drawing ahead of the pen. They come back as they were when you turn it
+  off. Each device has its own. While it is on, the Quick button has a frame.
+- **Less work in the background on Android.** Without the InkPages Pen app,
+  InkPages worked out the page's layout four times a second for it; now once
+  every 5 seconds. With the app, it sends a message every 5 seconds instead of
+  every second while there is nothing to draw (eraser, a menu, Obsidian in the
+  background). Writing is as before.
+- **Settings are on pages by subject** instead of one long list: *Writing and
+  erasing*, *Screen and page turning*, *Notebooks and files*, *Handwriting to
+  text*, *Dictionary*, *Bible verses*, *Instant ink on BOOX* (on Android) and
+  *Speed and troubleshooting*. Your settings are kept. *Keep handwriting
+  searchable* is now called *Read handwriting automatically*, and *Enable
+  online recognition* is *Handwriting to text (online)*.
+
 ### Fixes in v0.50.1 (community directory review)
 - Settings page: the review's last 11 warnings are fixed. Nothing changes in
   how the plugin looks or works.
@@ -1667,6 +1693,15 @@ files) leaves the dictionaries you had as they were.
   no longer comes back right after.
 
 ### Settings
+*Settings → InkPages* starts with the guide and the battery saver; the rest is
+on pages: *Writing and erasing*, *Screen and page turning*, *Notebooks and
+files*, *Handwriting to text*, *Dictionary*, *Bible verses*, *Instant ink on
+BOOX* (on Android only) and *Speed and troubleshooting*. The switches you may
+want while writing are also on the **Quick** button at the top of a notebook.
+
+- **Battery saver** (v0.51, off) — pauses what works on its own: reading
+  handwriting automatically, sharp ink when zoomed and drawing ahead of the
+  pen. Only on the device where you turn it on.
 - **Stylus only (palm rejection)** — on by default. Turn off if your Boox pen
   reports as touch, or to draw with a finger.
 - **Pen side button** (v0.36) — what the stylus side button (or a pen's
