@@ -19,8 +19,8 @@ interface Row {
   name: string;
   desc?: string | (() => DocumentFragment); // (a fragment can be shown only once: a new one each time)
   aliases?: string[]; // more words to find it by
-  // the row's controls; none: just the text
-  make?: (s: Setting) => void;
+  // the row's controls; none: just the text (what it returns isn't used)
+  make?: (s: Setting) => unknown;
 }
 interface Section {
   heading?: string;
