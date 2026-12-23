@@ -1,3 +1,5 @@
+import { FAST_2D } from "./internals";
+import { plain } from "./util";
 import { App, Modal, Notice, Platform, TFile, apiVersion, normalizePath } from "obsidian";
 
 // "InkPages: Device check" (S1, S4): a writing pad that measures what the
@@ -196,7 +198,7 @@ export class DeviceCheckModal extends Modal {
     if (clear || c.width !== Math.round(w * dpr)) {
       c.width = Math.round(w * dpr);
       c.height = Math.round(h * dpr);
-      this.ctx = c.getContext("2d", { desynchronized: true } as any) as CanvasRenderingContext2D;
+      this.ctx = c.getContext("2d", FAST_2D);
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       this.ctx.lineCap = "round";
       this.ctx.lineJoin = "round";
@@ -247,9 +249,10 @@ export class DeviceCheckModal extends Modal {
       R.cw = Math.max(R.cw, e.width || 0);
       R.ch = Math.max(R.ch, e.height || 0);
     };
-    const on = <K extends keyof HTMLElementEventMap>(el: EventTarget, ev: K | string, f: (e: any) => void, opts?: AddEventListenerOptions) => {
-      el.addEventListener(ev, f, opts);
-      this.cleanup.push(() => el.removeEventListener(ev, f, opts));
+    const on = <E extends Event>(el: EventTarget, ev: string, f: (e: E) => void, opts?: AddEventListenerOptions) => {
+      const l = (e: Event) => f(e as E);
+      el.addEventListener(ev, l, opts);
+      this.cleanup.push(() => el.removeEventListener(ev, l, opts));
     };
     on(c, "pointerdown", (e: PointerEvent) => {
       const R = this.rec;
@@ -304,10 +307,10 @@ export class DeviceCheckModal extends Modal {
       R.moves++;
       R.waits.push(Math.max(0, performance.now() - e.timeStamp));
       seePen(e);
-      const list = (e as any).getCoalescedEvents?.() as PointerEvent[] | undefined;
+      const list = e.getCoalescedEvents?.();
       const pts = list && list.length ? list : [e];
       R.coalesced += pts.length;
-      const pred = (e as any).getPredictedEvents?.() as PointerEvent[] | undefined;
+      const pred = e.getPredictedEvents?.();
       if (pred && pred.length) R.predicted++;
       this.ctx.strokeStyle = e.buttons & 34 ? "#c00" : "#111";
       this.ctx.lineWidth = 1 + 2.5 * (e.pressure || 0.5);
@@ -438,7 +441,7 @@ export class DeviceCheckModal extends Modal {
       `- Screen: ${screen.width}×${screen.height} CSS px, pixel ratio ${window.devicePixelRatio}, window ${window.innerWidth}×${window.innerHeight}`,
       `- Input: touch points ${navigator.maxTouchPoints}, fine pointer ${mm("(any-pointer: fine)")}, hover ${mm("(any-hover: hover)")}`,
       `- Obsidian ${apiVersion}, InkPages ${this.env.pluginVersion}`,
-      `- Settings: ${Object.entries(this.env.settings).map(([k, v]) => `${k} ${v}`).join(", ")}`,
+      `- Settings: ${Object.entries(this.env.settings).map(([k, v]) => `${k} ${plain(v)}`).join(", ")}`,
       `- InkPages Pen app: ${this.penAppNow || "…"}`,
       `- Browser: ${browser || "(not given)"}`,
       "",
@@ -517,7 +520,7 @@ async function readUserAgent(): Promise<{ model: string; browser: string }> {
     const h = await uad.getHighEntropyValues?.(["model", "fullVersionList"]);
     model = h?.model ?? "";
     if (h?.fullVersionList?.length) list = h.fullVersionList;
-  } catch (_) {
+  } catch {
     /* hints refused: brands only */
   }
   const browser = list

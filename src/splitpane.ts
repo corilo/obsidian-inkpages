@@ -1,6 +1,8 @@
+import { deviceGet, deviceSet } from "./internals";
 import { App, Component, FuzzySuggestModal, MarkdownRenderer, Menu, Notice, TFile, setIcon } from "obsidian";
 import { Notebook, Page } from "./model";
-import { withTimeout, errText } from "./util";
+import { withTimeout, errText, isObj } from "./util";
+import type { PdfDoc } from "./pdfjs";
 
 // Split view (roadmap step 20): a reference beside the page you write on —
 // the book's PDF (following your page, or browsed on its own), another page
@@ -14,7 +16,7 @@ export interface SplitHost {
   nb(): Notebook;
   current(): number;
   filePath(): string | null;
-  sourceDoc(): Promise<any | null>;
+  sourceDoc(): Promise<PdfDoc | null>;
   nearPdfPage(i: number): Page | null;
   pageThumb(p: Page, width: number): Promise<string | null>;
   goTo(i: number): void;
@@ -45,7 +47,7 @@ export class SplitPane {
   private prevBtn: HTMLElement;
   private nextBtn: HTMLElement;
   st: SplitState | null = null;
-  private pdf: { path: string; doc: any } | null = null;
+  private pdf: { path: string; doc: PdfDoc } | null = null;
   private comp: Component | null = null;
   private obs?: ResizeObserver;
   private drawn = "";
@@ -58,10 +60,10 @@ export class SplitPane {
     this.bar = this.el.createDiv({ cls: "ip-split-bar" });
     const src = this.btn("book-open", "Show beside the page…", (e) => this.sourceMenu(e));
     src.addClass("ip-split-src");
-    this.prevBtn = this.btn("chevron-left", "Previous page", () => this.step(-1));
+    this.prevBtn = this.btn("chevron-left", "Previous page", () => void this.step(-1));
     this.label = this.bar.createDiv({ cls: "ip-split-label" });
     this.label.onclick = () => this.labelTap();
-    this.nextBtn = this.btn("chevron-right", "Next page", () => this.step(1));
+    this.nextBtn = this.btn("chevron-right", "Next page", () => void this.step(1));
     this.followBtn = this.btn("link", "Follow my page: show the book page nearest to the page I write on", () => this.toggleFollow());
     this.btn("zoom-out", "Smaller", () => this.zoomBy(-1));
     this.btn("zoom-in", "Larger", () => this.zoomBy(1));
@@ -122,7 +124,7 @@ export class SplitPane {
   private dropPdf() {
     const d = this.pdf?.doc;
     this.pdf = null;
-    if (d) void Promise.resolve(d.destroy?.()).catch(() => {});
+    if (d) void d.destroy().catch(() => {});
   }
   private dropNote() {
     this.comp?.unload();
@@ -132,22 +134,17 @@ export class SplitPane {
   restore() {
     const fp = this.host.filePath();
     if (!fp) return;
-    let st: SplitState | null = null;
-    try {
-      st = JSON.parse(localStorage.getItem(stateKey(fp)) || "null");
-    } catch (_) {
-      st = null;
-    }
-    if (st && st.kind) void this.open(st);
+    // (kept on this device only: another screen has another shape)
+    const st: unknown = deviceGet(this.host.app, stateKey(fp));
+    if (isObj(st) && st.kind) void this.open(st as unknown as SplitState);
     else if (this.st) this.close();
   }
   private save(closed = false) {
     const fp = this.host.filePath();
     if (!fp) return;
     try {
-      if (closed || !this.st) localStorage.removeItem(stateKey(fp));
-      else localStorage.setItem(stateKey(fp), JSON.stringify(this.st));
-    } catch (_) {
+      deviceSet(this.host.app, stateKey(fp), closed ? null : this.st);
+    } catch {
       /* storage full: not remembered */
     }
   }
@@ -161,7 +158,7 @@ export class SplitPane {
 
   // ---- layout: beside or below, and the divider -------------------------------
   private size(): number {
-    const v = parseFloat(localStorage.getItem(SIZE_KEY) || "");
+    const v = Number(deviceGet(this.host.app, SIZE_KEY));
     return v >= 0.2 && v <= 0.75 ? v : 0.42;
   }
   private below() {
@@ -215,7 +212,7 @@ export class SplitPane {
       this.host.changed?.();
       this.grip.removeClass("is-dragging");
       const k = parseFloat(this.grip.dataset.size || "");
-      if (k) localStorage.setItem(SIZE_KEY, String(k));
+      if (k) deviceSet(this.host.app, SIZE_KEY, k);
       this.drawn = "";
       void this.draw();
     };
@@ -330,7 +327,7 @@ export class SplitPane {
     const near = this.host.nearPdfPage(this.host.current());
     return near?.pdfPage ?? 1;
   }
-  private async doc(): Promise<any | null> {
+  private async doc(): Promise<PdfDoc | null> {
     const st = this.st;
     if (!st) return null;
     if (st.kind === "book") return this.host.sourceDoc();
@@ -341,7 +338,7 @@ export class SplitPane {
     const { loadPdf } = await import("./pdfjs");
     const { doc } = await withTimeout(loadPdf(bytes), 60000, "opening the PDF timed out");
     if (this.st !== st) {
-      void Promise.resolve(doc.destroy?.()).catch(() => {});
+      void doc.destroy().catch(() => {});
       return null;
     }
     this.pdf = { path: st.path, doc };
@@ -373,7 +370,7 @@ export class SplitPane {
         if (key === this.drawn) return;
         const { renderPdfPage } = await import("./pdfjs");
         const dpr = Math.min(2, window.devicePixelRatio || 1);
-        const cv = document.createElement("canvas");
+        const cv = createEl("canvas");
         cv.addClass("ip-split-page");
         await withTimeout(renderPdfPage(doc, n, cv, Math.round(w * zoom * dpr), true), 30000, "the page took too long");
         if (my !== this.seq) return;

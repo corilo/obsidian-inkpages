@@ -4,6 +4,8 @@
 // suggestion, type, or handwrite (✍). Several values for a list property are
 // separated with commas; "[[" in a value suggests notes.
 
+import { internals } from "./internals";
+import { plain } from "./util";
 import { App, Modal, Platform, prepareFuzzySearch } from "obsidian";
 import { captureHandwrittenText } from "./capture";
 import { obsidianPropType, PropType } from "./props";
@@ -52,12 +54,10 @@ export function scanVaultProps(app: App): VaultProps {
   const names = new Map<string, { name: string; count: number }>();
   const values = new Map<string, Map<string, number>>();
   const add = (k: string, v: unknown) => {
-    if (v == null || v === "") return;
-    if (typeof v === "object") return;
-    const s = String(v).trim();
+    const s = plain(v).trim(); // (nothing for lists and objects)
     if (!s) return;
     let m = values.get(k);
-    if (!m) values.set(k, (m = new Map()));
+    if (!m) values.set(k, (m = new Map<string, number>()));
     m.set(s, (m.get(s) || 0) + 1);
   };
   for (const f of app.vault.getMarkdownFiles()) {
@@ -69,19 +69,19 @@ export function scanVaultProps(app: App): VaultProps {
       const n = names.get(k);
       if (n) n.count++;
       else names.set(k, { name: key, count: 1 });
-      const v = fm[key];
+      const v: unknown = fm[key];
       if (Array.isArray(v)) v.forEach((x) => add(k, x));
       else add(k, v);
     }
   }
   // properties Obsidian knows a type for, even if no note uses them now
   try {
-    const all = (app as any).metadataTypeManager?.getAllProperties?.() || {};
+    const all = internals(app).metadataTypeManager?.getAllProperties?.() || {};
     for (const k of Object.keys(all)) {
       const name = all[k]?.name || k;
       if (!names.has(k.toLowerCase()) && !HIDDEN_KEYS.has(k)) names.set(k.toLowerCase(), { name, count: 0 });
     }
-  } catch (_) {
+  } catch {
     /* older Obsidian */
   }
   // tags: also the ones written in note bodies

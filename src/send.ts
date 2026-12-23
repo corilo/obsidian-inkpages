@@ -2,19 +2,21 @@
 // The note gets the picture (a live embed), the recognised text, or both,
 // with a link back to the exact selection in the notebook.
 import { App, Modal, Notice, TFile, normalizePath } from "obsidian";
+import { corePlugin, momentFn } from "./internals";
+import { plain } from "./util";
 
 export type SendWhat = "picture" | "text" | "both";
 export type SendWhere = { daily: true } | { pick: true };
 
 // Settings of Obsidian's Daily notes plugin (folder, date format, template).
 function dailyOptions(app: App): { folder: string; format: string; template: string } {
-  const o = (app as any).internalPlugins?.getPluginById?.("daily-notes")?.instance?.options || {};
-  return { folder: (o.folder || "").trim(), format: (o.format || "").trim() || "YYYY-MM-DD", template: (o.template || "").trim() };
+  const o = corePlugin(app, "daily-notes")?.options || {};
+  return { folder: plain(o.folder).trim(), format: plain(o.format).trim() || "YYYY-MM-DD", template: plain(o.template).trim() };
 }
 
 export function dailyNotePath(app: App, now = new Date()): string {
   const { folder, format } = dailyOptions(app);
-  const moment = (window as any).moment;
+  const moment = momentFn();
   let name: string;
   if (typeof moment === "function") name = moment(now).format(format);
   else {
@@ -31,7 +33,7 @@ async function ensureFolder(app: App, path: string) {
     if (sub && !(await app.vault.adapter.exists(sub))) {
       try {
         await app.vault.createFolder(sub);
-      } catch (_) {
+      } catch {
         /* ignore */
       }
     }
@@ -48,7 +50,7 @@ export async function ensureNote(app: App, path: string, fromDailyTemplate = fal
     if (t) {
       const tf = app.metadataCache.getFirstLinkpathDest(t.replace(/\.md$/, ""), "");
       if (tf instanceof TFile) {
-        const moment = (window as any).moment;
+        const moment = momentFn();
         body = (await app.vault.cachedRead(tf))
           .replace(/{{\s*date\s*}}/g, typeof moment === "function" ? moment().format(dailyOptions(app).format) : "")
           .replace(/{{\s*title\s*}}/g, path.split("/").pop().replace(/\.md$/, ""));
@@ -65,9 +67,7 @@ export async function appendToNote(app: App, f: TFile, block: string) {
     const base = cur.replace(/\s+$/, "");
     return (base ? base + "\n\n" : "") + block.replace(/\s+$/, "") + "\n";
   };
-  const vp = app.vault as any;
-  if (typeof vp.process === "function") await vp.process(f, add);
-  else await app.vault.modify(f, add(await app.vault.read(f)));
+  await app.vault.process(f, add);
 }
 
 // What goes into the note.

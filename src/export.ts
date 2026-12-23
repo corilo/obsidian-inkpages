@@ -17,6 +17,8 @@ import {
   PDFName,
   PDFHexString,
   PDFNull,
+  PDFFont,
+  PDFPage,
 } from "pdf-lib";
 import { drawTablePdf, paperOf } from "./tables";
 import { Notebook, Page, PAGE_PT, PX_TO_PT, TEXT_SPACING, HL_ALPHA } from "./model";
@@ -53,7 +55,7 @@ function scalePath(d: string, scale: number): string {
     .join(" ");
 }
 
-function drawPageStrokes(page: any, p: Page, scale: number) {
+function drawPageStrokes(page: PDFPage, p: Page, scale: number) {
   const Hpt = page.getHeight();
   const hidden = hiddenLayers(p); // hidden layers are left out of the PDF
   for (const s of p.strokes) {
@@ -95,7 +97,7 @@ function drawPageStrokes(page: any, p: Page, scale: number) {
   }
 }
 
-function wrapLine(font: any, text: string, size: number, maxW: number): string[] {
+function wrapLine(font: PDFFont, text: string, size: number, maxW: number): string[] {
   const out: string[] = [];
   for (const para of text.split("\n")) {
     if (!para.trim()) {
@@ -120,17 +122,17 @@ function wrapLine(font: any, text: string, size: number, maxW: number): string[]
 
 // Text a standard PDF font can draw (Latin letters); others become "?"
 // instead of failing the whole export.
-function safeText(font: any, s: string): string {
+function safeText(font: PDFFont, s: string): string {
   try {
     font.widthOfTextAtSize(s, 10);
     return s;
-  } catch (_) {
+  } catch {
     return Array.from(s)
       .map((ch) => {
         try {
           font.widthOfTextAtSize(ch, 10);
           return ch;
-        } catch (_) {
+        } catch {
           return "?";
         }
       })
@@ -138,9 +140,9 @@ function safeText(font: any, s: string): string {
   }
 }
 
-type FontFor = (serif: boolean, bold: boolean, italic: boolean) => Promise<any>;
+type FontFor = (serif: boolean, bold: boolean, italic: boolean) => Promise<PDFFont>;
 
-async function drawPageTexts(page: any, p: Page, scale: number, fontFor: FontFor) {
+async function drawPageTexts(page: PDFPage, p: Page, scale: number, fontFor: FontFor) {
   const Hpt = page.getHeight();
   for (const tb of p.texts || []) {
     if (!tb.text) continue;
@@ -177,7 +179,7 @@ async function drawPageTexts(page: any, p: Page, scale: number, fontFor: FontFor
 
 async function drawPageImages(
   out: PDFDocument,
-  page: any,
+  page: PDFPage,
   p: Page,
   scale: number,
   readBinary?: (path: string) => Promise<ArrayBuffer | null>
@@ -227,7 +229,7 @@ async function drawPageImages(
   }
 }
 
-function drawLinesPdf(page: any, lines: ReturnType<typeof areaLines>, scale: number) {
+function drawLinesPdf(page: PDFPage, lines: ReturnType<typeof areaLines>, scale: number) {
   const Hpt = page.getHeight();
   for (const l of lines) {
     page.drawLine({
@@ -242,10 +244,10 @@ function drawLinesPdf(page: any, lines: ReturnType<typeof areaLines>, scale: num
 
 async function drawTemplate(
   out: PDFDocument,
-  page: any,
+  page: PDFPage,
   p: Page,
   scale: number,
-  labelFont: any,
+  labelFont: PDFFont,
   readBinary?: (path: string) => Promise<ArrayBuffer | null>
 ) {
   const Hpt = page.getHeight();
@@ -291,8 +293,8 @@ async function drawTemplate(
 // batch. Empty (each page is then copied on its own) if that fails.
 // (A page used twice can't come from the same batch: both copies would share
 // one content stream, and the ink of one would show on the other.)
-export async function copyAllPdfPages(out: PDFDocument, srcDoc: any, pages: Page[]): Promise<Map<number, any>> {
-  const ready = new Map<number, any>();
+export async function copyAllPdfPages(out: PDFDocument, srcDoc: PDFDocument | null, pages: Page[]): Promise<Map<number, PDFPage>> {
+  const ready = new Map<number, PDFPage>();
   if (!srcDoc) return ready;
   const n = srcDoc.getPageCount();
   const want = [
@@ -316,12 +318,12 @@ export async function exportNotebookToPdf(
 ): Promise<Uint8Array> {
   const out = await PDFDocument.create();
   const asAnnots = opts.ink === "annots";
-  const ink = (page: any, p: Page, scale: number) =>
+  const ink = (page: PDFPage, p: Page, scale: number) =>
     asAnnots ? addInkAnnots(out, page, p, scale) : drawPageStrokes(page, p, scale);
   const font = await out.embedFont(StandardFonts.TimesRoman);
   const labelFont = await out.embedFont(StandardFonts.Helvetica);
   // text boxes: serif / sans × bold × italic, each embedded when first used
-  const fonts = new Map<string, any>([["s00", font], ["h00", labelFont]]);
+  const fonts = new Map<string, PDFFont>([["s00", font], ["h00", labelFont]]);
   const fontFor: FontFor = async (serif, bold, italic) => {
     const k = (serif ? "s" : "h") + (bold ? 1 : 0) + (italic ? 1 : 0);
     if (!fonts.has(k)) {
@@ -338,14 +340,14 @@ export async function exportNotebookToPdf(
     return fonts.get(k);
   };
   // tables: only embedded when a page has one
-  let boldFont: any = null;
-  const tables = async (pg: any, p: Page, scale: number) => {
+  let boldFont: PDFFont | null = null;
+  const tables = async (pg: PDFPage, p: Page, scale: number) => {
     if (!p.tables || !p.tables.length) return;
     if (!boldFont) boldFont = await out.embedFont(StandardFonts.HelveticaBold);
     for (const t of p.tables) drawTablePdf(pg, t, scale, labelFont, boldFont, paperOf(p.bgColor));
   };
 
-  let srcDoc: any = null;
+  let srcDoc: PDFDocument | null = null;
   if (sourceBytes) {
     try {
       srcDoc = await PDFDocument.load(sourceBytes, { ignoreEncryption: true });
@@ -364,8 +366,8 @@ export async function exportNotebookToPdf(
   const chosen = opts.only ? opts.only.filter((i) => nb.pages[i]) : nb.pages.map((_, i) => i);
   const ready = await copyAllPdfPages(out, srcDoc, chosen.map((i) => nb.pages[i]));
   // bookmarked / titled pages → the PDF's outline (bookmarks)
-  const marks: { title: string; page: any }[] = [];
-  const mark = (p: Page, pg: any) => {
+  const marks: { title: string; page: PDFPage }[] = [];
+  const mark = (p: Page, pg: PDFPage) => {
     if (!p.bookmark && !p.title) return;
     const n = nb.pages.indexOf(p) + 1;
     marks.push({ title: p.title ? `${p.title} (p. ${n})` : `Page ${n}`, page: pg });
@@ -384,7 +386,7 @@ export async function exportNotebookToPdf(
             const turned = ((sp.getRotation().angle % 180) + 180) % 180 === 90;
             const { width, height } = sp.getSize();
             return turned ? { w: height, h: width } : { w: width, h: height };
-          } catch (_) {
+          } catch {
             /* next */
           }
         }
@@ -452,7 +454,7 @@ export async function exportNotebookToPdf(
 }
 
 // A flat outline (the bookmarks a PDF reader lists) pointing at pages.
-export function addOutline(out: PDFDocument, items: { title: string; page: any }[]) {
+export function addOutline(out: PDFDocument, items: { title: string; page: PDFPage }[]) {
   if (!items.length) return;
   const ctx = out.context;
   const rootRef = ctx.nextRef();

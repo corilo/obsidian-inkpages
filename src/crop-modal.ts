@@ -153,7 +153,7 @@ export class CropModal extends Modal {
     }
     try {
       this.stage.setPointerCapture(e.pointerId);
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     const move = (ev: PointerEvent) => {

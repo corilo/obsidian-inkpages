@@ -1,3 +1,5 @@
+import { FAST_2D, corePlugin, trashFile } from "./internals";
+import type { PdfDoc } from "./pdfjs";
 import {
   App,
   TextFileView,
@@ -58,7 +60,7 @@ import {
   rectsOverlap,
   penWidth,
 } from "./ink";
-import { withTimeout, errText } from "./util";
+import { Obj, copyOf, errText, insist, isObj, plain, withTimeout } from "./util";
 import { drawPageImage } from "./pagedraw";
 import { typedValue, obsidianPropType, propText } from "./props";
 import { attachSuggest } from "./suggest";
@@ -75,6 +77,7 @@ import {
   clipActive,
   linksInText,
   linkLabel,
+  sanitizeTag,
 } from "./index-note";
 import { editTags } from "./tag-modal";
 import { pickLinkTarget } from "./link-modal";
@@ -213,6 +216,8 @@ function touchSizes() {
 const CHROME = "#111111";
 
 type LayerSnap = { layers: Layer[] | undefined; strokes: Stroke[]; ids: (string | undefined)[] };
+
+type PdfOutline = Pick<Awaited<ReturnType<PdfDoc["getOutline"]>>[number], "title" | "dest" | "items">[];
 
 export class InkPagesView extends TextFileView {
   plugin: InkPagesPlugin;
@@ -363,7 +368,7 @@ export class InkPagesView extends TextFileView {
   private saveTimer: number | null = null;
   private lastInputAt = 0;
   private onVisibility = () => {
-    if (document.visibilityState === "hidden") {
+    if (this.uiDoc.visibilityState === "hidden") {
       this.rememberView();
       void this.flushSave();
     }
@@ -417,6 +422,7 @@ export class InkPagesView extends TextFileView {
   private cur: number[][] = [];
   private liveIdx = 0; // how many points of `cur` are already painted on the live layer
   private shapeStart: [number, number] | null = null;
+  private shapeEnd: [number, number] | null = null;
   private vvHandler?: () => void;
   private renderGen = 0;
   private lastPdfError: string | null = null;
@@ -450,11 +456,11 @@ export class InkPagesView extends TextFileView {
   private undoStack: UndoCmd[] = [];
   private redoStack: UndoCmd[] = [];
 
-  private sourceDoc: any = null;
+  private sourceDoc: PdfDoc | null = null;
   private sourceDocPath: string | null = null;
   // The load in progress, so two callers (page + thumbnails) share one
   // pdf.js document instead of each starting a worker.
-  private sourceLoad: { path: string; p: Promise<any | null> } | null = null;
+  private sourceLoad: { path: string; p: Promise<PdfDoc | null> } | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: InkPagesPlugin) {
     super(leaf);
@@ -651,12 +657,11 @@ export class InkPagesView extends TextFileView {
   // backups and you are told. Then, at most every 10 minutes, the saved text
   // is kept as the "recent" backup.
   private async checkWritten(file: TFile, data: string, seq: number, pages: number, urgent: boolean) {
-    const ad = this.app.vault.adapter as any;
-    if (typeof ad.stat !== "function") return;
+    const ad = this.app.vault.adapter;
     const want = utf8Length(data);
     const stale = () => seq !== this.saveSeq || this.file !== file;
     // gone (moved, deleted): nothing to check
-    if (!(await Promise.resolve(ad.stat(file.path)).catch(() => null))) return;
+    if (!(await ad.stat(file.path).catch(() => null))) return;
     let got = await settle(ad, file.path, want, undefined, 1500, 15000);
     if (got >= 0 && got !== want && !stale()) {
       console.warn(`InkPages: ${file.path} is ${got} bytes on disk, ${want} were saved; writing it again`);
@@ -799,7 +804,7 @@ export class InkPagesView extends TextFileView {
       return;
     }
     if (this.file !== file) return;
-    (this as any).data = text;
+    this.data = text;
     this.setViewData(text, true);
     new Notice(`InkPages: ${what} in “${file.basename}”.` + (u.data.trim() ? " The damaged file is kept in the plugin's backups folder." : ""), 8000);
   }
@@ -844,13 +849,30 @@ export class InkPagesView extends TextFileView {
   }
 
   // ---- lifecycle ------------------------------------------------------------
+  // The document this notebook is shown in: a popout window has its own.
+  private get uiDoc(): Document {
+    return this.contentEl.doc;
+  }
+  private docOff: (() => void) | null = null;
+  private listenToDoc() {
+    this.docOff?.();
+    const d = this.uiDoc;
+    d.addEventListener("keydown", this.clipKeyHandler, true);
+    d.addEventListener("visibilitychange", this.onVisibility);
+    this.docOff = () => {
+      d.removeEventListener("keydown", this.clipKeyHandler, true);
+      d.removeEventListener("visibilitychange", this.onVisibility);
+      this.docOff = null;
+    };
+  }
   async onOpen() {
     const root = this.contentEl;
     root.empty();
     root.addClass("inkpages-root");
     this.rootEl = root;
     this.applyLayoutSettings();
-    document.addEventListener("keydown", this.clipKeyHandler, true);
+    this.listenToDoc();
+    this.register(root.onWindowMigrated(() => this.listenToDoc())); // moved to or from a popout
     if (Platform.isMobile) {
       root.addClass("ip-touch");
       touchSizes();
@@ -867,7 +889,6 @@ export class InkPagesView extends TextFileView {
     // Obsidian's own gesture/hover handlers (they run on every move).
     for (const t of ["touchstart", "touchmove", "touchend", "mousemove", "mouseover", "pointermove"])
       this.stageEl.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
-    document.addEventListener("visibilitychange", this.onVisibility);
     this.stageEl.addEventListener("wheel", (e) => this.onWheel(e), { passive: false });
     // the pen left with its button up: the next press is a new press
     this.stageEl.addEventListener("pointerleave", (e) => {
@@ -897,8 +918,7 @@ export class InkPagesView extends TextFileView {
   }
   async onClose() {
     this.rememberView();
-    document.removeEventListener("visibilitychange", this.onVisibility);
-    document.removeEventListener("keydown", this.clipKeyHandler, true);
+    this.docOff?.();
     this.panel?.close();
     this.split?.destroy();
     this.dropThumbs();
@@ -929,7 +949,7 @@ export class InkPagesView extends TextFileView {
     if (!vv) return;
     const root = this.contentEl;
     const focusedEditable = () => {
-      const a = document.activeElement as HTMLElement | null;
+      const a = this.uiDoc.activeElement as HTMLElement | null;
       return !!a && root.contains(a) && (a.isContentEditable || a.tagName === "TEXTAREA" || a.tagName === "INPUT");
     };
     // Some BOOX keyboards take the focus off the page while they are up:
@@ -948,6 +968,8 @@ export class InkPagesView extends TextFileView {
       if (!this.kbPinned) return;
       this.kbPinned = false;
       root.removeClass("ip-kb-pinned");
+      this.kbUnpinStyles?.();
+      this.kbUnpinStyles = null;
       for (const k of ["top", "left", "width", "height"]) root.style.removeProperty(k);
     };
     // the keyboard's height as Obsidian's app knows it (on some devices,
@@ -955,8 +977,8 @@ export class InkPagesView extends TextFileView {
     // can't tell the keyboard is open while Obsidian still makes room for it)
     const kbReported = (): number => {
       let k = this.kbEventH;
-      const app = document.querySelector(".app-container");
-      for (const el of [document.body, document.documentElement, ...(app ? [app] : [])]) {
+      const app = this.uiDoc.querySelector(".app-container");
+      for (const el of [this.uiDoc.body, this.uiDoc.documentElement, ...(app ? [app] : [])]) {
         const v = parseFloat(getComputedStyle(el).getPropertyValue("--keyboard-height"));
         if (v > 0) k = Math.max(k, v);
       }
@@ -1032,6 +1054,7 @@ export class InkPagesView extends TextFileView {
       const bottom = Math.max(top + 200, Math.min(Math.max(base, vvBottom), kbTop + nudge));
       this.kbPinned = true;
       root.addClass("ip-kb-pinned");
+      this.kbUnpinStyles ??= insist(root, { position: "fixed", "z-index": "20", "padding-bottom": "0px" });
       root.style.top = `${Math.round(top)}px`;
       root.style.left = `${Math.round(left)}px`;
       root.style.width = `${Math.round(width)}px`;
@@ -1103,20 +1126,24 @@ export class InkPagesView extends TextFileView {
   private kbApplied = { kh: 0, top: 0, vvBottom: 0, base: 0 };
   // Parents that would clip the pinned editor: overflow / containment off
   // while the keyboard is up, put back after.
-  private kbUnclipped: HTMLElement[] = [];
+  private kbUnclipped: { el: HTMLElement; undo: () => void }[] = [];
+  private kbUnpinStyles: (() => void) | null = null;
   private unclip(on: boolean) {
     if (!on) {
-      for (const el of this.kbUnclipped) el.removeClass("ip-kb-unclip");
+      for (const { el, undo } of this.kbUnclipped) {
+        el.removeClass("ip-kb-unclip");
+        undo();
+      }
       this.kbUnclipped = [];
       return;
     }
     if (this.kbUnclipped.length) return;
-    for (let el = this.contentEl.parentElement; el && el !== document.body; el = el.parentElement) {
+    for (let el = this.contentEl.parentElement; el && el !== this.uiDoc.body; el = el.parentElement) {
       const cs = getComputedStyle(el);
       const clips = cs.overflowX !== "visible" || cs.overflowY !== "visible" || /paint|strict|content/.test(cs.contain || "");
       if (!clips) continue;
-      this.kbUnclipped.push(el);
       el.addClass("ip-kb-unclip"); // overflow visible, no containment (styles.css)
+      this.kbUnclipped.push({ el, undo: insist(el, { "overflow-x": "visible", "overflow-y": "visible", contain: "none" }) });
     }
   }
   // Fit to the keyboard by hand: drag the grip down (or up) to the
@@ -1138,7 +1165,7 @@ export class InkPagesView extends TextFileView {
     if (this.kbGrip?.isConnected) return this.placeKbGrip();
     const root = this.contentEl;
     // on the page body, just under the editor: in the gap if there is one
-    const g = document.body.createDiv({ cls: "ip-kb-grip", attr: { "aria-label": "Drag to the top of the keyboard to fit the page to it (double-tap: automatic)" } });
+    const g = this.uiDoc.body.createDiv({ cls: "ip-kb-grip", attr: { "aria-label": "Drag to the top of the keyboard to fit the page to it (double-tap: automatic)" } });
     g.createSpan({ text: "⇕ fit to keyboard" });
     this.kbGrip = g;
     this.placeKbGrip();
@@ -1148,7 +1175,7 @@ export class InkPagesView extends TextFileView {
       e.stopPropagation();
       try {
         g.setPointerCapture(e.pointerId);
-      } catch (_) {
+      } catch {
         /* ignore */
       }
       const y0 = e.clientY;
@@ -1199,10 +1226,10 @@ export class InkPagesView extends TextFileView {
       return;
     }
     if (!this.kbDebugEl || !this.kbDebugEl.isConnected)
-      this.kbDebugEl = document.body.createDiv({ cls: "ip-kb-debug" });
+      this.kbDebugEl = this.uiDoc.body.createDiv({ cls: "ip-kb-debug" });
     const r = this.contentEl.getBoundingClientRect();
     const f = this.contentEl.querySelector(":scope > .ip-footer")?.getBoundingClientRect();
-    const sab = getComputedStyle(document.body).getPropertyValue("--safe-area-inset-bottom").trim() || "-";
+    const sab = getComputedStyle(this.uiDoc.body).getPropertyValue("--safe-area-inset-bottom").trim() || "-";
     const d = { ...this.kbDebug, rootTop: Math.round(r.top), rootBot: Math.round(r.bottom), footBot: f ? Math.round(f.bottom) : "-", padB: getComputedStyle(this.contentEl).paddingBottom, sab, leafBot: Math.round(this.containerEl.getBoundingClientRect().bottom), pinned: this.kbPinned, unclipped: this.kbUnclipped.length };
     this.kbDebugEl.setText(Object.entries(d).map(([k, v]) => `${k} ${v}`).join(" · "));
   }
@@ -1237,6 +1264,8 @@ export class InkPagesView extends TextFileView {
     this.kbPinned = false;
     if (this.contentEl) {
       this.contentEl.removeClass("ip-kb-pinned");
+      this.kbUnpinStyles?.();
+      this.kbUnpinStyles = null;
       for (const k of ["position", "top", "left", "width", "height", "z-index"]) this.contentEl.style.removeProperty(k);
     }
   }
@@ -1626,11 +1655,12 @@ export class InkPagesView extends TextFileView {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") this.closePresetPop();
     };
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", onKey, true);
+    const d = this.uiDoc;
+    d.addEventListener("pointerdown", onDown, true);
+    d.addEventListener("keydown", onKey, true);
     this.presetPopOff = () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", onKey, true);
+      d.removeEventListener("pointerdown", onDown, true);
+      d.removeEventListener("keydown", onKey, true);
       if (saveT) {
         window.clearTimeout(saveT);
         void this.plugin.saveSettings();
@@ -1791,13 +1821,13 @@ export class InkPagesView extends TextFileView {
       const mode = this.plugin.settings.eraserMode || "stroke";
       if (eb.dataset.mode !== mode) {
         eb.dataset.mode = mode;
-        const ic = eb.querySelector(".ip-sidebtn-ic") as HTMLElement | null;
+        const ic = eb.querySelector<HTMLElement>(".ip-sidebtn-ic");
         if (ic) {
           ic.empty();
           setIcon(ic, mode === "lasso" ? "circle-dashed" : mode === "box" ? "square-dashed" : mode === "partial" ? "scissors" : "eraser");
         }
       }
-      const dot = eb.querySelector(".ip-sidebtn-dot") as HTMLElement | null;
+      const dot = eb.querySelector<HTMLElement>(".ip-sidebtn-dot");
       if (dot) {
         dot.toggle(!!this.eraseColor);
         if (this.eraseColor) dot.style.background = this.eraseColor;
@@ -2465,7 +2495,7 @@ export class InkPagesView extends TextFileView {
   }
   private duplicatePage() {
     const p = this.nb.pages[this.current];
-    const copy: Page = JSON.parse(JSON.stringify(p));
+    const copy = copyOf(p);
     copy.id = uid();
     // the copy's clips get their own ids (links point at the original)
     for (const c of copy.clips || []) {
@@ -2553,7 +2583,7 @@ export class InkPagesView extends TextFileView {
     base.refresh = look.refresh;
     base.quiet = look.quiet;
     const off = (why: string): HelperState => ({ active: false, why, ...base });
-    if (document.hidden) return off("Obsidian is in the background");
+    if (this.uiDoc.hidden) return off("Obsidian is in the background");
     if (!this.stageEl || !this.stageEl.isConnected || !this.slots.length) return off("no page on screen");
     // the eraser, with the pen button switching back: the app listens only
     const listen = this.tool === "eraser" && this.btnMode() === "toggle";
@@ -2561,9 +2591,9 @@ export class InkPagesView extends TextFileView {
     if (this.areaPickOn) return off("drawing a lined area");
     if (this.split?.dragging) return off("resizing the split view");
     if (this.hasSel()) return off("something is selected");
-    if (document.querySelector(".modal-container, .menu, .suggestion-container")) return off("a menu or dialog is open");
+    if (this.uiDoc.querySelector(".modal-container, .menu, .suggestion-container")) return off("a menu or dialog is open");
     if (this.presetPopOpen() || (this.layersEl && this.layersEl.isConnected)) return off("a pen or layers panel is open");
-    const ae = document.activeElement as HTMLElement | null;
+    const ae = this.uiDoc.activeElement as HTMLElement | null;
     if (ae && (ae.isContentEditable || ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return off("typing");
     const p = this.pageRef;
     if (p && p.layers && p.layers.length > 1) {
@@ -2615,7 +2645,7 @@ export class InkPagesView extends TextFileView {
         if (c) base.ex.push(roundBox(c));
       }
     }
-    document.querySelectorAll(".notice, .ip-panel, .ip-preset-pop, .ip-layers").forEach(cover);
+    this.uiDoc.querySelectorAll(".notice, .ip-panel, .ip-preset-pop, .ip-layers").forEach(cover);
     // Never an empty list: BOOX's pen library ignores an empty one and keeps
     // the previous keep-out areas (a ruler, panel or notice that has gone),
     // so the quick line stayed off on that part of the page for good. A tiny
@@ -2638,12 +2668,12 @@ export class InkPagesView extends TextFileView {
   // draw in (dashed) and to keep clear of (grey), with its status: shows
   // straight away when part of the page doesn't get the quick line.
   showHelperArea() {
-    document.querySelectorAll(".ip-helper-area").forEach((e) => e.remove());
+    this.uiDoc.querySelectorAll(".ip-helper-area").forEach((e) => e.remove());
     // after the menu / command palette has closed
     window.setTimeout(() => {
       const st = this.helperState();
       const h = this.plugin.penHelper;
-      const box = document.body.createDiv({ cls: "ip-helper-area" });
+      const box = this.uiDoc.body.createDiv({ cls: "ip-helper-area" });
       const put = (b: number[], cls: string) => {
         const d = box.createDiv({ cls });
         d.style.left = `${b[0]}px`;
@@ -2655,7 +2685,7 @@ export class InkPagesView extends TextFileView {
       st.ex.forEach((b) => put(b, "ip-helper-ex"));
       const real = h?.area;
       (real || []).forEach((b) => put(b, "ip-helper-real"));
-      const r = h?.reply as any;
+      const r = h?.reply;
       // does what the app uses match what it was given?
       const covers = (b: number[]) => (real || []).some((q) => q[0] <= b[0] + 6 && q[1] <= b[1] + 6 && q[2] >= b[2] - 6 && q[3] >= b[3] - 6);
       const mismatch = !!real && st.active && st.rects.some((b) => !covers(b));
@@ -2685,7 +2715,7 @@ export class InkPagesView extends TextFileView {
     }, 350);
   }
   private presetPopOpen() {
-    const el = this.contentEl.querySelector(".ip-preset-pop") as HTMLElement | null;
+    const el = this.contentEl.querySelector<HTMLElement>(".ip-preset-pop");
     return !!el && el.offsetParent !== null;
   }
 
@@ -2705,13 +2735,7 @@ export class InkPagesView extends TextFileView {
     this.sourceDocPath = null;
     this.sourceLoad = null; // a load still running sees this and frees its result
     this.dropPdfBg();
-    if (d) {
-      try {
-        void Promise.resolve(d.destroy?.()).catch(() => {});
-      } catch (_) {
-        /* ignore */
-      }
-    }
+    void d?.destroy().catch(() => {});
   }
   // Give the page canvases' memory back now instead of whenever the
   // garbage collector gets to it.
@@ -2728,7 +2752,7 @@ export class InkPagesView extends TextFileView {
     this.inkCache.clear();
     this.inkJob = null;
   }
-  private async ensureSourceDoc(): Promise<any | null> {
+  private async ensureSourceDoc(): Promise<PdfDoc | null> {
     if (!this.nb.source) return null;
     const want = this.nb.source.path;
     if (this.sourceDoc && this.sourceDocPath === want) return this.sourceDoc;
@@ -2737,11 +2761,11 @@ export class InkPagesView extends TextFileView {
     // same error ten times); after a while it does, in case sync finished
     if (this.sourceFail && this.sourceFail.path === want && Date.now() - this.sourceFail.at < 20000) return null;
     if (this.sourceDoc) this.releaseSourceDoc(); // a different PDF was open
-    const load = { path: want, p: null as unknown as Promise<any | null> };
+    const load = { path: want, p: null as unknown as Promise<PdfDoc | null> };
     load.p = this.loadSourceDoc(want).then((doc) => {
       if (this.sourceLoad !== load) {
         // closed or switched while loading: don't keep a worker nobody uses
-        if (doc) void Promise.resolve(doc.destroy?.()).catch(() => {});
+        void doc?.destroy().catch(() => {});
         return null;
       }
       this.sourceLoad = null;
@@ -2756,7 +2780,7 @@ export class InkPagesView extends TextFileView {
     this.sourceLoad = load;
     return load.p;
   }
-  private async loadSourceDoc(sourcePath: string): Promise<any | null> {
+  private async loadSourceDoc(sourcePath: string): Promise<PdfDoc | null> {
     this.lastPdfError = null;
     try {
       await this.plugin.ensurePdfReady();
@@ -2852,7 +2876,7 @@ export class InkPagesView extends TextFileView {
     return c;
   }
   private pdfBgPut(n: number, src: HTMLCanvasElement) {
-    const c = document.createElement("canvas");
+    const c = createEl("canvas");
     c.width = src.width;
     c.height = src.height;
     c.getContext("2d").drawImage(src, 0, 0);
@@ -2911,7 +2935,7 @@ export class InkPagesView extends TextFileView {
     if (!doc || gen !== this.renderGen) return;
     try {
       const { renderPdfPage } = await import("./pdfjs");
-      const c = document.createElement("canvas");
+      const c = createEl("canvas");
       await withTimeout(renderPdfPage(doc, p.pdfPage, c, PAGE_PX.a4.w, this.pdfAnnotsShown()), 25000, "prerender timed out");
       if (!isCanvasBlank(c)) {
         // keep what's on screen: store, then bring the visible pages back to
@@ -2920,7 +2944,7 @@ export class InkPagesView extends TextFileView {
         for (const sl of this.slots) if (sl.page.pdfPage) this.pdfBgGet(sl.page.pdfPage);
         this.prerendered++;
       }
-    } catch (_) {
+    } catch {
       return; // the real page turn will render (and report) it
     }
     if (gen === this.renderGen && todo.length > 1) this.schedulePrerender(50);
@@ -2942,8 +2966,8 @@ export class InkPagesView extends TextFileView {
     // waiting for the normal compositor frame. Must be requested on the first
     // getContext() call for this canvas.
     try {
-      live.getContext("2d", { desynchronized: true } as any);
-    } catch (_) {
+      live.getContext("2d", FAST_2D);
+    } catch {
       /* ignore */
     }
 
@@ -2975,7 +2999,7 @@ export class InkPagesView extends TextFileView {
           // (memory pressure). Retry once at half resolution, scaled up.
           if (isCanvasBlank(bg)) {
             this.dropPdfBg(); // out of memory is the usual cause: free the page cache first
-            const small = document.createElement("canvas");
+            const small = createEl("canvas");
             await withTimeout(
               renderPdfPage(doc, p.pdfPage, small, Math.round(PAGE_PX.a4.w / 2), this.pdfAnnotsShown()),
               25000,
@@ -3177,7 +3201,7 @@ export class InkPagesView extends TextFileView {
     el.style.left = r.x - RULER_LEN / 2 + "px";
     el.style.top = r.y - RULER_W / 2 + "px";
     el.style.transform = `rotate(${r.ang}deg)`;
-    const lab = el.querySelector(".ip-ruler-ang") as HTMLElement | null;
+    const lab = el.querySelector<HTMLElement>(".ip-ruler-ang");
     if (lab) lab.setText(angleLabel(r.ang));
   }
   // A pointer that lands on the ruler: fingers anywhere on it, the pen only
@@ -3209,7 +3233,7 @@ export class InkPagesView extends TextFileView {
     };
     try {
       (e.target as HTMLElement)?.setPointerCapture?.(e.pointerId);
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     e.preventDefault();
@@ -3348,7 +3372,7 @@ export class InkPagesView extends TextFileView {
       want.length !== this.slots.length;
     if (!atEdge) return;
     // typing in a text box: moving the column would rebuild it under you
-    const ae = document.activeElement as HTMLElement | null;
+    const ae = this.uiDoc.activeElement as HTMLElement | null;
     if (ae && this.stageEl.contains(ae) && (ae.isContentEditable || ae.tagName === "INPUT" || ae.tagName === "TEXTAREA"))
       return this.scheduleColumnCheck(1000);
     this.columnAnchor = this.pan.y + best.wrapper.offsetTop * this.scale;
@@ -3687,7 +3711,7 @@ export class InkPagesView extends TextFileView {
     // the pixels are exactly those of a full redraw.)
     const w = x1 - x0,
       h = y1 - y0;
-    const sc = (this.scratch ??= document.createElement("canvas"));
+    const sc = (this.scratch ??= createEl("canvas"));
     if (sc.width !== W || sc.height !== H) {
       sc.width = W;
       sc.height = H;
@@ -3852,7 +3876,7 @@ export class InkPagesView extends TextFileView {
       sl.bg.style.removeProperty("clip-path");
       return;
     }
-    const next = document.createElement("canvas");
+    const next = createEl("canvas");
     next.className = "ip-sharp ip-sharp-bg";
     const w = r[2] - r[0],
       h = r[3] - r[1];
@@ -3966,7 +3990,7 @@ export class InkPagesView extends TextFileView {
   // ---- low-latency ink layer --------------------------------------------------
   // The page canvases are CSS-scaled, so the system recomposites them on every
   // frame. The stroke in progress is drawn on its own desynchronized canvas
-  // instead. That canvas is position:fixed on document.body, covering only the
+  // instead. That canvas is position:fixed on this.uiDoc.body, covering only the
   // page area: .ip-stage is overflow:hidden, and a clipped or CSS-transformed
   // canvas cannot take the browser's low-latency present path.
   // On pen-up the stroke is committed to the page and only its rectangle is
@@ -3980,18 +4004,18 @@ export class InkPagesView extends TextFileView {
     return Math.min(window.devicePixelRatio || 1, 1.5);
   }
   private mountFastCanvas(cls: string): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
-    const c = document.createElement("canvas");
+    const c = createEl("canvas");
     c.className = cls; // .ip-fastink: fixed, no pointer events (styles.css)
     let ctx: CanvasRenderingContext2D | null = null;
     try {
-      ctx = c.getContext("2d", { desynchronized: true } as any) as CanvasRenderingContext2D | null;
-    } catch (_) {
+      ctx = c.getContext("2d", FAST_2D);
+    } catch {
       /* ignore */
     }
     if (!ctx) ctx = c.getContext("2d");
     if (!ctx) return null;
     ctx.save(); // a clean state to return to (see applyPageTransform)
-    document.body.appendChild(c);
+    this.uiDoc.body.appendChild(c);
     return { canvas: c, ctx };
   }
   // Viewport rect of the page area, or null when this note isn't on screen.
@@ -4045,7 +4069,7 @@ export class InkPagesView extends TextFileView {
     }
     const pc = this.predInk;
     if (pc) {
-      if (!pc.isConnected) document.body.appendChild(pc);
+      if (!pc.isConnected) this.uiDoc.body.appendChild(pc);
       if (this.placeFastCanvas(pc)) {
         this.predCtx.save();
         this.predBox = null;
@@ -4174,7 +4198,10 @@ export class InkPagesView extends TextFileView {
     let dy = vy * ms;
     const cap = 100 * scale; // ~17 mm on A4; stops a bad velocity drawing a spike
     const d = Math.hypot(dx, dy);
-    if (d > cap) (dx *= cap / d), (dy *= cap / d);
+    if (d > cap) {
+      dx *= cap / d;
+      dy *= cap / d;
+    }
     const ctx = this.ensurePred();
     if (!ctx) return;
     this.predClear();
@@ -4524,7 +4551,10 @@ export class InkPagesView extends TextFileView {
           const next: number[][][] = [];
           for (const pp of pieces) {
             const c = cutStroke({ ...s, points: pp }, q[0], q[1], r);
-            if (c) (cut = true), next.push(...c);
+            if (c) {
+              cut = true;
+              next.push(...c);
+            }
             else next.push(pp);
           }
           pieces = next;
@@ -4695,13 +4725,14 @@ export class InkPagesView extends TextFileView {
     const leave = (ev: PointerEvent) => {
       if (ev.pointerType === "pen" && this.activePointerId === null) this.endButtonErase();
     };
-    document.addEventListener("pointermove", watch, true);
-    document.addEventListener("pointerup", watch, true);
-    document.addEventListener("pointerleave", leave, true);
+    const d = this.uiDoc;
+    d.addEventListener("pointermove", watch, true);
+    d.addEventListener("pointerup", watch, true);
+    d.addEventListener("pointerleave", leave, true);
     this.btnEraseOff = () => {
-      document.removeEventListener("pointermove", watch, true);
-      document.removeEventListener("pointerup", watch, true);
-      document.removeEventListener("pointerleave", leave, true);
+      d.removeEventListener("pointermove", watch, true);
+      d.removeEventListener("pointerup", watch, true);
+      d.removeEventListener("pointerleave", leave, true);
     };
   }
   private endButtonErase() {
@@ -4785,9 +4816,8 @@ export class InkPagesView extends TextFileView {
   }
   private ingestSamples(e: PointerEvent) {
     const list: PointerEvent[] =
-      (e as any).getCoalescedEvents && (e as any).getCoalescedEvents().length
-        ? ((e as any).getCoalescedEvents() as PointerEvent[])
-        : [e];
+      e.getCoalescedEvents?.() ?? [];
+    if (!list.length) list.push(e);
     let added = false;
     const now = performance.now();
     this.lastInputAt = now;
@@ -4971,7 +5001,7 @@ export class InkPagesView extends TextFileView {
     // 0.1 px is far below what you can see; keeps files small and saves fast
     const x = Math.round(px * 10) / 10;
     const y = Math.round(py * 10) / 10;
-    let pr = (e as any).pressure;
+    let pr = e.pressure;
     if (!pr || pr <= 0) pr = 0.5;
     pr = Math.round(pr * 100) / 100;
     // drop samples that didn't move (fast pens report several per pixel)
@@ -5137,7 +5167,10 @@ export class InkPagesView extends TextFileView {
         const next: number[][][] = [];
         for (const pts of pieces) {
           const c = cutStroke({ ...s, points: pts }, q[0], q[1], r);
-          if (c) (cut = true), next.push(...c);
+          if (c) {
+              cut = true;
+              next.push(...c);
+            }
           else next.push(pts);
         }
         pieces = next;
@@ -5486,7 +5519,7 @@ export class InkPagesView extends TextFileView {
     if (e.pointerType === "pen") this.plugin.penHelper?.penDown(e.clientX, e.clientY, e.timeStamp);
     try {
       live.setPointerCapture(e.pointerId);
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     // The page can't move while the pen is down, so measure once per stroke.
@@ -5596,7 +5629,7 @@ export class InkPagesView extends TextFileView {
           [ex, ey] = snapAngle(this.shapeStart[0], this.shapeStart[1], ex, ey);
         }
         this.drawShapeLive(ex, ey);
-        (this as any)._shapeEnd = [ex, ey];
+        this.shapeEnd = [ex, ey];
       }
     } else if (this.tool === "select") {
       this.handleSelectMove(x, y);
@@ -5616,7 +5649,7 @@ export class InkPagesView extends TextFileView {
     this.predClear(); // the guess must never outlive the stroke
     try {
       this.liveCanvas.releasePointerCapture(e.pointerId);
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     this.endGesture(e);
@@ -5637,7 +5670,7 @@ export class InkPagesView extends TextFileView {
       this.drawing = false;
     } else if (this.tool === "shape") {
       if (this.drawing && this.shapeStart) {
-        const end = (this as any)._shapeEnd || [x, y];
+        const end = this.shapeEnd || [x, y];
         if (Math.hypot(end[0] - this.shapeStart[0], end[1] - this.shapeStart[1]) > 4) {
           this.commitStroke(p, {
             tool: "pen",
@@ -5651,7 +5684,7 @@ export class InkPagesView extends TextFileView {
       }
       this.drawing = false;
       this.shapeStart = null;
-      (this as any)._shapeEnd = null;
+      this.shapeEnd = null;
     } else if (this.tool === "select") {
       this.handleSelectUp(x, y);
     } else {
@@ -5761,7 +5794,7 @@ export class InkPagesView extends TextFileView {
       this.statsEl = (f as HTMLElement).createDiv({ cls: "ip-stats" });
     }
     const secs = Math.max(0.001, ((s.t1 || performance.now()) - s.t0) / 1000);
-    const attrs = (this.fastCtx as any)?.getContextAttributes?.();
+    const attrs = this.fastCtx?.getContextAttributes?.();
     const mode = this.plugin.settings.fastInk === false ? "page layer" : attrs?.desynchronized ? "low-latency ✓" : "fast layer (no desync)";
     const ev = s.raw + s.move;
     this.statsEl.setText(
@@ -5866,7 +5899,7 @@ export class InkPagesView extends TextFileView {
     el.style.left = tb.x + "px";
     el.style.top = tb.y + "px";
     if (!tb.link) el.style.width = tb.w + "px";
-    const body = el.querySelector(".ip-text-body, .ip-linkchip") as HTMLElement | null;
+    const body = el.querySelector<HTMLElement>(".ip-text-body, .ip-linkchip");
     if (body) body.style.fontSize = tb.size + "px";
   }
   // Re-render the text boxes (and their tag markers) if p is on screen.
@@ -6427,7 +6460,7 @@ export class InkPagesView extends TextFileView {
     const p = this.pageRef;
     if (!p || !this.hasSel()) return;
     const clones = this.selection.map((s) => {
-      const c: Stroke = JSON.parse(JSON.stringify(s));
+      const c = copyOf(s);
       delete c.cid; // the copy isn't part of the tagged clip
       c.points = c.points.map((pt) => [pt[0] + 36, pt[1] + 36, pt[2] ?? 0.5]);
       return c;
@@ -6435,7 +6468,7 @@ export class InkPagesView extends TextFileView {
     for (const c of clones) insertStroke(p, c);
     const texts = p.texts || (p.texts = []);
     const tClones = this.selTexts.map((tb) => {
-      const c: TextBox = JSON.parse(JSON.stringify(tb));
+      const c = copyOf(tb);
       c.id = uid();
       delete c.tags; // like strokes: the copy isn't tagged
       c.x += 36;
@@ -6473,7 +6506,7 @@ export class InkPagesView extends TextFileView {
   hasSelection() {
     return this.hasSel();
   }
-  private clipSummary(c: { strokes: any[]; texts: any[] }) {
+  private clipSummary(c: { strokes: unknown[]; texts: unknown[] }) {
     const parts: string[] = [];
     if (c.strokes.length) parts.push(`${c.strokes.length} stroke${c.strokes.length > 1 ? "s" : ""}`);
     if (c.texts.length) parts.push(`${c.texts.length} text box${c.texts.length > 1 ? "es" : ""}`);
@@ -6501,13 +6534,13 @@ export class InkPagesView extends TextFileView {
   copySelection() {
     if (!this.hasSel()) return;
     const strokes = this.selection.map((s) => {
-      const c: Stroke = JSON.parse(JSON.stringify(s));
+      const c = copyOf(s);
       delete c.cid;
       delete c.layer;
       return c;
     });
     const texts = this.selTexts.map((tb) => {
-      const c: TextBox = JSON.parse(JSON.stringify(tb));
+      const c = copyOf(tb);
       delete c.tags;
       return c;
     });
@@ -6527,8 +6560,8 @@ export class InkPagesView extends TextFileView {
     const clip = this.plugin.inkClipboard;
     const p = this.pageRef;
     if (!clip || !p) return;
-    const strokes: Stroke[] = JSON.parse(JSON.stringify(clip.strokes));
-    const texts: TextBox[] = JSON.parse(JSON.stringify(clip.texts));
+    const strokes = copyOf(clip.strokes);
+    const texts = copyOf(clip.texts);
     for (const t of texts) t.id = uid();
     const layer = this.activeLayer(p);
     if (p.layers && p.layers.length > 1) {
@@ -6727,7 +6760,7 @@ export class InkPagesView extends TextFileView {
     try {
       const f = await this.getCompanionFile(false);
       if (f) {
-        const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
+        const fm: Obj | undefined = this.app.metadataCache.getFileCache(f)?.frontmatter;
         if (fm) {
           const raw: unknown[] = Array.isArray(fm.tags)
             ? fm.tags
@@ -6738,7 +6771,7 @@ export class InkPagesView extends TextFileView {
             : [];
           const now = Date.now();
           for (const [k, at] of this.removedTags) if (now - at > 20000) this.removedTags.delete(k);
-          this.nb.tags = [...new Set(raw.map((t) => String(t).replace(/^#/, "").trim()).filter(Boolean))].filter(
+          this.nb.tags = [...new Set(raw.map((t) => plain(t).replace(/^#/, "").trim()).filter(Boolean))].filter(
             (t) => !this.removedTags.has(t.toLowerCase())
           );
           const props: Record<string, string> = {};
@@ -6842,22 +6875,10 @@ export class InkPagesView extends TextFileView {
   }
   private openTagSearch(tag: string) {
     try {
-      const gs = (this.app as any).internalPlugins?.getPluginById?.(
-        "global-search"
-      );
-      gs?.instance?.openGlobalSearch?.(`tag:#${tag}`);
-    } catch (_e) {
+      corePlugin(this.app, "global-search")?.openGlobalSearch?.(`tag:#${tag}`);
+    } catch {
       new Notice(`Search for #${tag}`);
     }
-  }
-  private sanitizeTag(raw: string): string {
-    return raw
-      .trim()
-      .replace(/^#+/, "")
-      .replace(/\s+/g, "-")
-      .replace(/[^\p{L}\p{N}_/\-]/gu, "")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "");
   }
   private async addTagFlow() {
     const raw = await captureHandwrittenText(this.app, this.plugin, {
@@ -6865,7 +6886,7 @@ export class InkPagesView extends TextFileView {
       applyLabel: "Add tag",
     });
     if (!raw) return;
-    const tag = this.sanitizeTag(raw);
+    const tag = sanitizeTag(raw);
     if (!tag) {
       new Notice("That didn't produce a valid tag.");
       return;
@@ -6875,8 +6896,8 @@ export class InkPagesView extends TextFileView {
       new Notice("Save the notebook first, then add tags.");
       return;
     }
-    await this.app.fileManager.processFrontMatter(f, (fm) => {
-      const arr = Array.isArray(fm.tags) ? fm.tags.slice() : fm.tags ? [fm.tags] : [];
+    await this.app.fileManager.processFrontMatter(f, (fm: Obj) => {
+      const arr: unknown[] = Array.isArray(fm.tags) ? fm.tags.slice() : fm.tags ? [fm.tags] : [];
       if (!arr.includes(tag)) arr.push(tag);
       fm.tags = arr;
     });
@@ -6905,7 +6926,7 @@ export class InkPagesView extends TextFileView {
   // list, a date, a checkbox… Returns the value as the chip shows it.
   private async writeProp(f: TFile, key: string, raw: string): Promise<string> {
     const v = typedValue(raw, obsidianPropType(this.app, key));
-    await this.app.fileManager.processFrontMatter(f, (fm) => {
+    await this.app.fileManager.processFrontMatter(f, (fm: Obj) => {
       fm[key] = v;
     });
     const shown = propText(v);
@@ -6917,7 +6938,7 @@ export class InkPagesView extends TextFileView {
   private async editPropFlow(key: string) {
     const f = await this.getCompanionFile(false);
     if (!f) return;
-    const cur = this.app.metadataCache.getFileCache(f)?.frontmatter?.[key];
+    const cur: unknown = this.app.metadataCache.getFileCache(f)?.frontmatter?.[key];
     const r = await editProperty(this.app, this.plugin, {
       key,
       value: propText(cur === true ? "true" : cur === false ? "false" : cur),
@@ -6943,17 +6964,17 @@ export class InkPagesView extends TextFileView {
     );
   }
   private async removeTag(tag: string) {
-    const same = (t: unknown) => String(t).replace(/^#/, "").trim().toLowerCase() === tag.toLowerCase();
+    const same = (t: unknown) => plain(t).replace(/^#/, "").trim().toLowerCase() === tag.toLowerCase();
     // gone from here at once, and kept out until Obsidian has re-read the note
     this.nb.tags = (this.nb.tags ?? []).filter((t) => !same(t));
     this.removedTags.set(tag.toLowerCase(), Date.now());
     this.refreshMeta();
     const f = await this.getCompanionFile(false);
     if (f)
-      await this.app.fileManager.processFrontMatter(f, (fm) => {
+      await this.app.fileManager.processFrontMatter(f, (fm: Obj) => {
         // a list, or one line ("tags: a, b" / "tags: a b")
         if (Array.isArray(fm.tags)) fm.tags = fm.tags.filter((t: unknown) => !same(t));
-        else if (typeof fm.tags === "string") fm.tags = fm.tags.split(/[,\s]+/).filter((t: string) => t && !same(t));
+        else if (typeof fm.tags === "string") fm.tags = fm.tags.split(/[,\s]+/).filter((t) => t && !same(t));
         for (const k of ["tag", "Tags"]) {
           if (Array.isArray(fm[k])) fm[k] = fm[k].filter((t: unknown) => !same(t));
           else if (typeof fm[k] === "string" && same(fm[k])) delete fm[k];
@@ -6967,7 +6988,7 @@ export class InkPagesView extends TextFileView {
   private async removeProp(key: string) {
     const f = await this.getCompanionFile(false);
     if (f)
-      await this.app.fileManager.processFrontMatter(f, (fm) => {
+      await this.app.fileManager.processFrontMatter(f, (fm: Obj) => {
         delete fm[key];
       });
     if (this.nb.props) delete this.nb.props[key];
@@ -7075,9 +7096,7 @@ export class InkPagesView extends TextFileView {
     try {
       const f = this.app.vault.getAbstractFileByPath(path);
       if (f instanceof TFile) {
-        const fm: any = this.app.fileManager;
-        if (fm.trashFile) await fm.trashFile(f);
-        else await this.app.vault.trash(f, true);
+        await trashFile(this.app, f);
       }
     } catch (e) {
       console.error("InkPages: could not remove", path, e);
@@ -7244,9 +7263,9 @@ export class InkPagesView extends TextFileView {
     // just one text box: the same as its own 🔗 button (link added at the end)
     if (!sel.length && texts.length === 1) {
       const tb = texts[0];
-      const body = this.textEls.get(tb)?.querySelector(".ip-text-body") as HTMLElement | null;
+      const body = this.textEls.get(tb)?.querySelector<HTMLElement>(".ip-text-body");
       this.clearSelection();
-      await this.linkTextFlow(p, tb, "", body ?? document.createElement("div"));
+      await this.linkTextFlow(p, tb, "", body ?? createDiv());
       this.refreshTexts(p);
       return;
     }
@@ -7323,7 +7342,7 @@ export class InkPagesView extends TextFileView {
         const hit = this.app.metadataCache.getFirstLinkpathDest(name, this.file.path);
         if (hit instanceof TFile) note = hit;
         else {
-          const parent = (this.app.fileManager as any).getNewFileParent?.(this.file.path)?.path ?? "";
+          const parent = this.app.fileManager.getNewFileParent(this.file.path)?.path ?? "";
           note = await ensureNote(this.app, normalizePath(`${parent && parent !== "/" ? parent + "/" : ""}${name}.md`));
         }
       }
@@ -7357,9 +7376,9 @@ export class InkPagesView extends TextFileView {
       new Notice(`Sent to ${note.basename}.`);
     };
     if (ask.what === "picture") return void (await send());
-    this.ocrAllowed(async () => {
+    this.ocrAllowed(() => void (async () => {
       new Notice("Reading the handwriting…");
-      let text = "";
+      let text: string;
       try {
         text = await recognizeStrokes(strokes, this.ocrLang());
       } catch (e) {
@@ -7376,7 +7395,7 @@ export class InkPagesView extends TextFileView {
         return;
       }
       await send(text);
-    });
+    })());
   }
   private async addClipLink(p: Page, c: Clip) {
     const target = await this.pickLink("Add a link to this selection…");
@@ -7444,7 +7463,7 @@ export class InkPagesView extends TextFileView {
     try {
       await navigator.clipboard.writeText(text);
       new Notice(`${what} copied — paste it into any note.`);
-    } catch (_) {
+    } catch {
       new Notice(text, 15000);
     }
   }
@@ -7472,9 +7491,9 @@ export class InkPagesView extends TextFileView {
   }
   // Obsidian passes a link's "#…" part here: [[Notebook.ink#p=<id>]],
   // [[Notebook.ink#c=<clip id>]] or [[Notebook.ink#page=3]].
-  setEphemeralState(state: any): void {
+  setEphemeralState(state: unknown): void {
     super.setEphemeralState(state);
-    const sub = state && typeof state.subpath === "string" ? state.subpath : "";
+    const sub = isObj(state) ? plain(state.subpath) : "";
     if (!sub) return;
     const j = parseSubpath(sub);
     if (j.pageId || j.clipId || j.pageNum) {
@@ -7559,7 +7578,7 @@ export class InkPagesView extends TextFileView {
       if (!(await this.app.vault.adapter.exists(sub))) {
         try {
           await this.app.vault.createFolder(sub);
-        } catch (_) {
+        } catch {
           /* ignore */
         }
       }
@@ -7579,7 +7598,7 @@ export class InkPagesView extends TextFileView {
     const bw = bb[2] - bb[0] + pad * 2;
     const bh = bb[3] - bb[1] + pad * 2;
     const k = Math.min(1, 700 / Math.max(bw, bh));
-    const cv = document.createElement("canvas");
+    const cv = createEl("canvas");
     cv.width = Math.max(8, Math.round(bw * k));
     cv.height = Math.max(8, Math.round(bh * k));
     const ctx = cv.getContext("2d");
@@ -7588,9 +7607,8 @@ export class InkPagesView extends TextFileView {
     ctx.scale(k, k);
     ctx.translate(pad - bb[0], pad - bb[1]);
     for (const s of strokes) drawStroke(ctx, s);
-    const png: ArrayBuffer | null = await new Promise((res) =>
-      cv.toBlob((b) => (b ? b.arrayBuffer().then(res, () => res(null)) : res(null)), "image/png")
-    );
+    const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, "image/png"));
+    const png = blob ? await blob.arrayBuffer().catch((): null => null) : null;
     if (!png) return false;
     const folder = this.clipFolder();
     await this.ensureFolder(folder);
@@ -7800,12 +7818,13 @@ export class InkPagesView extends TextFileView {
   // Change a text box's style (one undo step), keeping the caret if typing.
   private styleTextBox(p: Page, tb: TextBox, patch: Partial<TextBox>) {
     const keys = Object.keys(patch) as (keyof TextBox)[];
-    const before: any = {};
+    const box = tb as unknown as Obj; // (its fields by name)
+    const before: Obj = {};
     for (const k of keys) before[k] = tb[k];
-    const set = (v: any) => {
+    const set = (v: Obj) => {
       for (const k of keys) {
-        if (v[k] === undefined) delete (tb as any)[k];
-        else (tb as any)[k] = v[k];
+        if (v[k] === undefined) delete box[k];
+        else box[k] = v[k];
       }
       const el = this.textEls.get(tb);
       const body = el?.querySelector<HTMLElement>(".ip-text-body");
@@ -7889,7 +7908,7 @@ export class InkPagesView extends TextFileView {
       e.stopPropagation();
       try {
         handle.setPointerCapture(e.pointerId);
-      } catch (_) {
+      } catch {
         /* ignore */
       }
       const sx = e.clientX;
@@ -7915,7 +7934,7 @@ export class InkPagesView extends TextFileView {
         handle.removeEventListener("pointerup", up);
         try {
           handle.releasePointerCapture(ev.pointerId);
-        } catch (_) {
+        } catch {
           /* ignore */
         }
         this.markDirty();
@@ -7958,9 +7977,7 @@ export class InkPagesView extends TextFileView {
     this.renderTextLayer(p);
     this.markDirty();
     window.setTimeout(() => {
-      const el = this.textLayer?.querySelector(
-        ".ip-text:last-child .ip-text-body"
-      ) as HTMLElement | null;
+      const el = this.textLayer?.querySelector<HTMLElement>(".ip-text:last-child .ip-text-body");
       el?.focus();
     }, 0);
   }
@@ -7970,7 +7987,7 @@ export class InkPagesView extends TextFileView {
   // keepFocused: a re-render (which a keyboard opening can cause) keeps the
   // box being typed in
   private sweepEmptyTexts(keepFocused = false) {
-    const focused = keepFocused ? document.activeElement : null;
+    const focused = keepFocused ? this.uiDoc.activeElement : null;
     const gone = new Set<UndoCmd>();
     for (const p of this.nb.pages) {
       const texts = p.texts;
@@ -8179,11 +8196,12 @@ export class InkPagesView extends TextFileView {
       `To read handwriting, InkPages sends the pen strokes (their points, not a picture of the page) to ${recognizerName()}'s ` +
         "handwriting recognizer over the internet. You can turn it off again, or change recognizer, in Settings → InkPages.",
       "Turn on",
-      async () => {
-        this.plugin.settings.onlineOCR = true;
-        await this.plugin.saveSettings();
-        then();
-      }
+      () =>
+        void (async () => {
+          this.plugin.settings.onlineOCR = true;
+          await this.plugin.saveSettings();
+          then();
+        })()
     ).open();
   }
   private ocrLang() {
@@ -8218,9 +8236,9 @@ export class InkPagesView extends TextFileView {
       new Notice("Select some handwriting first (pen strokes).");
       return;
     }
-    this.ocrAllowed(async () => {
+    this.ocrAllowed(() => void (async () => {
       new Notice("Reading the handwriting…");
-      let text = "";
+      let text: string;
       try {
         text = await recognizeStrokes(strokes, this.ocrLang());
       } catch (e) {
@@ -8289,7 +8307,7 @@ export class InkPagesView extends TextFileView {
             }
           : undefined
       ).open();
-    });
+    })());
   }
   // Add recognised text to the end of the notebook's note (Notebook.md),
   // with a link back to the page it was read from. The note's generated
@@ -8322,7 +8340,7 @@ export class InkPagesView extends TextFileView {
       new Notice("There is no handwriting on this page.");
       return;
     }
-    this.ocrAllowed(async () => {
+    this.ocrAllowed(() => void (async () => {
       let text = p.ocr && !pageOcrStale(p) ? p.ocr.text : null;
       if (text === null) {
         new Notice(`Reading page ${i + 1}…`);
@@ -8351,7 +8369,7 @@ export class InkPagesView extends TextFileView {
           },
         ]
       ).open();
-    });
+    })());
   }
   // Every page whose handwriting changed since it was last read.
   notebookToText() {
@@ -8360,14 +8378,14 @@ export class InkPagesView extends TextFileView {
       new Notice("All handwriting in this notebook is already read.");
       return;
     }
-    this.ocrAllowed(async () => {
+    this.ocrAllowed(() => void (async () => {
       const note = new Notice(`Reading handwriting: 0 / ${todo.length} pages…`, 0);
       let ok = 0, failed = 0;
       for (const p of todo) {
         try {
           await this.readPage(p);
           ok++;
-        } catch (_) {
+        } catch {
           failed++;
           if (failed >= 2 && !ok) break; // offline: stop early
         }
@@ -8376,7 +8394,7 @@ export class InkPagesView extends TextFileView {
       note.hide?.();
       this.markDirty();
       new Notice(failed ? `Read ${ok} page(s); ${failed} failed (offline?).` : `Read ${ok} page(s). Search finds them now.`);
-    });
+    })());
   }
   // Settings → "Keep handwriting searchable": a page is read again a little
   // while after you stop writing on it.
@@ -8388,7 +8406,7 @@ export class InkPagesView extends TextFileView {
     window.clearTimeout(this.autoOcrTimer);
     const p = this.pageRef;
     if (!p) return;
-    this.autoOcrTimer = window.setTimeout(async () => {
+    this.autoOcrTimer = window.setTimeout(() => void (async () => {
       if (this.autoOcrBusy || this.activePointerId !== null) return this.scheduleAutoOcr();
       if (!pageHasWriting(p) || !pageOcrStale(p)) return;
       this.autoOcrBusy = true;
@@ -8400,12 +8418,12 @@ export class InkPagesView extends TextFileView {
         } finally {
           this.inkUnchanged = false;
         }
-      } catch (_) {
+      } catch {
         /* offline: try again after the next change */
       } finally {
         this.autoOcrBusy = false;
       }
-    }, this.autoOcrDelay);
+    })(), this.autoOcrDelay);
   }
   autoOcrDelay = 8000;
 
@@ -8430,7 +8448,7 @@ export class InkPagesView extends TextFileView {
         const after = JSON.stringify(t);
         const set = (json: string) => {
           const v = JSON.parse(json) as TableObj;
-          for (const k of Object.keys(t)) delete (t as any)[k];
+          for (const k of Object.keys(t)) delete (t as unknown as Obj)[k];
           Object.assign(t, v);
           redraw();
         };
@@ -8499,7 +8517,7 @@ export class InkPagesView extends TextFileView {
     img.draggable = false;
     try {
       img.src = this.app.vault.adapter.getResourcePath(normalizePath(im.path));
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     this.placeCroppedImg(el, img, im);
@@ -8528,7 +8546,7 @@ export class InkPagesView extends TextFileView {
       e.stopPropagation();
       try {
         handle.setPointerCapture(e.pointerId);
-      } catch (_) {
+      } catch {
         /* ignore */
       }
       const sx = e.clientX;
@@ -8559,7 +8577,7 @@ export class InkPagesView extends TextFileView {
         handle.removeEventListener("pointerup", up);
         try {
           handle.releasePointerCapture(ev.pointerId);
-        } catch (_) {
+        } catch {
           /* ignore */
         }
         this.markDirty();
@@ -8587,7 +8605,7 @@ export class InkPagesView extends TextFileView {
     let src = "";
     try {
       src = this.app.vault.adapter.getResourcePath(normalizePath(im.path));
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     new CropModal(this.app, src, im.crop, (c) => {
@@ -8632,12 +8650,12 @@ export class InkPagesView extends TextFileView {
   // camera: a photo taken now (the camera opens where the device has one;
   // elsewhere it's the usual file picker), made smaller for the vault
   private insertImageFlow(camera = false) {
-    const input = document.createElement("input");
+    const input = createEl("input");
     input.type = "file";
     input.accept = "image/*";
     if (camera) input.setAttribute("capture", "environment");
     input.hide();
-    input.addEventListener("change", async () => {
+    input.addEventListener("change", () => void (async () => {
       const file = input.files && input.files[0];
       input.remove();
       if (!file) return;
@@ -8686,8 +8704,8 @@ export class InkPagesView extends TextFileView {
         console.error("InkPages: image insert failed", e);
         new Notice("Could not add image — see console.");
       }
-    });
-    document.body.appendChild(input);
+    })());
+    this.uiDoc.body.appendChild(input);
     input.click();
   }
   // maxSide > 0: a bigger picture is scaled down to that and saved as JPEG
@@ -8713,7 +8731,7 @@ export class InkPagesView extends TextFileView {
       const k = maxSide / Math.max(natW, natH);
       outW = Math.round(natW * k);
       outH = Math.round(natH * k);
-      const c = document.createElement("canvas");
+      const c = createEl("canvas");
       c.width = outW;
       c.height = outH;
       c.getContext("2d").drawImage(imgEl, 0, 0, outW, outH);
@@ -8726,7 +8744,7 @@ export class InkPagesView extends TextFileView {
     // pdf-lib can only embed PNG/JPEG, so re-encode anything else to PNG.
     if (ext !== "png" && ext !== "jpg" && ext !== "jpeg") {
       if (imgEl) {
-        const c = document.createElement("canvas");
+        const c = createEl("canvas");
         c.width = natW || 800;
         c.height = natH || 600;
         c.getContext("2d").drawImage(imgEl, 0, 0);
@@ -8767,7 +8785,7 @@ export class InkPagesView extends TextFileView {
       const np = normalizePath(path);
       if (await this.app.vault.adapter.exists(np))
         return await this.app.vault.adapter.readBinary(np);
-    } catch (_) {
+    } catch {
       /* ignore */
     }
     return null;
@@ -8797,7 +8815,7 @@ export class InkPagesView extends TextFileView {
     const p = this.pageRef;
     if (!b || !p) return;
     const ls = pageLayers(p);
-    const badge = b.querySelector(".ip-sidebtn-badge") as HTMLElement | null;
+    const badge = b.querySelector<HTMLElement>(".ip-sidebtn-badge");
     const multi = ls.length > 1;
     const l = this.activeLayer(p);
     if (badge) {
@@ -8810,11 +8828,13 @@ export class InkPagesView extends TextFileView {
     if (this.layersEl) this.closeLayers();
     else this.openLayers();
   }
+  private layersDoc: Document | null = null;
   private closeLayers() {
     this.layersEl?.remove();
     this.layersEl = null;
     this.layersBtn?.removeClass("ip-active");
-    document.removeEventListener("pointerdown", this.layersOutside, true);
+    this.layersDoc?.removeEventListener("pointerdown", this.layersOutside, true);
+    this.layersDoc = null;
   }
   private openLayers() {
     this.closeLayers();
@@ -8828,7 +8848,8 @@ export class InkPagesView extends TextFileView {
       el.style.left = Math.round(b.right - r.left + 8) + "px";
       el.style.top = Math.max(8, Math.round(b.top - r.top - 40)) + "px";
     }
-    document.addEventListener("pointerdown", this.layersOutside, true);
+    this.layersDoc = this.uiDoc;
+    this.layersDoc.addEventListener("pointerdown", this.layersOutside, true);
     this.renderLayers();
   }
   private layersChanged(p: Page, redraw = true) {
@@ -9590,17 +9611,17 @@ export class InkPagesView extends TextFileView {
       const doc = await this.ensureSourceDoc();
       if (doc) {
         const { renderPdfPage } = await import("./pdfjs");
-        pdfBg = document.createElement("canvas");
+        pdfBg = createEl("canvas");
         try {
           await withTimeout(renderPdfPage(doc, p.pdfPage, pdfBg, width, this.pdfAnnotsShown()), 30000, "thumbnail timed out");
-        } catch (_) {
+        } catch {
           pdfBg = undefined;
         }
       }
     } else if (p.kind === "template" && p.bgImage) {
       await loadVaultImage(this.app, p.bgImage); // so the template image is ready to draw
     }
-    const c = document.createElement("canvas");
+    const c = createEl("canvas");
     this.drawThumb(p, c, width, pdfBg);
     const blob: Blob | null = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
     if (!blob) return null;
@@ -9628,27 +9649,27 @@ export class InkPagesView extends TextFileView {
     const doc = await this.ensureSourceDoc();
     if (!doc) return [];
     const out: OutlineEntry[] = [];
-    const walk = async (items: any[] | null, level: number) => {
+    const walk = async (items: PdfOutline | null, level: number) => {
       for (const it of items || []) {
         let pdfPage = -1;
         try {
-          let dest = it.dest;
-          if (typeof dest === "string") dest = await doc.getDestination(dest);
+          let dest: unknown[] | string | null = it.dest;
+          if (typeof dest === "string") dest = (await doc.getDestination(dest)) as unknown[] | null;
           if (Array.isArray(dest) && dest[0] != null) {
-            const ref = dest[0];
+            const ref = dest[0] as number | Parameters<PdfDoc["getPageIndex"]>[0];
             const idx = typeof ref === "number" ? ref : await doc.getPageIndex(ref);
             pdfPage = idx + 1;
           }
-        } catch (_) {
+        } catch {
           pdfPage = -1;
         }
-        out.push({ title: String(it.title || "").trim() || "Untitled", pdfPage, level });
+        out.push({ title: (it.title || "").trim() || "Untitled", pdfPage, level });
         if (out.length > 2000) return;
-        await walk(it.items, level + 1);
+        await walk(it.items as PdfOutline, level + 1);
       }
     };
     try {
-      await walk(await doc.getOutline(), 0);
+      await walk((await doc.getOutline()), 0);
     } catch (e) {
       console.warn("InkPages: could not read the PDF outline", e);
     }
@@ -9773,8 +9794,8 @@ export class InkPagesView extends TextFileView {
   async importPdfInk(file: TFile | null) {
     const src = this.nb.source;
     const own = !file || (!!src && normalizePath(file.path) === normalizePath(src.path));
-    let doc: any = null;
-    let tmp: any = null;
+    let doc: PdfDoc | null;
+    let tmp: PdfDoc | null = null;
     try {
       if (own) {
         doc = await this.ensureSourceDoc();
@@ -9786,7 +9807,7 @@ export class InkPagesView extends TextFileView {
         tmp = (await withTimeout(loadPdf(bytes), 30000, "opening the PDF timed out")).doc;
         doc = tmp;
       }
-      const n: number = doc.numPages;
+      const n = doc.numPages;
       // PDF page k goes to the notebook page made from PDF page k; a notebook
       // without PDF pages takes them in order.
       const targets: [Page, number][] = [];
@@ -9876,7 +9897,7 @@ export class InkPagesView extends TextFileView {
       };
       const changed = before.size > 0 || flagBefore?.i !== flagAfter?.i;
       if (changed) {
-        const first = before.keys().next().value ?? this.nb.pages[this.current];
+        const first = [...before.keys()][0] ?? this.nb.pages[this.current];
         const apply = (which: Map<Page, Snap>, f: typeof flagBefore) => {
           for (const [p, sn] of which) restore(p, sn);
           setFlag(f);
@@ -9908,7 +9929,7 @@ export class InkPagesView extends TextFileView {
       console.error("InkPages: importing PDF ink failed", e);
       new Notice(`InkPages could not import the PDF's ink: ${errText(e)}`, 10000);
     } finally {
-      if (tmp) void Promise.resolve(tmp.destroy?.()).catch(() => {});
+      void tmp?.destroy().catch(() => {});
     }
   }
 
@@ -9919,9 +9940,9 @@ export class InkPagesView extends TextFileView {
     const src = this.nb.source;
     if (this.inkCheckDone || !src?.annotsImported || !src.annotsMtime) return;
     this.inkCheckDone = true;
-    const st = await this.app.vault.adapter.stat(normalizePath(src.path)).catch(() => null);
+    const st = await this.app.vault.adapter.stat(normalizePath(src.path)).catch((): null => null);
     if (!st || st.mtime <= src.annotsMtime + 2000) return;
-    const frag = document.createDocumentFragment();
+    const frag = createFragment();
     frag.createSpan({
       text: "This notebook's PDF changed since its ink was imported (written on in NeoReader?). New ink in it stays hidden until you import it. ",
     });
@@ -10158,31 +10179,11 @@ class ConfirmModal extends Modal {
   }
 }
 
-class NoteLinkModal extends FuzzySuggestModal<TFile> {
-  constructor(
-    app: App,
-    private files: TFile[],
-    private onPick: (f: TFile) => void
-  ) {
-    super(app);
-    this.setPlaceholder("Link to which note?");
-  }
-  getItems(): TFile[] {
-    return this.files;
-  }
-  getItemText(f: TFile): string {
-    return f.path;
-  }
-  onChooseItem(f: TFile): void {
-    this.onPick(f);
-  }
-}
-
 // True if a canvas is (almost) entirely white/transparent. Samples a tiny
 // downscaled copy so it's cheap even for a full page.
 function isCanvasBlank(c: HTMLCanvasElement): boolean {
   try {
-    const s = document.createElement("canvas");
+    const s = createEl("canvas");
     s.width = 64;
     s.height = 90;
     const x = s.getContext("2d");
@@ -10194,7 +10195,7 @@ function isCanvasBlank(c: HTMLCanvasElement): boolean {
       if (d[i] < 245 || d[i + 1] < 245 || d[i + 2] < 245) return false;
     }
     return true;
-  } catch (_) {
+  } catch {
     return false;
   }
 }

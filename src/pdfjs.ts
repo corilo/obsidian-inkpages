@@ -7,11 +7,14 @@
 import { App } from "obsidian";
 import workerSource from "inkpages-pdf-worker";
 import { PDFDocument } from "pdf-lib";
-// Use the "legacy" build: it is a classic (UMD) script, so its worker can run
-// as a classic Web Worker — important for the Android WebView on Boox.
-import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.js";
+// The "legacy" build: made for older browsers, which matters for the Android
+// WebView on Boox. The build (scripts/pdf-worker-plugin.mjs) turns its worker
+// into a classic script.
+import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import { errText } from "./util";
 
-const pdfjs: any = pdfjsLib as any;
+export type PdfDoc = PDFDocumentProxy;
 
 let workerInitialised = false;
 let workerInitError: string | null = null;
@@ -25,13 +28,13 @@ export async function initPdfWorker(_app?: App, _manifestDir?: string) {
     pdfjs.GlobalWorkerOptions.workerSrc = URL.createObjectURL(blob);
     workerInitialised = true;
   } catch (e) {
-    workerInitError = `could not start the PDF reader: ${e instanceof Error ? e.message : String(e)}`;
-    throw new Error(workerInitError);
+    workerInitError = `could not start the PDF reader: ${errText(e)}`;
+    throw new Error(workerInitError, { cause: e });
   }
 }
 
 export interface LoadedPdf {
-  doc: any;
+  doc: PdfDoc;
   numPages: number;
   // the PDF was damaged and was rebuilt (in memory) before opening
   repaired?: boolean;
@@ -67,8 +70,8 @@ export function pdfBytesProblem(bytes: ArrayBuffer): string | null {
 }
 
 function isStructureError(e: unknown) {
-  const name = (e as any)?.name || "";
-  const msg = (e as any)?.message || String(e);
+  const name = e instanceof Error ? e.name : "";
+  const msg = e instanceof Error ? e.message : errText(e);
   return /InvalidPDF|FormatError|XRef|MissingPDF/i.test(name) || /Invalid PDF|xref|startxref|bad XRef/i.test(msg);
 }
 
@@ -91,12 +94,12 @@ export async function loadPdf(bytes: ArrayBuffer): Promise<LoadedPdf> {
         const out = await fixed.save({ useObjectStreams: false });
         const r = await openPdf(out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer);
         return { ...r, repaired: true };
-      } catch (_) {
+      } catch {
         /* fall through to the original error */
       }
     }
-    const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
-    throw new Error(problem ? `${msg} — ${problem}` : msg);
+    const msg = e instanceof Error ? `${e.name}: ${e.message}` : errText(e);
+    throw new Error(problem ? `${msg} — ${problem}` : msg, { cause: e });
   }
 }
 
@@ -123,7 +126,7 @@ export interface RenderedPageInfo {
 }
 
 export async function renderPdfPage(
-  doc: any,
+  doc: PdfDoc,
   pageNumber: number,
   canvas: HTMLCanvasElement,
   targetWidth: number,
@@ -153,7 +156,7 @@ export async function renderPdfPage(
 // rendered `pageW` wide, at `k` canvas pixels per page pixel. For sharp PDF
 // text when zoomed in: the whole page at that resolution would be huge.
 export async function renderPdfRegion(
-  doc: any,
+  doc: PdfDoc,
   pageNumber: number,
   canvas: HTMLCanvasElement,
   pageW: number,
@@ -178,7 +181,7 @@ export async function renderPdfRegion(
 }
 
 export async function getPageSize(
-  doc: any,
+  doc: PdfDoc,
   pageNumber: number
 ): Promise<{ pdfWidth: number; pdfHeight: number }> {
   const page = await doc.getPage(pageNumber);

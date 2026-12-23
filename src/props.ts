@@ -3,36 +3,41 @@
 // knows for that property (Settings → Properties), so the Properties panel,
 // Dataview and search read it as a number, a list, a date…
 import { App } from "obsidian";
+import { internals } from "./internals";
+import { isObj, plain } from "./util";
 
 export type PropType = "text" | "multitext" | "number" | "checkbox" | "date" | "datetime" | "tags" | "aliases";
 
 // The type Obsidian has for this property name, if any (internal API, checked).
 export function obsidianPropType(app: App, key: string): PropType | null {
   try {
-    const m = (app as any).metadataTypeManager;
+    const m = internals(app).metadataTypeManager;
     if (!m) return null;
     // The API isn't public and has changed between versions: 1.4–1.8 had
     // getAssignedType / .type, 1.9+ (checked on 1.15) has getAssignedWidget /
     // .widget. Try each; the first string wins.
     const k = key.toLowerCase();
-    const info = (x: any) => (x && typeof x === "object" ? x.widget ?? x.type : undefined);
-    const tries = [
+    const info = (x: unknown) => (isObj(x) ? x.widget ?? x.type : undefined);
+    const tries: (() => unknown)[] = [
       () => m.getAssignedWidget?.(k),
       () => m.getAssignedType?.(k),
       () => info(m.getPropertyInfo?.(k)),
       () => info(m.properties?.[k]),
-      () => m.getTypeInfo?.(k, false)?.expected?.type,
+      () => {
+        const i = m.getTypeInfo?.(k, false);
+        return isObj(i) ? info(i.expected) : undefined;
+      },
     ];
     for (const t of tries) {
       try {
         const v = t();
         if (typeof v === "string" && v) return v as PropType;
-      } catch (_) {
+      } catch {
         /* next */
       }
     }
     return null;
-  } catch (_) {
+  } catch {
     return null;
   }
 }
@@ -105,6 +110,5 @@ export function propText(v: unknown): string {
   if (v === true) return "✓";
   if (v === false) return "✗";
   if (v == null) return "";
-  if (typeof v === "object") return JSON.stringify(v);
-  return String(v);
+  return typeof v === "object" ? JSON.stringify(v) : plain(v);
 }

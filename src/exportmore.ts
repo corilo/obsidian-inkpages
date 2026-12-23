@@ -90,7 +90,7 @@ export async function pdfPagesToPng(
   const { doc } = await loadPdf(ab);
   try {
     for (let i = 0; i < doc.numPages; i++) {
-      let cv = document.createElement("canvas");
+      let cv = createEl("canvas");
       await renderPdfPage(doc, i + 1, cv, Math.max(16, Math.round(widths[i] ?? widths[0] ?? 1240)), true);
       if (crop) {
         const k = cv.width / crop.pageW;
@@ -99,15 +99,14 @@ export async function pdfPagesToPng(
           sy = Math.max(0, Math.floor(y0));
         const sw = Math.max(1, Math.min(cv.width, Math.ceil(x1)) - sx),
           sh = Math.max(1, Math.min(cv.height, Math.ceil(y1)) - sy);
-        const c2 = document.createElement("canvas");
+        const c2 = createEl("canvas");
         c2.width = sw;
         c2.height = sh;
         c2.getContext("2d").drawImage(cv, sx, sy, sw, sh, 0, 0, sw, sh);
         cv = c2;
       }
-      const png: ArrayBuffer | null = await new Promise((res) =>
-        cv.toBlob((b) => (b ? b.arrayBuffer().then(res, () => res(null)) : res(null)), "image/png")
-      );
+      const blob = await new Promise<Blob | null>((res) => cv.toBlob(res, "image/png"));
+      const png = blob ? await blob.arrayBuffer().catch((): null => null) : null;
       cv.width = cv.height = 0;
       if (!png) throw new Error(`page ${i + 1} could not be drawn as a picture`);
       await each(i, png);
@@ -115,7 +114,7 @@ export async function pdfPagesToPng(
   } finally {
     try {
       await doc.destroy();
-    } catch (_) {
+    } catch {
       /* gone */
     }
   }
@@ -162,14 +161,14 @@ export async function shareFile(app: App, f: TFile): Promise<{ ok: boolean; how:
   const sh = w.Capacitor?.Plugins?.Share;
   if (sh && typeof sh.share === "function") {
     const uri = fullUri(app.vault.adapter, f.path);
-    const fs = w.Capacitor?.Plugins?.Filesystem;
+    const files = w.Capacitor?.Plugins?.Filesystem;
     const tries: (() => Promise<string | null>)[] = [
       async () => uri,
       async () => {
-        if (!uri || !fs?.copy || !fs.getUri) return null;
+        if (!uri || !files?.copy || !files.getUri) return null;
         const tmp = `inkpages-share/${f.name}`;
-        await fs.copy({ from: uri, to: tmp, toDirectory: "CACHE" });
-        return (await fs.getUri({ path: tmp, directory: "CACHE" })).uri;
+        await files.copy({ from: uri, to: tmp, toDirectory: "CACHE" });
+        return (await files.getUri({ path: tmp, directory: "CACHE" })).uri;
       },
     ];
     for (const t of tries) {

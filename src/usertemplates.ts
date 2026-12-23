@@ -27,7 +27,7 @@ export function loadVaultImage(app: App, path: string): Promise<HTMLImageElement
   const hit = cache.get(key);
   if (hit) return Promise.resolve(hit);
   const inflight = pending.get(key);
-  if (inflight) return inflight;
+  if (inflight !== undefined) return inflight;
   const pr = (async () => {
     try {
       if (!(await app.vault.adapter.exists(key))) return null;
@@ -90,17 +90,17 @@ async function ensureFolder(app: App, folder: string) {
     if (!(await app.vault.adapter.exists(sub))) {
       try {
         await app.vault.createFolder(sub);
-      } catch (_) {
+      } catch {
         /* created concurrently */
       }
     }
   }
 }
 
-function canvasToPng(c: HTMLCanvasElement): Promise<ArrayBuffer> {
-  return new Promise((res, rej) =>
-    c.toBlob((b) => (b ? b.arrayBuffer().then(res, rej) : rej(new Error("could not encode PNG"))), "image/png")
-  );
+async function canvasToPng(c: HTMLCanvasElement): Promise<ArrayBuffer> {
+  const b = await new Promise<Blob | null>((res) => c.toBlob(res, "image/png"));
+  if (!b) throw new Error("could not encode PNG");
+  return b.arrayBuffer();
 }
 
 async function decode(bytes: ArrayBuffer, mime: string): Promise<HTMLImageElement> {
@@ -132,7 +132,7 @@ async function saveImageTemplate(
   const img = await decode(bytes, mime);
   let out = bytes;
   if (ext !== "png" && ext !== "jpg" && ext !== "jpeg") {
-    const c = document.createElement("canvas");
+    const c = createEl("canvas");
     c.width = img.naturalWidth;
     c.height = img.naturalHeight;
     const ctx = c.getContext("2d");
@@ -177,7 +177,7 @@ async function pdfPageTemplate(
     if (picked == null) return null;
     n = picked;
   }
-  const c = document.createElement("canvas");
+  const c = createEl("canvas");
   // 1.5x the page pixel width: crisp when zoomed, still light on memory
   await withTimeout(renderPdfPage(doc.doc, n, c, 1860), 30000, "rendering the PDF page timed out");
   const png = await canvasToPng(c);
@@ -192,11 +192,11 @@ async function pdfPageTemplate(
 // From the device: an image, or a PDF (then pick the page).
 export function importTemplateFromDevice(plugin: InkPagesPlugin): Promise<UserTemplate | null> {
   return new Promise((resolve) => {
-    const input = document.createElement("input");
+    const input = createEl("input");
     input.type = "file";
     input.accept = "image/*,application/pdf,.pdf";
     input.hide();
-    input.addEventListener("change", async () => {
+    input.addEventListener("change", () => void (async () => {
       const file = input.files && input.files[0];
       input.remove();
       if (!file) return resolve(null);
@@ -219,8 +219,8 @@ export function importTemplateFromDevice(plugin: InkPagesPlugin): Promise<UserTe
         new Notice(`Could not import that template: ${errText(e)}`, 12000);
         resolve(null);
       }
-    });
-    document.body.appendChild(input);
+    })());
+    activeDocument.body.appendChild(input);
     input.click();
   });
 }
@@ -235,7 +235,7 @@ export function importTemplateFromVault(plugin: InkPagesPlugin): Promise<UserTem
     return Promise.resolve(null);
   }
   return new Promise((resolve) => {
-    new FilePickModal(plugin.app, files, async (f) => {
+    new FilePickModal(plugin.app, files, (f) => void (async () => {
       try {
         const ext = f.extension.toLowerCase();
         if (ext === "pdf") {
@@ -254,7 +254,7 @@ export function importTemplateFromVault(plugin: InkPagesPlugin): Promise<UserTem
         new Notice(`Could not use that file as a template: ${errText(e)}`, 12000);
         resolve(null);
       }
-    }).open();
+    })()).open();
   });
 }
 

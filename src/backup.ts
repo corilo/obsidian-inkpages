@@ -51,7 +51,7 @@ export class Backups {
     if (this.index) return this.index;
     const ad = this.app.vault.adapter;
     try {
-      if (await ad.exists(this.indexPath)) this.index = JSON.parse(await ad.read(this.indexPath));
+      if (await ad.exists(this.indexPath)) this.index = JSON.parse(await ad.read(this.indexPath)) as Record<string, BackupEntry>;
     } catch (e) {
       console.warn("InkPages: backup list unreadable, starting a new one", e);
     }

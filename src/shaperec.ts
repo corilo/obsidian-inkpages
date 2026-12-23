@@ -36,7 +36,10 @@ function rdp(pts: Pt[], eps: number, a = 0, b = pts.length - 1, out: number[] = 
   let mi = -1;
   for (let i = a + 1; i < b; i++) {
     const d = distToSeg(pts[i], pts[a], pts[b]);
-    if (d > md) (md = d), (mi = i);
+    if (d > md) {
+      md = d;
+      mi = i;
+    }
   }
   if (md > eps && mi > 0) {
     rdp(pts, eps, a, mi, out);
@@ -130,7 +133,10 @@ export function recognizeShape(raw: number[][]): RecShape | null {
   let tipD = 0;
   pts.forEach((p, i) => {
     const d = Math.hypot(p[0] - first[0], p[1] - first[1]);
-    if (d > tipD) (tipD = d), (tipI = i);
+    if (d > tipD) {
+      tipD = d;
+      tipI = i;
+    }
   });
   if (tipI > 2 && tipI < pts.length - 3) {
     const tip = pts[tipI];

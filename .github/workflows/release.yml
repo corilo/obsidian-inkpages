@@ -1,0 +1,76 @@
+# Builds the plugin on GitHub, checks that it is byte for byte the main.js in
+# the repository, and attests the release files: proof that they were built
+# from this source (gh attestation verify main.js -R corilo/obsidian-inkpages).
+#
+# Two ways to run it:
+# - Actions → Release → Run workflow: makes the release of manifest.json's
+#   version, with its files and notes. Nothing to upload by hand.
+# - Publish a release by hand: its files are attested and (re)uploaded.
+name: Release
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write # the release and its files
+  id-token: write # to sign the attestation
+  attestations: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Version
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          V=$(node -p 'require("./manifest.json").version')
+          if [ -n "$TAG" ] && [ "$TAG" != "$V" ]; then
+            echo "::error::The release's tag is $TAG but manifest.json says $V. Obsidian needs them to be the same."
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+          git diff --exit-code --stat -- main.js || {
+            echo "::error::main.js in the repository isn't what this source builds. Run npm run build and commit it."
+            exit 1
+          }
+
+      - name: Attest
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
+
+      - name: Release
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          if ! gh release view "$V" > /dev/null 2>&1; then
+            awk -v v="$V" '/^##/{on = index($0, " in v" v " ") > 0; next} on' README.md > notes.md
+            gh release create "$V" --title "$V" --notes-file notes.md --target "$GITHUB_SHA"
+          fi
+          gh release upload "$V" main.js manifest.json styles.css --clobber

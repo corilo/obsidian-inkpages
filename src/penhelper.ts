@@ -15,6 +15,7 @@
 // Everything outside those rectangles (toolbars, menus, other apps) gets the
 // pen as normal, so nothing is ever drawn on top of buttons.
 
+import { localRequest } from "./localhttp";
 import { Platform, requestUrl } from "obsidian";
 
 export const HELPER_PORT = 47291;
@@ -108,8 +109,8 @@ export interface AppErase {
 
 type Transport = (path: string, body: string | null) => Promise<HelperReply>;
 
-// requestUrl goes through Android's own HTTP stack (no CORS); fetch() is the
-// fallback. Whichever works first is kept.
+// requestUrl goes through Android's own HTTP stack (no CORS); the browser's
+// request is the fallback. Whichever works first is kept.
 async function viaRequestUrl(path: string, body: string | null): Promise<HelperReply> {
   const r = await requestUrl({
     url: BASE + path,
@@ -121,22 +122,10 @@ async function viaRequestUrl(path: string, body: string | null): Promise<HelperR
   if (r.status !== 200) throw new Error("HTTP " + r.status);
   return r.json as HelperReply;
 }
-async function viaFetch(path: string, body: string | null): Promise<HelperReply> {
-  const ctl = new AbortController();
-  const t = window.setTimeout(() => ctl.abort(), 1500);
-  try {
-    const r = await fetch(BASE + path, {
-      method: body === null ? "GET" : "POST",
-      body: body ?? undefined,
-      // text/plain keeps it a "simple" request: no CORS preflight
-      headers: { "Content-Type": "text/plain" },
-      signal: ctl.signal,
-    });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return (await r.json()) as HelperReply;
-  } finally {
-    window.clearTimeout(t);
-  }
+async function viaBrowser(path: string, body: string | null): Promise<HelperReply> {
+  const r = await localRequest(BASE + path, { body: body ?? undefined, timeout: 1500 });
+  if (r.status !== 200) throw new Error("HTTP " + r.status);
+  return JSON.parse(new TextDecoder().decode(r.data)) as HelperReply;
 }
 
 export function helperSupported() {
@@ -166,7 +155,7 @@ export class PenHelper {
     // the app's erase strokes not handled yet; returns the ones it took
     private onErases: (list: AppErase[]) => AppErase[] = () => []
   ) {
-    this.candidates = transports ?? [viaRequestUrl, viaFetch];
+    this.candidates = transports ?? [viaRequestUrl, viaBrowser];
   }
   private candidates: Transport[];
 
@@ -297,7 +286,7 @@ export class PenHelper {
         new Promise<null>((res) => window.setTimeout(() => res(null), 700)),
       ]);
       return r && r.ok && r.known !== undefined ? r : null;
-    } catch (_) {
+    } catch {
       return null;
     }
   }

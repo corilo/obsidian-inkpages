@@ -38,8 +38,16 @@ export function snapToTemplate(
   let ny = y;
   let dx = threshold;
   let dy = threshold;
-  for (const vx of xs) if (Math.abs(vx - x) < dx) (dx = Math.abs(vx - x)), (nx = vx);
-  for (const vy of ys) if (Math.abs(vy - y) < dy) (dy = Math.abs(vy - y)), (ny = vy);
+  for (const vx of xs)
+    if (Math.abs(vx - x) < dx) {
+      dx = Math.abs(vx - x);
+      nx = vx;
+    }
+  for (const vy of ys)
+    if (Math.abs(vy - y) < dy) {
+      dy = Math.abs(vy - y);
+      ny = vy;
+    }
   return [nx, ny];
 }
 

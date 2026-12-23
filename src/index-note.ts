@@ -15,14 +15,14 @@ export const START = "<!-- inkpages:index:start -->";
 export const END = "<!-- inkpages:index:end -->";
 
 // Obsidian-style tag: letters, digits, _ - /, not purely numeric.
-const TAG_RE = /(^|[\s(\[,;])#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
+const TAG_RE = /(^|[\s([,;])#([\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*)/gu;
 
 export function sanitizeTag(raw: string): string {
   return raw
     .trim()
     .replace(/^#+/, "")
     .replace(/\s+/g, "-")
-    .replace(/[^\p{L}\p{N}_/\-]/gu, "")
+    .replace(/[^\p{L}\p{N}_/-]/gu, "")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "");
 }
@@ -246,7 +246,7 @@ export function linkLabel(target: string, pageLabel?: (id: string) => string | n
   if (/^https?:\/\//i.test(target)) {
     try {
       return new URL(target).hostname.replace(/^www\./, "");
-    } catch (_) {
+    } catch {
       return target;
     }
   }

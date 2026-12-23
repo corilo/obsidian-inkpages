@@ -7,6 +7,7 @@
 //   - URL         -> "https://…"
 //   - page        -> "#p=<page id>" (inside this notebook)
 
+import { errText } from "./util";
 import { App, SuggestModal, TFile, Notice, normalizePath, prepareFuzzySearch } from "obsidian";
 
 type Choice =
@@ -98,12 +99,12 @@ export class LinkPicker extends SuggestModal<Choice> {
       return out;
     }
     const fuzzy = prepareFuzzySearch(q);
-    const scored: Choice[] = [];
+    const scored: Extract<Choice, { kind: "file" }>[] = [];
     for (const f of files) {
       const r = fuzzy(f.extension === "md" ? f.path.slice(0, -3) : f.path);
       if (r) scored.push({ kind: "file", file: f, score: r.score });
     }
-    scored.sort((a, b) => (b as any).score - (a as any).score);
+    scored.sort((a, b) => b.score - a.score);
     out.push(...scored.slice(0, 30));
     out.push(...titled);
     const exact = files.some((f) => f.basename.toLowerCase() === q.toLowerCase());
@@ -128,7 +129,10 @@ export class LinkPicker extends SuggestModal<Choice> {
     else el.createDiv({ text: `📄 This notebook: ${c.label}` });
   }
 
-  async onChooseSuggestion(c: Choice) {
+  onChooseSuggestion(c: Choice) {
+    void this.choose(c);
+  }
+  private async choose(c: Choice) {
     this.settled = true;
     try {
       if (c.kind === "url") return this.resolve(c.url);
@@ -148,7 +152,7 @@ export class LinkPicker extends SuggestModal<Choice> {
       new Notice(`Created “${f.basename}”.`);
       this.resolve(this.app.metadataCache.fileToLinktext(f, this.opts.sourcePath, true));
     } catch (e) {
-      new Notice("Could not create that link: " + ((e)?.message || e));
+      new Notice("Could not create that link: " + errText(e));
       this.resolve(null);
     }
   }

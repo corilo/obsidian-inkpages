@@ -3,7 +3,8 @@
 // pdf.js gives text runs; each run is split into words with widths in
 // proportion to their characters (close enough to pick and highlight).
 
-import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.js";
+import { Util } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PdfDoc } from "./pdfjs";
 
 export interface PdfWord {
   t: string; // the word as printed
@@ -15,30 +16,27 @@ export interface PdfWord {
   gap: boolean; // a space (or a new line) comes before this word
 }
 
-const pdfjs: any = (pdfjsLib as any).default ?? pdfjsLib;
+// a piece of text as pdf.js gives it (it also gives marks without text)
+interface TextItem {
+  str?: string;
+  transform?: number[];
+  width?: number;
+}
 
-export async function pdfPageWords(doc: any, pageNumber: number, pageW: number): Promise<PdfWord[]> {
+export async function pdfPageWords(doc: PdfDoc, pageNumber: number, pageW: number): Promise<PdfWord[]> {
   const page = await doc.getPage(pageNumber);
   const base = page.getViewport({ scale: 1 });
   const vp = page.getViewport({ scale: pageW / base.width });
   const tc = await page.getTextContent();
-  return wordsFromItems(tc.items || [], vp.transform, vp.scale);
+  return wordsFromItems(tc.items as TextItem[], vp.transform, vp.scale);
 }
 
 // (exported for tests) items: pdf.js text items; m: the viewport transform
-export function wordsFromItems(items: any[], m: number[], scale: number): PdfWord[] {
-  const mul = (a: number[], b: number[]) => [
-    a[0] * b[0] + a[2] * b[1],
-    a[1] * b[0] + a[3] * b[1],
-    a[0] * b[2] + a[2] * b[3],
-    a[1] * b[2] + a[3] * b[3],
-    a[0] * b[4] + a[2] * b[5] + a[4],
-    a[1] * b[4] + a[3] * b[5] + a[5],
-  ];
+export function wordsFromItems(items: TextItem[], m: number[], scale: number): PdfWord[] {
   const runs: { s: string; x: number; y: number; w: number; h: number }[] = [];
   for (const it of items) {
     if (typeof it.str !== "string" || !it.str.trim() || !it.transform) continue;
-    const tx = pdfjs?.Util?.transform ? pdfjs.Util.transform(m, it.transform) : mul(m, it.transform);
+    const tx = Util.transform(m, it.transform) as number[];
     const h = Math.hypot(tx[2], tx[3]) || 10;
     // only horizontal text (rotated runs are rare in the documents this is for)
     if (Math.abs(tx[1]) > Math.abs(tx[0]) * 0.2) continue;

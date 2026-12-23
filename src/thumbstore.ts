@@ -18,7 +18,7 @@ export interface StoredThumb {
 
 let dbP: Promise<IDBDatabase | null> | null = null;
 function db(): Promise<IDBDatabase | null> {
-  if (dbP) return dbP;
+  if (dbP !== null) return dbP;
   dbP = new Promise((res) => {
     try {
       if (typeof indexedDB === "undefined") return res(null);
@@ -30,7 +30,7 @@ function db(): Promise<IDBDatabase | null> {
       rq.onsuccess = () => res(rq.result);
       rq.onerror = () => res(null);
       rq.onblocked = () => res(null);
-    } catch (_) {
+    } catch {
       res(null);
     }
   });
@@ -50,7 +50,7 @@ export async function getThumb(key: string): Promise<StoredThumb | null> {
   try {
     const v = (await req(d.transaction(STORE, "readonly").objectStore(STORE).get(key))) as StoredThumb | null;
     return v && v.blob ? v : null;
-  } catch (_) {
+  } catch {
     return null;
   }
 }
@@ -60,7 +60,7 @@ export async function putThumb(key: string, t: StoredThumb): Promise<void> {
   if (!d) return;
   try {
     await req(d.transaction(STORE, "readwrite").objectStore(STORE).put(t, key));
-  } catch (_) {
+  } catch {
     /* storage full or unavailable: thumbnails are only a cache */
   }
 }
@@ -88,7 +88,7 @@ export async function pruneThumbs(max = MAX_ENTRIES): Promise<number> {
       cur.onerror = () => res();
     });
     return dropped;
-  } catch (_) {
+  } catch {
     return 0;
   }
 }

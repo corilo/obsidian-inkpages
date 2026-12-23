@@ -3,6 +3,7 @@
 // instead of typing; or type; or handwrite (recognized when online
 // recognition is on).
 
+import { tagCounts } from "./internals";
 import { App, Modal, Notice } from "obsidian";
 import { parseTagList } from "./index-note";
 import { captureHandwrittenText } from "./capture";
@@ -29,12 +30,11 @@ export function editTags(app: App, plugin: InkPagesPlugin, opts: TagModalOpts): 
 // Most used tags in the vault (without "#"), best first.
 export function vaultTags(app: App, max = 30): string[] {
   try {
-    const rec: Record<string, number> = (app.metadataCache as any).getTags?.() || {};
-    return Object.entries(rec)
+    return Object.entries(tagCounts(app))
       .sort((a, b) => b[1] - a[1])
       .slice(0, max)
       .map(([t]) => t.replace(/^#/, ""));
-  } catch (_) {
+  } catch {
     return [];
   }
 }

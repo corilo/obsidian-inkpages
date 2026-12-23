@@ -74,6 +74,8 @@
   border-top: 1px solid #e2e2e2;
 }
 
+/* Rules that start with ":root:root:root:root:root" must win over Obsidian's
+   and a theme's own button and hover rules, and over this file's other rules. */
 /* icon button for top strip + footer */
 :root body .ip-iconbtn {
   display: inline-flex;
@@ -88,8 +90,10 @@
   border: none;
   border-radius: 8px;
   cursor: pointer;
-  box-shadow: none !important;
-  transition: none !important;
+}
+:root:root:root:root:root body .ip-iconbtn {
+  box-shadow: none;
+  transition: none;
 }
 @media (hover: hover) {
 :root body .ip-iconbtn:hover {
@@ -192,8 +196,10 @@
   border: none;
   border-radius: 10px;
   cursor: pointer;
-  box-shadow: none !important;
-  transition: none !important;
+}
+:root:root:root:root:root body .ip-sidebtn {
+  box-shadow: none;
+  transition: none;
 }
 @media (hover: hover) {
 :root body .ip-sidebtn:hover {
@@ -1245,11 +1251,13 @@
   align-items: center;
   justify-content: center;
   min-height: 52px;
-  border-bottom: 4px solid transparent !important;
   border-radius: 0;
 }
-:root body .ip-panel-tab.ip-active {
-  border-bottom-color: #111111 !important;
+:root:root:root:root:root body .ip-panel-tab {
+  border-bottom: 4px solid transparent;
+}
+:root:root:root:root:root body .ip-panel-tab.ip-active {
+  border-bottom-color: #111111;
 }
 :root body .ip-panel-body {
   flex: 1;
@@ -1344,12 +1352,14 @@
   width: 100%;
   min-height: 64px;
   padding: 12px 22px 12px 18px;
-  border-bottom: 1px solid #9a9a9a !important;
   border-radius: 0;
   text-align: left;
   font-size: 16px;
   white-space: normal;
   height: auto;
+}
+:root:root:root:root:root body .ip-ol-row {
+  border-bottom: 1px solid #9a9a9a;
 }
 :root body .ip-ol-row:disabled {
   color: #888888;
@@ -1357,7 +1367,9 @@
 }
 :root body .ip-ol-current {
   font-weight: 700;
-  background: #ececec !important;
+}
+:root:root:root:root:root body .ip-ol-current {
+  background: #ececec;
 }
 :root body .ip-ol-title {
   flex: 1;
@@ -1411,8 +1423,10 @@
 :root body .ip-tg-page {
   min-width: 40px;
   min-height: 40px;
-  border: 1.5px solid #1c1c1c !important;
   border-radius: 6px;
+}
+:root:root:root:root:root body .ip-tg-page {
+  border: 1.5px solid #1c1c1c;
 }
 :root body .ip-title-input {
   width: 100%;
@@ -1425,8 +1439,8 @@
 :root body .modal-container.ip-area-modal-wrap {
   pointer-events: none;
 }
-:root body .modal-container.ip-area-modal-wrap .modal-bg {
-  opacity: 0 !important;
+:root:root:root:root:root body .modal-container.ip-area-modal-wrap .modal-bg {
+  opacity: 0;
 }
 :root body .modal-container.ip-area-modal-wrap .modal.ip-area-modal {
   pointer-events: auto;
@@ -1509,9 +1523,11 @@
   background: transparent;
   color: #1a1a1a;
   border: none;
-  box-shadow: none !important;
   cursor: pointer;
-  transition: none !important;
+}
+:root:root:root:root:root body .ip-layers button {
+  box-shadow: none;
+  transition: none;
 }
 @media (hover: hover) {
 :root body .ip-layers button:hover {
@@ -1575,9 +1591,11 @@
   justify-content: center;
   gap: 6px;
   margin-top: 4px;
-  border: 1.5px dashed #555 !important;
   border-radius: 8px;
   font-weight: 600;
+}
+:root:root:root:root:root body .ip-layers .ip-layers-add {
+  border: 1.5px dashed #555;
 }
 :root body .ip-layers-add-ic {
   display: inline-flex;
@@ -1704,30 +1722,30 @@
 
 /* hover: light background, dark text and icons (outside the paper) */
 @media (hover: hover) {
-:root body.theme-dark .inkpages-root :not(.ip-page) > button:hover,
-:root body.theme-dark .inkpages-root .ip-iconbtn:hover,
-:root body.theme-dark .inkpages-root .ip-sidebtn:hover,
-:root body.theme-dark .inkpages-root .ip-preset:hover,
-:root body.theme-dark .inkpages-root .ip-sizebtn:hover,
-:root body.theme-dark .inkpages-root .ip-pp-type:hover,
-:root body.theme-dark .inkpages-root .ip-panel button:hover,
-:root body.theme-dark .inkpages-root .ip-layers button:hover {
-  background: var(--ip-c-hover-bg) !important;
-  color: var(--ip-c-hi-fg) !important;
+:root:root:root:root:root body.theme-dark .inkpages-root :not(.ip-page) > button:hover,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-iconbtn:hover,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-sidebtn:hover,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-preset:hover,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-sizebtn:hover,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-pp-type:hover,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-panel button:hover,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-layers button:hover {
+  background: var(--ip-c-hover-bg);
+  color: var(--ip-c-hi-fg);
 }
 }
 @media (hover: hover) {
-:root body.theme-dark .inkpages-root button:hover .ip-sidebtn-lbl,
-:root body.theme-dark .inkpages-root button:hover .ip-preset-w,
-:root body.theme-dark .inkpages-root button:hover .ip-layer-count,
-:root body.theme-dark .inkpages-root button:hover .ip-th-title,
-:root body.theme-dark .inkpages-root button:hover .ip-th-num {
-  color: var(--ip-c-hi-fg) !important;
+:root:root:root:root:root body.theme-dark .inkpages-root button:hover .ip-sidebtn-lbl,
+:root:root:root:root:root body.theme-dark .inkpages-root button:hover .ip-preset-w,
+:root:root:root:root:root body.theme-dark .inkpages-root button:hover .ip-layer-count,
+:root:root:root:root:root body.theme-dark .inkpages-root button:hover .ip-th-title,
+:root:root:root:root:root body.theme-dark .inkpages-root button:hover .ip-th-num {
+  color: var(--ip-c-hi-fg);
 }
 }
 @media (hover: hover) {
-:root body.theme-dark .inkpages-root .ip-iconbtn.ip-danger:hover {
-  color: #b23030 !important;
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-iconbtn.ip-danger:hover {
+  color: #b23030;
 }
 }
 
@@ -1821,8 +1839,8 @@
 :root body.theme-dark .ip-panel-tabs {
   border-color: var(--ip-c-line);
 }
-:root body.theme-dark .ip-panel-tab.ip-active {
-  border-bottom-color: var(--ip-c-fg) !important;
+:root:root:root:root:root body.theme-dark .ip-panel-tab.ip-active {
+  border-bottom-color: var(--ip-c-fg);
 }
 :root body.theme-dark .ip-panel-gotoinput {
   background: var(--ip-c-bg2);
@@ -1842,19 +1860,19 @@
 :root body.theme-dark .ip-panel-total {
   color: var(--ip-c-muted);
 }
-:root body.theme-dark .ip-ol-row,
-:root body.theme-dark .ip-tg-row {
-  border-bottom-color: var(--ip-c-line) !important;
+:root:root:root:root:root body.theme-dark .ip-ol-row,
+:root:root:root:root:root body.theme-dark .ip-tg-row {
+  border-bottom-color: var(--ip-c-line);
 }
 :root body.theme-dark .ip-ol-row:disabled {
   color: #7a7a7a;
 }
-:root body.theme-dark .ip-ol-current {
-  background: var(--ip-c-hi-bg) !important;
-  color: var(--ip-c-hi-fg) !important;
+:root:root:root:root:root body.theme-dark .ip-ol-current {
+  background: var(--ip-c-hi-bg);
+  color: var(--ip-c-hi-fg);
 }
-:root body.theme-dark .ip-tg-page {
-  border-color: #888888 !important;
+:root:root:root:root:root body.theme-dark .ip-tg-page {
+  border-color: #888888;
 }
 
 /* layers popover */
@@ -1877,8 +1895,8 @@
 :root body.theme-dark .ip-layers-note {
   color: var(--ip-c-muted);
 }
-:root body.theme-dark .ip-layers .ip-layers-add {
-  border-color: #888888 !important;
+:root:root:root:root:root body.theme-dark .ip-layers .ip-layers-add {
+  border-color: #888888;
 }
 
 /* lined-area dialog */
@@ -1897,37 +1915,39 @@
 :root body .ip-kb-pinned {
   background: var(--background-primary, #fff);
   box-sizing: border-box;
-  position: fixed !important;
-  z-index: 20 !important;
+}
+:root:root:root:root:root body .ip-kb-pinned {
+  position: fixed;
+  z-index: 20;
   /* Obsidian pads the bottom of a view by the safe area, which on BOOX
      includes the keyboard: the pinned box already ends at the keyboard */
-  padding-bottom: 0 !important;
+  padding-bottom: 0;
 }
 /* parents that would clip the pinned editor while the keyboard is up */
-.ip-kb-unclip {
-  overflow: visible !important;
-  contain: none !important;
+:root:root:root:root:root body .ip-kb-unclip {
+  overflow: visible;
+  contain: none;
 }
 
 /* ---- e-ink feedback (v0.28): pressed = black, released = back at once ---- */
-:root body .inkpages-root .ip-iconbtn:active,
-:root body .inkpages-root .ip-sidebtn:active,
-:root body .inkpages-root .ip-selbar button:active,
-:root body .inkpages-root .ip-layers button:active,
-:root body .inkpages-root .ip-panel button:active,
-:root body .inkpages-root .ip-preset:active,
-:root body .inkpages-root .ip-th:active {
-  background: #000000 !important;
-  color: #ffffff !important;
+:root:root:root:root:root body .inkpages-root .ip-iconbtn:active,
+:root:root:root:root:root body .inkpages-root .ip-sidebtn:active,
+:root:root:root:root:root body .inkpages-root .ip-selbar button:active,
+:root:root:root:root:root body .inkpages-root .ip-layers button:active,
+:root:root:root:root:root body .inkpages-root .ip-panel button:active,
+:root:root:root:root:root body .inkpages-root .ip-preset:active,
+:root:root:root:root:root body .inkpages-root .ip-th:active {
+  background: #000000;
+  color: #ffffff;
 }
-:root body.theme-dark .inkpages-root .ip-iconbtn:active,
-:root body.theme-dark .inkpages-root .ip-sidebtn:active,
-:root body.theme-dark .inkpages-root .ip-selbar button:active,
-:root body.theme-dark .inkpages-root .ip-layers button:active,
-:root body.theme-dark .inkpages-root .ip-panel button:active,
-:root body.theme-dark .inkpages-root .ip-preset:active {
-  background: #ffffff !important;
-  color: #000000 !important;
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-iconbtn:active,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-sidebtn:active,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-selbar button:active,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-layers button:active,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-panel button:active,
+:root:root:root:root:root body.theme-dark .inkpages-root .ip-preset:active {
+  background: #ffffff;
+  color: #000000;
 }
 
 /* ---- bigger touch targets on the tablet (v0.28) ---- */
@@ -2360,10 +2380,13 @@
   position: absolute;
   top: -1px;
   right: 6%;
+  box-sizing: border-box;
   width: 34px;
   height: 64px;
-  background: #111111;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
+  /* a ribbon: the notch at its end is the transparent bottom border */
+  border: solid #111111;
+  border-width: 0 17px 17px;
+  border-bottom-color: transparent;
   z-index: 6;
   pointer-events: none;
 }
@@ -2419,8 +2442,10 @@
   min-height: 64px;
   height: auto;
   border-radius: 0;
-  border-bottom: 1px solid #9a9a9a !important;
   font-size: 18px;
+}
+:root:root:root:root:root body .ip-bm-del {
+  border-bottom: 1px solid #9a9a9a;
 }
 :root body .ip-bm-row.ip-ol-current .ip-bm-go {
   font-weight: 700;
@@ -2843,7 +2868,6 @@
 :root body .ip-linkchip.is-unresolved,
 :root body .ip-linkpill.is-unresolved {
   border-style: dashed;
-  text-decoration-style: dotted;
   color: #555555;
 }
 :root body.theme-dark .ip-linkchip.is-unresolved,

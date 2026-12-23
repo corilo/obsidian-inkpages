@@ -8,6 +8,7 @@
 // requestUrl() is used so it works on mobile without CORS problems.
 
 import { requestUrl } from "obsidian";
+import { isObj, objs, plain } from "./util";
 
 const BASE = "https://inputtools.google.com/request";
 
@@ -94,17 +95,20 @@ async function recognizeGoogle(
       body: JSON.stringify(tr.body),
       throw: false,
     });
-    let data: any = null;
+    let data: unknown = null;
     try {
       data = res.json;
-    } catch (_) {
+    } catch {
       /* not JSON */
     }
     if (Array.isArray(data) && data[0] === "SUCCESS") {
-      const cands = data[1]?.[0]?.[1];
-      return Array.isArray(cands) ? (cands as string[]) : [];
+      // ["SUCCESS", [["id", ["reading", …], …]]]
+      const list: unknown = data[1];
+      const first: unknown = Array.isArray(list) ? list[0] : null;
+      const cands: unknown = Array.isArray(first) ? first[1] : null;
+      return Array.isArray(cands) ? cands.map(plain) : [];
     }
-    why = res.status !== 200 ? `HTTP ${res.status}` : Array.isArray(data) && typeof data[0] === "string" ? data[0] : "unexpected answer";
+    why = res.status !== 200 ? `HTTP ${res.status}` : (Array.isArray(data) && plain(data[0])) || "unexpected answer";
   }
   // reached Google, but it said no: say what it said (not "offline?")
   throw new Error(`the recognizer refused the request (${why})`);
@@ -140,11 +144,6 @@ async function hmacHex(body: string, key: string): Promise<string> {
   ]);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", k, enc.encode(body)));
   return Array.from(sig, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-interface JiixWord {
-  label?: string;
-  candidates?: string[];
 }
 
 async function recognizeMyScript(
@@ -194,28 +193,29 @@ async function recognizeMyScript(
     body,
     throw: false,
   });
-  let data: any = null;
+  let data: unknown = null;
   try {
     data = res.json;
-  } catch (_) {
+  } catch {
     /* not JSON */
   }
-  if (res.status !== 200 || !data || typeof data !== "object") {
-    const code = data && typeof data.code === "string" ? data.code : "";
+  if (res.status !== 200 || !isObj(data)) {
+    const code = isObj(data) ? plain(data.code) : "";
     if (res.status === 401 || res.status === 403 || code === "access.not.granted")
       throw new Error("MyScript refused the keys: check the application key and HMAC key in the settings");
     if (res.status === 429) throw new Error("MyScript says too many requests (free plan limit?)");
-    const msg = data && typeof data.message === "string" ? data.message : "";
+    const msg = isObj(data) ? plain(data.message) : "";
     throw new Error(`MyScript refused the request (HTTP ${res.status}${msg || code ? ": " + (msg || code) : ""})`);
   }
-  const label = typeof data.label === "string" ? data.label : "";
+  const label = plain(data.label);
   if (!label.trim()) return [];
   // one word written: offer MyScript's other readings of it too
-  const words = (Array.isArray(data.words) ? data.words : []) as JiixWord[];
-  const real = words.filter((w) => (w.label || "").trim());
+  const words = objs(data.words);
+  const real = words.filter((w) => plain(w.label).trim());
   const out = [label];
-  if (real.length === 1 && Array.isArray(real[0].candidates))
-    for (const c of real[0].candidates) if (typeof c === "string" && c.trim() && !out.includes(c)) out.push(c);
+  const other: unknown = real.length === 1 ? real[0].candidates : null;
+  if (Array.isArray(other))
+    for (const c of other) if (typeof c === "string" && c.trim() && !out.includes(c)) out.push(c);
   return out;
 }
 
