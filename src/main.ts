@@ -1252,7 +1252,7 @@ class InkPagesSettingTab extends PluginSettingTab {
           })
       );
 
-    new Setting(containerEl).setName("BOOX: InkPages Pen app").setHeading();
+    new Setting(containerEl).setName("Instant ink on BOOX").setHeading();
     new Setting(containerEl)
       .setName("Instant ink with the InkPages Pen app")
       .setDesc(

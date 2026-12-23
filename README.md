@@ -1335,7 +1335,7 @@ InkPages tells the app where the pages are and which pen you hold, so:
   apart on the page. The app's screen (“Pen area”, “Screen position”) says
   what it is using.
 
-Settings → InkPages → *BOOX: InkPages Pen app*:
+Settings → InkPages → *Instant ink on BOOX*:
 - **Instant ink** (On by default; **Test** checks the connection).
 - **Quick line: brush** — *Match my pen* (default), Pencil (even width),
   Fountain pen (pressure), Brush, Charcoal, Marker. Only the quick line; the
@@ -1352,6 +1352,18 @@ Settings → InkPages → *BOOX: InkPages Pen app*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Fixes in v0.49.1 (community directory review)
+- **No code in the plugin can load scripts or run text as code any more.**
+  pdf.js, the library that draws PDFs, brought a `<script>` loader and a few
+  uses of `eval` / `new Function`. InkPages never needed them; they are now
+  taken out when the plugin is built, and the build stops if a library
+  brings any back. PDFs look the same.
+- Needs Obsidian **1.4.4** or newer (it was 1.4.0): writing tags and
+  properties uses a function added in that version.
+- Settings: the section for the InkPages Pen app is now called **Instant ink
+  on BOOX**.
+- Inline styles are cleared the way the review asks for. No visible change.
 
 ### Changes in v0.49.0 (Bible references open Logos)
 - References of inserted Bible passages are links that open the passage in
