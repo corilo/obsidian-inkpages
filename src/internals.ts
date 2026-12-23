@@ -22,6 +22,7 @@ interface CorePlugin {
   };
 }
 interface AppInternals {
+  setting?: { open?(): void; openTabById?(id: string): unknown };
   commands?: { executeCommandById?(id: string): boolean };
   embedRegistry?: EmbedRegistry;
   internalPlugins?: { getPluginById?(id: string): CorePlugin | null };
@@ -30,6 +31,13 @@ interface AppInternals {
 export const internals = (app: App) => app as unknown as AppInternals;
 
 export const corePlugin = (app: App, id: string) => internals(app).internalPlugins?.getPluginById?.(id)?.instance;
+
+// Settings, at this plugin's page
+export function openPluginSettings(app: App, id: string) {
+  const s = internals(app).setting;
+  s?.open?.();
+  s?.openTabById?.(id);
+}
 
 // "#tag" → how many notes use it
 export function tagCounts(app: App): Record<string, number> {

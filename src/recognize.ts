@@ -157,7 +157,7 @@ async function recognizeMyScript(
   const appKey = (cfg.myscriptAppKey || "").trim();
   const hmacKey = (cfg.myscriptHmacKey || "").trim();
   if (!appKey || !hmacKey)
-    throw new Error("add your MyScript application key and HMAC key in Settings → InkPages → Handwriting recognition");
+    throw new Error("add your MyScript application key and HMAC key in Settings → InkPages → Handwriting to text");
   const dpi = opts.dpi || 96;
   const body = JSON.stringify({
     configuration: {

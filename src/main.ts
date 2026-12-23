@@ -1,5 +1,5 @@
 import { InkPagesSettingTab } from "./settings-tab";
-import { internals } from "./internals";
+import { deviceGet, deviceSet, internals } from "./internals";
 import { PenHelper, helperSupported, HelperLook } from "./penhelper";
 import { registerInkEmbeds, inkEmbedPostProcessor } from "./embed";
 import { insertNotePage } from "./notepage";
@@ -166,6 +166,8 @@ export interface InkPagesSettings {
   bibleLogosLinks?: boolean;
 }
 
+const SAVER_KEY = "inkpages-battery-saver"; // on this device
+
 const DEFAULTS: InkPagesSettings = {
   penColor: "#111111",
   penSize: 4,
@@ -258,6 +260,17 @@ export default class InkPagesPlugin extends Plugin {
     }
   }
 
+  // Battery saver: pauses what works on its own (reading handwriting, sharp
+  // ink when zoomed, drawing ahead) without changing those settings. Each
+  // device has its own: a tablet's shouldn't slow down the computer.
+  batterySaver = false;
+  setBatterySaver(on: boolean) {
+    this.batterySaver = on;
+    deviceSet(this.app, SAVER_KEY, on ? true : null);
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_INK))
+      if (leaf.view instanceof InkPagesView) leaf.view.saverChanged();
+  }
+
   openDeviceCheck() {
     const st = this.settings;
     new DeviceCheckModal(this.app, {
@@ -268,6 +281,7 @@ export default class InkPagesPlugin extends Plugin {
         "pen only": st.penOnly ? "on" : "off",
         "Pen app link": st.penHelper,
         "sharp zoom": st.sharpZoom !== false ? "on" : "off",
+        "battery saver": this.batterySaver ? "on" : "off",
       },
       penApp: async () => {
         if (!helperSupported()) return "not Android";
@@ -361,6 +375,7 @@ export default class InkPagesPlugin extends Plugin {
 
   async onload() {
     await this.loadSettings();
+    this.batterySaver = deviceGet(this.app, SAVER_KEY) === true;
     this.backups = new Backups(this.app, this.manifest.dir || `${this.app.vault.configDir}/plugins/${this.manifest.id}`);
     this.dicts = new OfflineDicts(this.app.vault.adapter, `${this.manifest.dir || `${this.app.vault.configDir}/plugins/${this.manifest.id}`}/dict`);
     // Obsidian is quitting: let open notebooks finish saving first
@@ -677,6 +692,15 @@ export default class InkPagesPlugin extends Plugin {
     selCmd("copy-selection", "Copy the lasso selection", (v) => v.hasSelection(), (v) => v.copySelection());
     selCmd("cut-selection", "Cut the lasso selection", (v) => v.hasSelection(), (v) => v.cutSelection());
     selCmd("pen-show-area", "InkPages Pen: show where instant ink works", () => !!this.penHelper, (v) => v.showHelperArea());
+    selCmd("quick-settings", "Quick settings", () => true, (v) => v.toggleQuick());
+    this.addCommand({
+      id: "battery-saver",
+      name: "Battery saver on or off",
+      callback: () => {
+        this.setBatterySaver(!this.batterySaver);
+        new Notice(this.batterySaver ? "Battery saver is on, on this device." : "Battery saver is off.");
+      },
+    });
     selCmd("paste-selection", "Paste handwriting / text here", () => !!this.inkClipboard, (v) => v.pasteClip());
 
     this.addSettingTab(new InkPagesSettingTab(this.app, this));

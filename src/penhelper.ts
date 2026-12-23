@@ -19,6 +19,7 @@ import { localRequest } from "./localhttp";
 import { Platform, requestUrl } from "obsidian";
 
 export const HELPER_PORT = 47291;
+const REST_MS = 5000; // between messages when there is nothing to draw
 const BASE = `http://127.0.0.1:${HELPER_PORT}`;
 
 export type Box = [number, number, number, number]; // left, top, right, bottom (CSS px, viewport)
@@ -141,6 +142,7 @@ export class PenHelper {
   private lastSentAt = 0;
   private lastOkAt = 0;
   private failures = 0;
+  private triedAt = 0;
   private pendingDown: { x: number; y: number; t: number } | null = null;
   reply: HelperReply | null = null;
   lastError = "";
@@ -174,13 +176,14 @@ export class PenHelper {
     return this.drawing && Array.isArray(a) ? a : null;
   }
   get connected(): boolean {
-    return performance.now() - this.lastOkAt < 3000;
+    return performance.now() - this.lastOkAt < (this.resting ? REST_MS + 2000 : 3000);
   }
 
   start() {
     if (this.timer !== null) return;
     // 4×/s: cheap (a few getBoundingClientRect calls); only sends when
-    // something changed, or once a second as a heartbeat.
+    // something changed, or once a second as a heartbeat while the app
+    // draws (or listens to the pen button).
     this.timer = window.setInterval(() => void this.tick(), 250);
     void this.tick();
   }
@@ -203,8 +206,15 @@ export class PenHelper {
     this.lastSentAt = 0;
   }
 
+  // Nothing is being drawn (another tool, a menu, Obsidian in the background):
+  // the app has nothing to keep going, so it hears from us less often.
+  private resting = false;
+
   private async tick(force = false) {
     if (this.inflight) return;
+    // the app isn't there (not installed, or stopped): don't even work out
+    // the page's state until it's time to look again
+    if (!force && this.failures > 3 && performance.now() - this.triedAt < REST_MS) return;
     if (this.busy()) {
       // Mid-stroke the regions must not change, but the app still needs to
       // hear from us: it switches itself off after `quiet` ms of silence, and
@@ -222,10 +232,10 @@ export class PenHelper {
     const body = JSON.stringify(st ? { ...core, down: this.pendingDown ?? undefined } : core);
     const now = performance.now();
     const changed = body !== this.lastBody;
-    // back off while the helper isn't there (app not installed / stopped);
     // ask often while (and just after) the pen button erases
     if (this.reply?.erasingNow) this.fastUntil = now + 1500;
-    const every = this.failures > 3 ? 5000 : now < this.fastUntil ? 250 : 1000;
+    this.resting = !st || (!st.active && !st.listen);
+    const every = now < this.fastUntil ? 250 : this.resting ? REST_MS : 1000;
     if (!force && !changed && now - this.lastSentAt < every) return;
     this.pendingDown = null;
     this.lastBody = body;
@@ -236,6 +246,7 @@ export class PenHelper {
 
   private async post(body: string): Promise<HelperReply | null> {
     this.inflight = true;
+    this.triedAt = performance.now();
     try {
       const order = this.transport ? [this.transport] : this.candidates;
       for (const t of order) {
