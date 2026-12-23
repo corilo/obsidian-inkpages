@@ -93,8 +93,8 @@ export class SplitPane {
     if (st.kind !== "note") this.dropNote();
     this.st = { zoom: 1, ...st };
     this.work.addClass("ip-split-on");
-    this.el.style.display = "";
-    this.grip.style.display = "";
+    this.el.show();
+    this.grip.show();
     this.layout();
     this.save();
     this.drawn = "";
@@ -109,8 +109,8 @@ export class SplitPane {
   }
   private hide() {
     this.work.removeClass("ip-split-on", "ip-split-below");
-    this.el.style.display = "none";
-    this.grip.style.display = "none";
+    this.el.hide();
+    this.grip.hide();
     this.body.empty();
     this.drawn = "";
   }
@@ -367,7 +367,7 @@ export class SplitPane {
         if (my !== this.seq) return;
         if (!doc) return this.message(st.kind === "book" ? "This notebook's PDF isn't in the vault." : "That PDF couldn't be opened.");
         const n = st.kind === "book" ? this.bookPage() ?? 1 : Math.min(st.page ?? 1, doc.numPages);
-        const name = st.kind === "book" ? "Book" : (st.path || "").split("/").pop()!.replace(/\.pdf$/i, "");
+        const name = st.kind === "book" ? "Book" : (st.path || "").split("/").pop().replace(/\.pdf$/i, "");
         this.label.setText(`${name} · p. ${n} / ${doc.numPages}`);
         const key = `${st.kind}|${st.path ?? ""}|${n}|${w}|${zoom}`;
         if (key === this.drawn) return;
@@ -399,7 +399,7 @@ export class SplitPane {
         this.drawn = key;
       } else if (st.kind === "note") {
         const f = st.path ? this.host.app.vault.getAbstractFileByPath(st.path) : null;
-        const name = (st.path || "").split("/").pop()!.replace(/\.md$/i, "");
+        const name = (st.path || "").split("/").pop().replace(/\.md$/i, "");
         this.label.setText(name);
         if (!(f instanceof TFile)) return this.message("That note isn't in the vault any more.");
         const text = await this.host.app.vault.cachedRead(f);

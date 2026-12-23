@@ -1897,6 +1897,16 @@
 :root body .ip-kb-pinned {
   background: var(--background-primary, #fff);
   box-sizing: border-box;
+  position: fixed !important;
+  z-index: 20 !important;
+  /* Obsidian pads the bottom of a view by the safe area, which on BOOX
+     includes the keyboard: the pinned box already ends at the keyboard */
+  padding-bottom: 0 !important;
+}
+/* parents that would clip the pinned editor while the keyboard is up */
+.ip-kb-unclip {
+  overflow: visible !important;
+  contain: none !important;
 }
 
 /* ---- e-ink feedback (v0.28): pressed = black, released = back at once ---- */
@@ -2462,6 +2472,19 @@
 :root body .ip-ocr-btns .ip-spacer {
   flex: 1;
 }
+/* v0.47: "Also add the text to Notebook.md" — big enough to tap on e-ink */
+:root body .ip-ocr-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 16px;
+}
+:root body .ip-ocr-opt input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+}
 
 /* v0.35: text box style buttons */
 :root body .ip-text-bar .ip-tb-b {
@@ -2930,4 +2953,15 @@
   font-size: 11px;
   color: var(--text-muted);
   margin-top: 6px;
+}
+
+/* the capture box's text field */
+.ip-capture-input {
+  width: 100%;
+}
+/* a cropped picture: scaled and shifted in JS, the box clips the rest */
+:root body .ip-imgobj.ip-cropped img {
+  position: absolute;
+  max-width: none;
+  object-fit: fill;
 }

@@ -10,12 +10,14 @@ import {
 import { analyze, Book, BibleRef, parseReference } from "./data";
 import { Provider, PROVIDER_LABELS, PROVIDERS, fetchPassage, providerProblem } from "./providers";
 import { formatPassage } from "./format";
-import { bibleConfig, bibleFormatOpts } from "./modal";
+import { bibleConfig, bibleFormatOpts, providerTranslation } from "./modal";
+import { refMarkdown } from "./logos";
 import type InkPagesPlugin from "../main";
 
 type Item =
   | { kind: "book"; book: Book }
-  | { kind: "insert"; provider: Provider; ref: BibleRef };
+  | { kind: "insert"; provider: Provider; ref: BibleRef }
+  | { kind: "link"; ref: BibleRef };
 
 // The end of the line before the cursor: an optional "1 " / "I " / "First ",
 // a book (with "of", dots: "Song of Songs", "Matt."), and chapter:verses.
@@ -63,7 +65,7 @@ export class BibleSuggest extends EditorSuggest<Item> {
     const candidate = m[1];
     const startCh = m.index + m[0].indexOf(candidate);
     const sections = file ? this.app.metadataCache.getFileCache(file)?.sections : undefined;
-    if (inNoGoZone(before.slice(0, startCh), cursor.line, sections as any)) return null;
+    if (inNoGoZone(before.slice(0, startCh), cursor.line, sections)) return null;
 
     const prefix = (this.plugin.settings.bibleTriggerPrefix || "").trim();
     const pre = before.slice(0, startCh);
@@ -86,7 +88,9 @@ export class BibleSuggest extends EditorSuggest<Item> {
     const a = analyze(context.query);
     if (!a) return [];
     if (a.mode === "book") return a.matches.map((book) => ({ kind: "book", book }));
-    return this.providers().map((provider) => ({ kind: "insert", provider, ref: a.ref }));
+    const items: Item[] = this.providers().map((provider) => ({ kind: "insert", provider, ref: a.ref }));
+    if (bibleFormatOpts(this.plugin).logosLinks) items.push({ kind: "link", ref: a.ref });
+    return items;
   }
 
   renderSuggestion(item: Item, el: HTMLElement): void {
@@ -97,6 +101,9 @@ export class BibleSuggest extends EditorSuggest<Item> {
         cls: "ip-bible-note",
         text: `${item.book.chapters} chapter${item.book.chapters > 1 ? "s" : ""} · then type ${item.book.chapters > 1 ? "chapter:verse" : "the verse"}`,
       });
+    } else if (item.kind === "link") {
+      el.createDiv({ cls: "ip-bible-title", text: `Link ${item.ref.human}` });
+      el.createDiv({ cls: "ip-bible-note", text: "Just the reference; a tap opens it in Logos" });
     } else {
       el.createDiv({ cls: "ip-bible-title", text: `Insert ${item.ref.human}` });
       el.createDiv({ cls: "ip-bible-note", text: PROVIDER_LABELS[item.provider] });
@@ -110,6 +117,11 @@ export class BibleSuggest extends EditorSuggest<Item> {
     if (item.kind === "book") {
       const prefix = (this.plugin.settings.bibleTriggerPrefix || "").trim();
       editor.replaceRange(prefix + item.book.name + " ", ctx.start, ctx.end);
+      return;
+    }
+    if (item.kind === "link") {
+      const text = refMarkdown(item.ref, providerTranslation(this.plugin, this.providers()[0]));
+      placePassage(editor, ctx.start, ctx.end, text, true);
       return;
     }
     void insertPassageAt(this.plugin, editor, ctx.start, ctx.end, item.provider, item.ref);

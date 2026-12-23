@@ -292,7 +292,9 @@ stay as they are.
   box modes, "only erase this colour" filter for every mode, clear page
   (all or one colour) with confirmation, one undo step per swipe.
   v0.37: partial eraser — cuts strokes where it rubs, three sizes, one
-  undo step per swipe.)*
+  undo step per swipe. v0.46: scribble to erase with the pen — scratch
+  out ink side to side to erase whole strokes or just the ink under it;
+  v0.46.1: off by default, no longer fires on fast handwriting.)*
 - [x] **8. Lasso upgrades** — copy/paste **across pages**, cut, change color,
   z‑order (front/back), non‑uniform resize, rotate with angle snap.
   *(v0.27: the lasso selects text boxes too. v0.28: copy / cut / paste on
@@ -343,8 +345,12 @@ stay as they are.
   Text (copy / add as text box / replace); page and whole-notebook reading
   kept with the page and re-read only when its strokes change; optional
   "Keep handwriting searchable"; Pages → Search tab; index note
-  "Handwriting" section = Obsidian search across notebooks. Offline
-  recognition still open.)*
+  "Handwriting" section = Obsidian search across notebooks. v0.47: lasso
+  → Aa Text can also add the text to the notebook's note, with a link
+  back to the page. v0.47.1: Google's renamed input method. v0.48:
+  MyScript Cloud as a second recognizer (user's own keys, whole block per
+  request). Offline recognition still open (idea: ML Kit Digital Ink in
+  InkPages Pen).)*
 - [x] **17. Text box styling** — bold/italic, alignment, line spacing,
   background highlight. *(v0.35: per box: B, I, Aa → align, spacing,
   highlight colour, serif/sans; undoable; same in thumbnails and PDF (PDF

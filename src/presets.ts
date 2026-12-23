@@ -116,7 +116,7 @@ export function clampWidth(tool: PresetTool, px: number, pen?: PenType): number 
 export function sanitizePresets(list: unknown): PenPreset[] {
   if (!Array.isArray(list) || !list.length) return defaultPresets();
   const out: PenPreset[] = [];
-  for (const raw of list as any[]) {
+  for (const raw of list) {
     if (!raw || typeof raw !== "object") continue;
     const tool: PresetTool = raw.tool === "highlighter" ? "highlighter" : "pen";
     const pen: PenType | undefined =

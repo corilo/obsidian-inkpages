@@ -95,7 +95,7 @@ export async function fetchPassage(provider: Provider, ref: BibleRef, cfg: Bible
       res = await fetchWeb(ref, cfg);
   }
   if (!res.verses.length) throw new BibleError(`${ref.human} wasn't found in that translation.`);
-  if (cache.size > 100) cache.delete(cache.keys().next().value!);
+  if (cache.size > 100) cache.delete(cache.keys().next().value);
   cache.set(key, res);
   return res;
 }
@@ -105,7 +105,7 @@ async function get(url: string, headers: Record<string, string>, service: string
   let res;
   try {
     res = await requestUrl({ url, headers, throw: false });
-  } catch (e) {
+  } catch (_e) {
     throw new BibleError(`Couldn't reach ${service}. Check the connection.`);
   }
   if (res.status === 401 || res.status === 403) throw new BibleError(`${service} didn't accept the key (${res.status}). Check it in InkPages settings.`);

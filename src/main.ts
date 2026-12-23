@@ -20,6 +20,7 @@ import {
   normalizePath,
   requestUrl,
 } from "obsidian";
+import { setRecognizer, testRecognizer, OcrProvider } from "./recognize";
 import {
   Notebook,
   Page,
@@ -78,6 +79,17 @@ interface InkPagesSettings {
   eraserMode: "stroke" | "partial" | "lasso" | "box";
   // partial eraser radius, in A4 page pixels
   eraserSize?: number;
+  // scribble-to-erase: a quick back-and-forth scribble over ink with the pen
+  // (or highlighter) erases it, without switching to the eraser
+  scribbleErase?: boolean;
+  // what a scribble erases: "stroke" removes whole strokes it crosses,
+  // "partial" rubs out just the ink under the scribble
+  scribbleEraseMode?: "stroke" | "partial";
+  // 0.46.1: scribble to erase was on by default in 0.46.0 and erased fast
+  // handwriting; it is switched off once, then left to the user
+  scribbleOptIn?: boolean;
+  // handwriting to text (lasso): also add the text to the notebook's note
+  ocrToNote?: boolean;
   // show what the soft-keyboard fix measures (troubleshooting)
   kbDebug?: boolean;
   // soft keyboard height correction fitted by hand (grip under the page)
@@ -128,6 +140,11 @@ interface InkPagesSettings {
   // never online; "online" = online only (v0.43)
   dictMode?: "auto" | "offline" | "online";
   ocrLang: string;
+  // which online recognizer: Google (free, no setup) or MyScript (the user's
+  // own keys from developer.myscript.com) (v0.48)
+  ocrProvider?: OcrProvider;
+  myscriptAppKey?: string;
+  myscriptHmacKey?: string;
   // read pages automatically after writing (keeps handwriting searchable)
   autoOcr: boolean;
   snapToGrid: boolean;
@@ -145,6 +162,8 @@ interface InkPagesSettings {
   bibleIncludeRef: boolean;
   bibleIncludeTranslation: boolean;
   bibleIncludeCopyright: boolean;
+  // references are links that open Logos Bible Software (v0.49)
+  bibleLogosLinks?: boolean;
 }
 
 const DEFAULTS: InkPagesSettings = {
@@ -167,6 +186,8 @@ const DEFAULTS: InkPagesSettings = {
   lastPages: {},
   penButtonErases: true,
   eraserMode: "stroke",
+  scribbleErase: false,
+  scribbleEraseMode: "stroke",
   spreadView: false,
   deskColor: "auto",
   scrollLock: false,
@@ -186,6 +207,9 @@ const DEFAULTS: InkPagesSettings = {
   pdfFolders: true,
   onlineOCR: false,
   ocrLang: "en",
+  ocrProvider: "google",
+  myscriptAppKey: "",
+  myscriptHmacKey: "",
   autoOcr: false,
   snapToGrid: true,
   bibleEnabled: true,
@@ -201,6 +225,7 @@ const DEFAULTS: InkPagesSettings = {
   bibleIncludeRef: true,
   bibleIncludeTranslation: true,
   bibleIncludeCopyright: true,
+  bibleLogosLinks: true,
 };
 
 export default class InkPagesPlugin extends Plugin {
@@ -397,7 +422,7 @@ export default class InkPagesPlugin extends Plugin {
     if (!registerInkEmbeds(this)) this.registerMarkdownPostProcessor(inkEmbedPostProcessor(this));
 
     this.addRibbonIcon("pencil", "InkPages", (evt) =>
-      this.showCreateMenu(evt as MouseEvent)
+      this.showCreateMenu(evt)
     );
 
     // What this device gives InkPages: pen samples, lateness, frame rate,
@@ -705,9 +730,10 @@ export default class InkPagesPlugin extends Plugin {
     const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
     const editor = mdView?.editor;
     const initial = editor?.getSelection() || "";
-    const md = await openBibleInsert(this.app, this, initial);
-    if (!md) return;
-    if (editor) placePassage(editor, editor.getCursor("from"), editor.getCursor("to"), md, this.settings.bibleFormat === "inline");
+    const got = await openBibleInsert(this.app, this, initial);
+    if (!got) return;
+    const md = got.text;
+    if (editor) placePassage(editor, editor.getCursor("from"), editor.getCursor("to"), md, got.linkOnly || this.settings.bibleFormat === "inline");
     else {
       try {
         await navigator.clipboard.writeText(md);
@@ -742,11 +768,23 @@ export default class InkPagesPlugin extends Plugin {
       .filter((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
       .slice(0, 8);
     if (!["stroke", "partial", "lasso", "box"].includes(this.settings.eraserMode)) this.settings.eraserMode = "stroke";
+    if (this.settings.scribbleEraseMode !== "partial") this.settings.scribbleEraseMode = "stroke";
+    if (!this.settings.scribbleOptIn) {
+      this.settings.scribbleErase = false;
+      this.settings.scribbleOptIn = true;
+    }
     if (!this.settings.presets.some((p) => p.id === this.settings.activePreset))
       this.settings.activePreset = this.settings.presets[0].id;
+    if (this.settings.ocrProvider !== "myscript") this.settings.ocrProvider = "google";
+    this.applyRecognizer();
   }
   async saveSettings() {
+    this.applyRecognizer();
     await this.saveData(this.settings);
+  }
+  private applyRecognizer() {
+    const s = this.settings;
+    setRecognizer({ provider: s.ocrProvider || "google", myscriptAppKey: s.myscriptAppKey, myscriptHmacKey: s.myscriptHmacKey });
   }
 
   // ---- last page per notebook --------------------------------------------------
@@ -829,7 +867,7 @@ export default class InkPagesPlugin extends Plugin {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "application/pdf,.pdf";
-    input.style.display = "none";
+    input.hide();
     input.addEventListener("change", async () => {
       const chosen = input.files && input.files[0];
       input.remove();
@@ -919,7 +957,9 @@ export default class InkPagesPlugin extends Plugin {
             `page ${i} timed out`
           );
           h = Math.round(targetW * (pdfHeight / pdfWidth));
-        } catch (_) {}
+        } catch (_) {
+          /* ignore */
+        }
         pages.push({
           id: uid(),
           kind: "pdf",
@@ -1029,7 +1069,6 @@ class InkPagesSettingTab extends PluginSettingTab {
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "InkPages" });
 
     new Setting(containerEl)
       .setName("Guide and support")
@@ -1118,6 +1157,37 @@ class InkPagesSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Scribble to erase")
+      .setDesc(
+        "Without switching to the eraser, scratch out ink with the pen or highlighter: go side to side " +
+          "across it at least three times, on top of the ink, and it is erased when you lift the pen. " +
+          "Handwriting never does that, so it still writes. Undo brings it back. Also in the Erase menu."
+      )
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.scribbleErase === true).onChange(async (v) => {
+          this.plugin.settings.scribbleErase = v;
+          await this.plugin.saveSettings();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Scribble erases")
+      .setDesc(
+        "What a scribble takes out. Whole strokes it crosses: the simplest and most predictable. " +
+          "Just the ink under the scribble: rubs out only the covered part, splitting strokes."
+      )
+      .addDropdown((d) =>
+        d
+          .addOption("stroke", "Whole strokes it crosses")
+          .addOption("partial", "Just the ink under the scribble")
+          .setValue(this.plugin.settings.scribbleEraseMode === "partial" ? "partial" : "stroke")
+          .onChange(async (v) => {
+            this.plugin.settings.scribbleEraseMode = v as "stroke" | "partial";
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("Low-latency ink")
       .setDesc(
         "Draw the stroke you're writing on a separate screen-sized layer that the system can " +
@@ -1150,7 +1220,7 @@ class InkPagesSettingTab extends PluginSettingTab {
       .setName("Backup copies of notebooks")
       .setDesc(
         "Before InkPages first saves over a notebook you opened, and then at most every 10 minutes, " +
-          "it keeps a copy in its own folder (.obsidian/plugins/inkpages/backups, the 12 most " +
+          `it keeps a copy in its own folder (${this.plugin.manifest.dir || `${this.app.vault.configDir}/plugins/inkpages`}/backups, the 12 most ` +
           "recent notebooks). A notebook that can't be read offers to restore one. Big notebooks " +
           "take as much space again."
       )
@@ -1510,14 +1580,14 @@ class InkPagesSettingTab extends PluginSettingTab {
 
     this.renderDictionarySettings(containerEl);
 
-    containerEl.createEl("h3", { text: "Handwriting recognition" });
+    new Setting(containerEl).setName("Handwriting recognition").setHeading();
 
     new Setting(containerEl)
       .setName("Enable online recognition")
       .setDesc(
         "Turns handwriting into text: Handwriting to text (lasso Aa Text, ⋯ menu, commands) " +
           "and the ✍ Tag / ✍ Property tools. When on, the pen strokes being read (their points, " +
-          "not a picture) are sent to Google Input Tools over the network. Off by default."
+          "not a picture) are sent over the network to the recognizer chosen below. Off by default."
       )
       .addToggle((t) =>
         t.setValue(this.plugin.settings.onlineOCR).onChange(async (v) => {
@@ -1526,9 +1596,71 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
+    const st = this.plugin.settings;
+    new Setting(containerEl)
+      .setName("Recognizer")
+      .setDesc(
+        "Google: free, nothing to set up, reads one line at a time (inputtools.google.com). " +
+          "MyScript: more accurate, reads whole pages at once, needs your own keys (cloud.myscript.com)."
+      )
+      .addDropdown((d) =>
+        d
+          .addOption("google", "Google (free, no setup)")
+          .addOption("myscript", "MyScript (most accurate, your keys)")
+          .setValue(st.ocrProvider || "google")
+          .onChange(async (v) => {
+            st.ocrProvider = v === "myscript" ? "myscript" : "google";
+            await this.plugin.saveSettings();
+            this.display();
+          })
+      );
+    if (st.ocrProvider === "myscript") {
+      const keyDesc = createFragment((f) => {
+        f.appendText("Sign up at ");
+        f.createEl("a", { text: "developer.myscript.com", href: "https://developer.myscript.com/" });
+        f.appendText(
+          ", create a key for the cloud (web) API, and paste its application key and HMAC key here. " +
+            "The free developer plan has a monthly allowance; MyScript's terms apply. " +
+            "The keys are kept in this plugin's settings file in your vault, so they sync with it."
+        );
+      });
+      new Setting(containerEl).setName("MyScript application key").setDesc(keyDesc).addText((t) => {
+        t.inputEl.type = "password";
+        t.setPlaceholder("xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
+          .setValue(st.myscriptAppKey || "")
+          .onChange(async (v) => {
+            st.myscriptAppKey = v.trim();
+            await this.plugin.saveSettings();
+          });
+      });
+      new Setting(containerEl)
+        .setName("MyScript HMAC key")
+        .setDesc("Used to sign each request on this device; it is never sent itself.")
+        .addText((t) => {
+          t.inputEl.type = "password";
+          t.setValue(st.myscriptHmacKey || "").onChange(async (v) => {
+            st.myscriptHmacKey = v.trim();
+            await this.plugin.saveSettings();
+          });
+        })
+        .addButton((b) =>
+          b.setButtonText("Test").onClick(async () => {
+            b.setDisabled(true);
+            try {
+              const r = await testRecognizer(st.ocrLang || "en");
+              new Notice(r ? `MyScript works: it read “${r}”.` : "MyScript answered, but read no text.");
+            } catch (e) {
+              new Notice(`MyScript test failed: ${e instanceof Error ? e.message : String(e)}`, 10000);
+            } finally {
+              b.setDisabled(false);
+            }
+          })
+        );
+    }
+
     new Setting(containerEl)
       .setName("Recognition language")
-      .setDesc("Language code for recognition, e.g. en, es, fr, de, zh, ja.")
+      .setDesc("Language code for recognition, e.g. en, es, fr, de, zh, ja (or with a region: pt-BR, en-GB).")
       .addText((t) =>
         t
           .setValue(this.plugin.settings.ocrLang)
@@ -1552,7 +1684,7 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Tags & index notes" });
+    new Setting(containerEl).setName("Tags & index notes").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -1597,7 +1729,7 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "Pages & pen" });
+    new Setting(containerEl).setName("Pages & pen").setHeading();
 
     new Setting(containerEl)
       .setName("Pen presets")
@@ -1625,7 +1757,7 @@ class InkPagesSettingTab extends PluginSettingTab {
   // Dictionary (Define on a selected word): offline dictionaries (v0.43)
   private renderDictionarySettings(containerEl: HTMLElement) {
     const st = this.plugin.settings;
-    containerEl.createEl("h3", { text: "Dictionary" });
+    new Setting(containerEl).setName("Dictionary").setHeading();
     const sec = containerEl.createDiv();
     // an install running: its step, live (also after reopening Settings)
     let busyEl: HTMLElement | null = null;
@@ -1679,7 +1811,9 @@ class InkPagesSettingTab extends PluginSettingTab {
                 b.setButtonText("Removing…");
                 await this.plugin.dicts.remove(wn.id);
               } else await this.plugin.downloadEnglishDictionary();
-            } catch (_) {}
+            } catch (_) {
+              /* ignore */
+            }
             void draw();
           });
         });
@@ -1703,7 +1837,9 @@ class InkPagesSettingTab extends PluginSettingTab {
               new IfoPickerModal(this.app, files, async (f) => {
                 try {
                   await this.plugin.addDictionaryFile(f);
-                } catch (_) {}
+                } catch (_) {
+                  /* ignore */
+                }
                 void draw();
               }).open();
             })
@@ -1729,7 +1865,7 @@ class InkPagesSettingTab extends PluginSettingTab {
 
   private renderBibleSettings(containerEl: HTMLElement) {
     const s = this.plugin.settings;
-    containerEl.createEl("h3", { text: "Bible verses" });
+    new Setting(containerEl).setName("Bible verses").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -1797,12 +1933,25 @@ class InkPagesSettingTab extends PluginSettingTab {
           await this.plugin.saveSettings();
         })
       );
+    new Setting(containerEl)
+      .setName("Link references to Logos")
+      .setDesc(
+        "The reference of an inserted passage is a link that opens it in Logos Bible Software (the app if it's " +
+          "installed, app.logos.com if not), in the same translation when Logos has it, otherwise the ESV. " +
+          "Also offers “Link” to insert just the reference. Needs “Include the reference”."
+      )
+      .addToggle((t) =>
+        t.setValue(s.bibleLogosLinks !== false).onChange(async (v) => {
+          s.bibleLogosLinks = v;
+          await this.plugin.saveSettings();
+        })
+      );
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text: "ESV and NLT always keep their initials, “(ESV)” / “(NLT)”, after each quotation: their publishers require it.",
     });
 
-    containerEl.createEl("h4", { text: "ESV (Crossway)" });
+    new Setting(containerEl).setName("ESV (Crossway)").setHeading();
     new Setting(containerEl)
       .setName("ESV API key")
       .setDesc("Free from api.esv.org. Subject to Crossway's usage limits.")
@@ -1813,7 +1962,7 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h4", { text: "NLT (Tyndale)" });
+    new Setting(containerEl).setName("NLT (Tyndale)").setHeading();
     new Setting(containerEl)
       .setName("NLT API key")
       .setDesc("From api.nlt.to (the demo key “TEST” works for up to 50 verses at a time). Tyndale closes the NLT API on 1 January 2027; after that InkPages gets the NLT from API.Bible with your API.Bible key below.")
@@ -1824,7 +1973,7 @@ class InkPagesSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h4", { text: "NIV / other (API.Bible)" });
+    new Setting(containerEl).setName("NIV / other (API.Bible)").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:
@@ -1843,7 +1992,7 @@ class InkPagesSettingTab extends PluginSettingTab {
       })
     );
 
-    containerEl.createEl("h4", { text: "WEB / public-domain" });
+    new Setting(containerEl).setName("WEB / public-domain").setHeading();
     new Setting(containerEl)
       .setName("Public-domain translation code")
       .setDesc("For the free option (bible-api.com): web, kjv, asv, bbe, bsb, oeb-us, webbe… and other languages; the list is at bible-api.com.")

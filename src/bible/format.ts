@@ -1,5 +1,6 @@
 import { BibleRef } from "./data";
 import { PassageResult, Verse } from "./providers";
+import { refMarkdown } from "./logos";
 
 export interface BibleFormatOpts {
   format: "blockquote" | "callout" | "inline";
@@ -7,6 +8,7 @@ export interface BibleFormatOpts {
   includeTranslation: boolean;
   includeCopyright: boolean;
   verseNumbers?: boolean; // when the passage has more than one verse (default on)
+  logosLinks?: boolean; // the reference is a link that opens Logos (Markdown only)
 }
 
 const SUP: Record<string, string> = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹" };
@@ -46,9 +48,9 @@ function body(res: PassageResult, opts: BibleFormatOpts, num: (label: string) =>
 
 // The label after the reference: always the initials the translation's
 // terms require (ESV, NLT), otherwise only when asked for.
-function headLabel(ref: BibleRef, res: PassageResult, opts: BibleFormatOpts): string {
+function headLabel(ref: BibleRef, res: PassageResult, opts: BibleFormatOpts, refAs = ref.human): string {
   const head: string[] = [];
-  if (opts.includeRef) head.push(ref.human);
+  if (opts.includeRef) head.push(refAs);
   if (opts.includeTranslation || (res.credit && opts.includeRef)) head.push(`(${res.short})`);
   return head.join(" ");
 }
@@ -59,7 +61,7 @@ function trailingCredit(ref: BibleRef, res: PassageResult, opts: BibleFormatOpts
 
 // Markdown for a note.
 export function formatPassage(ref: BibleRef, res: PassageResult, opts: BibleFormatOpts): string {
-  const head = headLabel(ref, res, opts);
+  const head = headLabel(ref, res, opts, opts.logosLinks ? refMarkdown(ref, res.short) : ref.human);
   const tail = trailingCredit(ref, res, opts);
   const lines = body(res, opts, (n) => `<sup>${n}</sup>`).map(escapeLine);
   const notice = [

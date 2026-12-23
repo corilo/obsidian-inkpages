@@ -115,6 +115,11 @@ class PenService : Service() {
     private var restarts = 0
     private var restartedAt = 0L
     private var lastRects: List<Rect> = emptyList()
+    // the keep-out areas that go with lastRects, and the current pen style:
+    // cached so they can be pushed to BOOX again after every time raw drawing
+    // is re-enabled (which resets the firmware pen to the global/system one)
+    private var lastEx: List<Rect> = emptyList()
+    private var inkStyle = TouchHelper.STROKE_STYLE_PENCIL
     // where BOOX's quick line really works, in Obsidian's CSS px (sent back
     // to InkPages, which draws its own live line outside it)
     @Volatile private var areaCss: JSONArray? = null
@@ -288,6 +293,14 @@ class PenService : Service() {
             openW = view?.width ?: 0
             openH = view?.height ?: 0
             helper.setMultiRegionMode()
+            // the pen (and area) BOOX starts with, mirrored into our cache so
+            // reassertPenStyle()/reassertArea() push the same values back after
+            // a re-enable until InkPages sends the real pen
+            inkColor = Color.BLACK
+            inkStyle = TouchHelper.STROKE_STYLE_PENCIL
+            inkWidth = 3f
+            lastRects = emptyList()
+            lastEx = emptyList()
             helper.setStrokeColor(Color.BLACK)
             helper.setStrokeStyle(TouchHelper.STROKE_STYLE_PENCIL)
             helper.setStrokeWidth(3f)
@@ -361,6 +374,34 @@ class PenService : Service() {
             Log.w(TAG, "listen failed", e)
         }
     }
+    // Enabling BOOX's raw drawing resets the firmware's stroke colour/style
+    // (and, on some firmware, the draw area) to the device's global pen —
+    // whatever another app, e.g. NeoReader with a green marker, last set. We
+    // only ever re-sent our pen on a page/pen change, so after such a reset
+    // the quick line kept drawing with that system pen until the page changed.
+    // Push our cached pen again after every re-enable so it stays InkPages'.
+    private fun reassertPenStyle() {
+        val h = th ?: return
+        if (!opened) return
+        try {
+            h.setStrokeWidth(inkWidth)
+            h.setStrokeColor(inkColor)
+            h.setStrokeStyle(inkStyle)
+        } catch (e: Exception) {
+            Log.w(TAG, "reassert pen failed", e)
+        }
+    }
+    // The draw area too — but only between strokes: setLimitRect restarts
+    // BOOX's pen, which would cut a stroke in half if the pen is down.
+    private fun reassertArea() {
+        val h = th ?: return
+        if (!opened || penIsDown || lastRects.isEmpty()) return
+        try {
+            h.setLimitRect(lastRects, if (lastEx.isEmpty()) listOf(Rect(0, 0, 1, 1)) else lastEx)
+        } catch (e: Exception) {
+            Log.w(TAG, "reassert area failed", e)
+        }
+    }
     private fun setDrawing(on: Boolean) {
         val h = th ?: return
         if (on == drawingOn || !opened) return
@@ -369,6 +410,8 @@ class PenService : Service() {
                 listening = false
                 h.setRawInputReaderEnable(true)
                 h.setRawDrawingEnabled(true)
+                reassertPenStyle()
+                reassertArea()
             } else {
                 h.setRawDrawingEnabled(false)
                 h.setRawInputReaderEnable(false)
@@ -402,6 +445,10 @@ class PenService : Service() {
             // onPenActive didn't come again: make sure this one is drawn
             val h = th
             if (drawingOn && h != null && !h.isRawDrawingRenderEnabled) h.setRawDrawingRenderEnabled(true)
+            // writing without a hover event: onPenActive didn't re-push the
+            // pen, so do it here (colour/style only — never the area while the
+            // pen is down, that would cut the stroke)
+            if (drawingOn) reassertPenStyle()
         }
         override fun onEndRawDrawing(b: Boolean, p: TouchPoint?) {
             if (strokeErases) endErase(p)
@@ -443,6 +490,11 @@ class PenService : Service() {
         override fun onPenActive(p: TouchPoint?) {
             if (drawingOn) {
                 th?.setRawDrawingEnabled(true)
+                // the pen hovers here just before a stroke: re-push our pen
+                // (and area, pen still up) so the reset above can't leave the
+                // quick line on BOOX's global/system pen
+                reassertPenStyle()
+                if (!penIsDown) reassertArea()
                 armButton()
             }
         }
@@ -718,6 +770,7 @@ class PenService : Service() {
                     h.setLimitRect(lr, if (le.isEmpty()) listOf(Rect(0, 0, 1, 1)) else le)
                     lastKey = key
                     lastRects = lr
+                    lastEx = le
                 }
                 setListen(true)
                 why = "eraser: listening for the pen button"
@@ -757,6 +810,7 @@ class PenService : Service() {
             if (rects != lastRects) clearKept()
             inkWidth = width
             inkColor = color
+            inkStyle = style
             h.setStrokeWidth(width)
             h.setStrokeColor(color)
             h.setStrokeStyle(style)
@@ -766,6 +820,7 @@ class PenService : Service() {
             h.setLimitRect(rects, if (ex.isEmpty()) listOf(Rect(0, 0, 1, 1)) else ex)
             lastKey = key
             lastRects = rects
+            lastEx = ex
             if (drawingOn) h.setRawDrawingEnabled(true)
             armButton(h)
             describe()

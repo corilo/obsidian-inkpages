@@ -372,7 +372,9 @@ export function renderTableEl(
     e.stopPropagation();
     try {
       move.setPointerCapture(e.pointerId);
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     const b = snap(t);
     const sx = e.clientX,
       sy = e.clientY,
@@ -404,7 +406,9 @@ export function renderTableEl(
       e.stopPropagation();
       try {
         h.setPointerCapture(e.pointerId);
-      } catch (_) {}
+      } catch (_) {
+        /* ignore */
+      }
       commitTyping();
       const b = snap(t);
       const sx = e.clientX,
@@ -446,7 +450,9 @@ function placeCaretEnd(el: HTMLElement) {
     const s = window.getSelection();
     s?.removeAllRanges();
     s?.addRange(r);
-  } catch (_) {}
+  } catch (_) {
+    /* ignore */
+  }
 }
 
 // ---- Insert → Table… : pick the size on a grid --------------------------------------

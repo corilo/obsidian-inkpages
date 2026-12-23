@@ -59,7 +59,7 @@ export class PagesPanel {
 
   constructor(parent: HTMLElement, private host: PagesPanelHost) {
     this.el = parent.createDiv({ cls: "ip-panel" });
-    this.el.style.display = "none";
+    this.el.hide();
     // keep pen/finger input inside the panel away from the page underneath
     this.el.addEventListener("pointerdown", (e) => e.stopPropagation());
 
@@ -95,12 +95,12 @@ export class PagesPanel {
   }
   private query = "";
   open(tab?: Tab) {
-    this.el.style.display = "";
+    this.el.show();
     this.show(tab || this.tab);
   }
   close() {
     if (!this.isOpen()) return;
-    this.el.style.display = "none";
+    this.el.hide();
     this.teardown();
     this.body.empty();
     this.host.onClosed();
@@ -144,7 +144,7 @@ export class PagesPanel {
 
   private show(t: Tab) {
     this.tab = t;
-    for (const [k, b] of Object.entries(this.tabBtns)) b!.toggleClass("ip-active", k === t);
+    for (const [k, b] of Object.entries(this.tabBtns)) b.toggleClass("ip-active", k === t);
     this.teardown();
     this.body.empty();
     if (t === "pages") this.renderPages();
@@ -206,7 +206,7 @@ export class PagesPanel {
       const more = foot.createEl("button", { cls: "ip-th-more" });
       setIcon(more, "more-vertical");
       more.setAttr("aria-label", `Page ${i + 1} options`);
-      more.onclick = (e) => this.pageMenu(e as MouseEvent, i);
+      more.onclick = (e) => this.pageMenu(e, i);
       this.cells.push({ cell, img, page: p });
       if (io) io.observe(cell);
       else if (i < 12) this.enqueue(i);
@@ -270,7 +270,7 @@ export class PagesPanel {
     const gen = this.gen;
     try {
       while (this.queue.length && gen === this.gen) {
-        const i = this.queue.shift()!;
+        const i = this.queue.shift();
         const c = this.cells[i];
         if (!c || (this.observer && !this.visible.has(i))) continue;
         const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -438,7 +438,7 @@ export class PagesPanel {
         });
         return;
       }
-      const hits = this.host.search!(q);
+      const hits = this.host.search(q);
       for (const h of hits.slice(0, 300)) {
         const r = out.createEl("button", { cls: "ip-ol-row ip-sr-row" });
         const top = r.createDiv({ cls: "ip-sr-top" });
@@ -492,7 +492,7 @@ export class PagesPanel {
     const map = new Map<string, Set<number>>();
     const add = (t: string, i: number) => {
       if (!map.has(t)) map.set(t, new Set());
-      map.get(t)!.add(i);
+      map.get(t).add(i);
     };
     pages.forEach((p, i) => {
       for (const t of p.tags || []) add(t, i);
@@ -506,7 +506,7 @@ export class PagesPanel {
         const name = r.createEl("button", { cls: "ip-tg-name", text: "#" + t });
         name.onclick = () => this.host.openTag(t);
         const nums = r.createDiv({ cls: "ip-tg-pages" });
-        for (const i of [...map.get(t)!].sort((a, b) => a - b)) {
+        for (const i of [...map.get(t)].sort((a, b) => a - b)) {
           const b = nums.createEl("button", { cls: "ip-tg-page", text: String(i + 1) });
           b.setAttr("aria-label", `Go to page ${i + 1}`);
           b.onclick = () => this.pick(i);

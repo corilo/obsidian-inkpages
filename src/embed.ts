@@ -187,7 +187,7 @@ export class InkEmbed extends Component {
   }
 
   private pickPage() {
-    const nb = this.nb!;
+    const nb = this.nb;
     const j = parseSubpath(this.subpath || "");
     this.clipId = null;
     if (j.clipId) {
@@ -236,12 +236,12 @@ export class InkEmbed extends Component {
         // added since (sent from the notebook before it saved)
         if (!keep || this.fixed || this.subpath) this.pickPage();
         else this.idx = Math.min(this.idx, Math.max(0, nb.pages.length - 1));
-      } catch (e) {
+      } catch (_e) {
         this.showProblem("This notebook could not be read.");
         return;
       }
     }
-    const nb = this.nb!;
+    const nb = this.nb;
     const p = nb.pages[this.idx];
     if (!p) {
       this.showProblem("This notebook has no pages.");
@@ -279,7 +279,7 @@ export class InkEmbed extends Component {
     // swap in one go, so the embed never shows a half-drawn page
     this.canvas.width = off.width;
     this.canvas.height = off.height;
-    this.canvas.getContext("2d")!.drawImage(off, 0, 0);
+    this.canvas.getContext("2d").drawImage(off, 0, 0);
     this.canvas.style.aspectRatio = `${off.width} / ${off.height}`;
     this.figure.removeClass("is-problem");
     this.fillCaption(nb, p);
@@ -360,7 +360,9 @@ export function registerInkEmbeds(plugin: InkPagesPlugin): boolean {
   plugin.register(() => {
     try {
       reg.unregisterExtension?.("ink");
-    } catch (_) {}
+    } catch (_) {
+      /* ignore */
+    }
     dropAllEmbedDocs();
   });
   return true;

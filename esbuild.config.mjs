@@ -1,6 +1,6 @@
 import esbuild from "esbuild";
 import process from "process";
-import builtins from "builtin-modules";
+import { builtinModules as builtins } from "node:module";
 import { pdfWorkerPlugin } from "./scripts/pdf-worker-plugin.mjs";
 
 const prod = process.argv[2] === "production";
@@ -47,7 +47,7 @@ if (prod) {
   const fs = await import("fs");
   const out = fs.readFileSync("main.js", "utf8");
   const own = out.match(/(?:require|import)\(\s*["'`]\.{1,2}\/[^"'`]*["'`]\s*\)/g);
-  const extra = fs.readdirSync(".").filter((f) => /\.(js|mjs|cjs)$/.test(f) && !["main.js", "esbuild.config.mjs", "version-bump.mjs"].includes(f));
+  const extra = fs.readdirSync(".").filter((f) => /\.(js|mjs|cjs)$/.test(f) && !["main.js", "esbuild.config.mjs", "version-bump.mjs", "eslint.config.mjs"].includes(f));
   if (own || extra.length) {
     console.error("InkPages build: the plugin must be a single main.js (Obsidian Sync syncs only main.js, manifest.json, styles.css).");
     if (own) console.error("  main.js loads files of its own: " + [...new Set(own)].join(", "));

@@ -235,7 +235,7 @@ export class PropModal extends Modal {
     this.renderType();
     this.renderValSug();
     // e-ink: don't pop the keyboard up on open (tap a suggestion or a field)
-    if (!Platform.isMobile) setTimeout(() => (editing ? this.valInput : this.keyInput).focus(), 50);
+    if (!Platform.isMobile) window.setTimeout(() => (editing ? this.valInput : this.keyInput).focus(), 50);
   }
 
   private pickKey(name: string) {
