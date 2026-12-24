@@ -169,6 +169,8 @@ export interface InkPagesSettings {
   bibleLogosLinks?: boolean;
   // folder for new Bible verse studies; empty: that of the open file
   studyFolder?: string;
+  // the study page chosen last (see STUDY_CHOICES)
+  studyTemplate?: string;
 }
 
 const SAVER_KEY = "inkpages-battery-saver"; // on this device
@@ -848,12 +850,12 @@ export default class InkPagesPlugin extends Plugin {
   }
 
   // A Bible verse study: pick the passage, then a new notebook with its text
-  // to read and a study sheet. Pages added to it are study sheets too.
+  // to read and a study page. Pages added to it are of the same kind.
   private async createStudy(initial = "") {
     const s = await openBibleStudy(this.app, this, initial);
     if (!s) return;
     try {
-      const nb = emptyNotebook(this.settings.defaultPageSize, "versestudy");
+      const nb = emptyNotebook(this.settings.defaultPageSize, s.template);
       nb.pages = studyPages(s, (t) => newTemplatePage(t, nb.pageSize), bibleFormatOpts(this));
       const set = (this.settings.studyFolder || "").trim();
       const folder = set ? normalizePath(set) : (this.app.workspace.getActiveFile()?.parent?.path ?? "");

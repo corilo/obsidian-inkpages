@@ -4,7 +4,8 @@ import { Provider, PROVIDER_LABELS, PROVIDERS, fetchPassage, BibleConfig, Passag
 import { formatPassage, formatPassagePlain, BibleFormatOpts } from "./format";
 import { refLinks, refMarkdown, RefLink } from "./logos";
 import { PassageBrowser } from "./browse";
-import type { Study } from "./study";
+import { Study, studyTemplate } from "./study";
+import { STUDY_CHOICES } from "../templates";
 import { captureHandwrittenText } from "../capture";
 import type InkPagesPlugin from "../main";
 
@@ -62,7 +63,7 @@ export function openBibleInsert(app: App, plugin: InkPagesPlugin, initialRef = "
 // empty sheet. Null if cancelled.
 export function openBibleStudy(app: App, plugin: InkPagesPlugin, initialRef = ""): Promise<Study | null> {
   return new Promise((resolve) => {
-    new BibleInsertModal(app, plugin, initialRef, true, (v) => resolve(v ? v.study || {} : null), true).open();
+    new BibleInsertModal(app, plugin, initialRef, true, (v) => resolve(v?.study || null), true).open();
   });
 }
 
@@ -106,7 +107,7 @@ export class BibleInsertModal extends Modal {
     if (this.forStudy)
       contentEl.createDiv({
         cls: "ip-bible-lead",
-        text: "Pick the passage. You get its text to read, then a one-page study sheet (Every Man a Warrior method).",
+        text: "Pick the passage and the kind of study page. You get the text to read, then the page to study it on.",
       });
 
     const row = contentEl.createDiv({ cls: "ip-bible-refrow" });
@@ -133,6 +134,14 @@ export class BibleInsertModal extends Modal {
     this.status = contentEl.createDiv({ cls: "ip-bible-status" });
     this.chips = contentEl.createDiv({ cls: "ip-bible-chips" });
 
+    if (this.forStudy)
+      new Setting(contentEl).setName("Study page").addDropdown((d) => {
+        for (const [t, name] of STUDY_CHOICES) d.addOption(t, name);
+        d.setValue(studyTemplate(this.plugin.settings.studyTemplate)).onChange(async (v) => {
+          this.plugin.settings.studyTemplate = v; // (kept for the next study)
+          await this.plugin.saveSettings();
+        });
+      });
     new Setting(contentEl).setName("Translation").addDropdown((d) => {
       const cfg = bibleConfig(this.plugin);
       for (const p of PROVIDERS) d.addOption(p, PROVIDER_LABELS[p] + (providerProblem(p, cfg) ? " — set up in settings" : ""));
@@ -154,8 +163,8 @@ export class BibleInsertModal extends Modal {
       void this.doFetch();
     };
     if (this.forStudy) {
-      const b = foot.createEl("button", { text: "Sheet only" });
-      b.setAttr("aria-label", "Just the study sheet, without the passage's text");
+      const b = foot.createEl("button", { text: "Page only" });
+      b.setAttr("aria-label", "Just the study page, without the passage's text");
       b.onclick = () => this.sheetOnly();
     } else
       foot.createEl("button", { text: "Copy" }).onclick = async () => {
@@ -172,7 +181,11 @@ export class BibleInsertModal extends Modal {
     }
     this.insertBtn = foot.createEl("button", { text: this.forStudy ? "Create study" : "Insert", cls: "mod-cta" });
     this.insertBtn.onclick = async () => {
-      if ((await this.ensureText()) && this.shown) this.finish(this.shown.insert);
+      if (!(await this.ensureText()) || !this.shown) return;
+      const got = this.shown.insert;
+      // (the kind of page may have been changed since the text was fetched)
+      if (got.study) got.study.template = studyTemplate(this.plugin.settings.studyTemplate);
+      this.finish(got);
     };
 
     this.refInput.addEventListener("input", () => this.onRefChange());
@@ -226,7 +239,7 @@ export class BibleInsertModal extends Modal {
       new Notice(r.error || "");
       return;
     }
-    this.finish({ text: "", links: [], linkOnly: true, study: { ref: r?.ref } });
+    this.finish({ text: "", links: [], linkOnly: true, study: { ref: r?.ref, template: studyTemplate(this.plugin.settings.studyTemplate) } });
   }
 
   // Says at once what the reference reads as (or what's wrong with it).
@@ -310,7 +323,7 @@ export class BibleInsertModal extends Modal {
     if (mine !== this.seq) return null; // a newer request is on its way
     const opts = bibleFormatOpts(this.plugin);
     const text = this.plain ? formatPassagePlain(ref, res, opts) : formatPassage(ref, res, opts);
-    const insert: BibleInsert = { text, links: [], linkOnly: false, study: { ref, res } };
+    const insert: BibleInsert = { text, links: [], linkOnly: false, study: { ref, res, template: "versestudy" } };
     if (this.plain && opts.logosLinks && opts.includeRef) {
       // the reference goes in link boxes above the text, not in the text
       insert.text = formatPassagePlain(ref, res, { ...opts, includeRef: false, includeTranslation: false });

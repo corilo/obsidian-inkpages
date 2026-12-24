@@ -64,6 +64,75 @@ export function studyLayout(w: number, h: number) {
   };
 }
 
+// The Bible study sheets made of blocks, one under the other: a title and
+// what to ask on the left, lines to write on beside them. `share`: how much of
+// the page a block gets.
+interface StudyBlock {
+  title: string;
+  ask: string[];
+  share: number;
+}
+const STUDY_BLOCKS: Partial<Record<TemplateId, StudyBlock[]>> = {
+  soap: [
+    { title: "Scripture", ask: ["The verse, written out"], share: 5 },
+    { title: "Observation", ask: ["What does it say?", "Who, what, when, where?", "What stands out?"], share: 9 },
+    { title: "Application", ask: ["What does it mean for me?", "What will I do about it?"], share: 8 },
+    { title: "Prayer", ask: ["Thank God, and ask for", "help to live it"], share: 6 },
+  ],
+  hear: [
+    { title: "Highlight", ask: ["The verse that stands out"], share: 5 },
+    { title: "Explain", ask: ["What does it mean?", "Who wrote it, to whom?", "How does it fit in here?"], share: 9 },
+    { title: "Apply", ask: ["What does it say to me?", "What would it look like", "today?"], share: 8 },
+    { title: "Respond", ask: ["My prayer, or the step", "I will take"], share: 6 },
+  ],
+  inductive: [
+    {
+      title: "Observe",
+      ask: ["What does it say?", "", "Who speaks, and to whom?", "When and where?", "Words that come back", "Contrasts and lists"],
+      share: 11,
+    },
+    {
+      title: "Interpret",
+      ask: ["What does it mean?", "", "For its first readers", "About God", "Other passages on this"],
+      share: 9,
+    },
+    { title: "Apply", ask: ["What do I do with it?", "", "To believe, to change,", "to do this week"], share: 8 },
+  ],
+  swedish: [
+    { title: "Light bulb", ask: ["What stands out to me?"], share: 7 },
+    { title: "Question mark", ask: ["What is hard to", "understand?", "What would I ask?"], share: 7 },
+    { title: "Arrow", ask: ["What does it change", "in my life?"], share: 7 },
+    { title: "Speech bubble", ask: ["Who could I tell", "about this?"], share: 7 },
+  ],
+  versemap: [
+    { title: "The verse", ask: ["Write it out and circle", "the key words"], share: 4 },
+    { title: "Other translations", ask: ["What do they say", "differently?"], share: 5 },
+    { title: "Key words", ask: ["Their meaning, and the", "Hebrew or Greek"], share: 6 },
+    { title: "Context", ask: ["Who, to whom, when?", "What is before and after?"], share: 5 },
+    { title: "Cross references", ask: ["Where else is it said?"], share: 4 },
+    { title: "Main idea", ask: ["In a sentence, and what", "it means for me"], share: 5 },
+  ],
+};
+
+// Where the date and the passage are written on a page of a Bible study.
+export function studyHead(id: TemplateId | undefined, w: number, h: number) {
+  const { u, m, head } = studyLayout(w, h);
+  if (id === "cornell2") {
+    // (that header isn't scaled with the page)
+    const x = Math.round(w * 0.69) + 72;
+    const y = Math.round(h * 0.1) - 42;
+    return { y, size: 24, passage: { x: m + 86, w: Math.round(w * 0.66) - m - 86 }, date: { x, w: w - m - x } };
+  }
+  if (id === "lined") {
+    // above the first line
+    const y = m + Math.round(20 * u);
+    const x = Math.round(w * 0.13);
+    const half = Math.round((w - m - x) / 2);
+    return { y, size: head.size, passage: { x, w: half }, date: { x: x + half, w: half, right: true } };
+  }
+  return head;
+}
+
 export function templateGeometry(
   id: TemplateId,
   w: number,
@@ -381,7 +450,12 @@ export function templateGeometry(
       break;
     }
 
-    case "versestudy": {
+    case "versestudy":
+    case "soap":
+    case "hear":
+    case "inductive":
+    case "swedish":
+    case "versemap": {
       // Bible verse study, after the Quiet Time method of Every Man a Warrior:
       // questions to ask on the left; themes, best verse and prayer to write
       const { u, m, side, head } = studyLayout(w, h);
@@ -401,6 +475,23 @@ export function templateGeometry(
       // lines of 9 mm, as many as the page has room for
       const gap = Math.max(54 * u, (bottom - top) / 30);
       const n = Math.floor((bottom - top) / gap);
+      const blocks = STUDY_BLOCKS[id];
+      if (blocks) {
+        const all = blocks.reduce((s, b) => s + b.share, 0);
+        const unit = (bottom - top) / n;
+        let done = 0;
+        blocks.forEach((b, i) => {
+          const from = Math.round((done / all) * n);
+          const to = Math.round(((done += b.share) / all) * n);
+          const y0 = top + from * unit;
+          if (i) seg(m, y0, w - m, y0, FRAME, 2);
+          say(m, y0 + 34 * u, b.title, 27, true);
+          b.ask.forEach((l, k) => l && say(m, y0 + (34 + 40 * (k + 1) + (b.ask[1] === "" && k > 1 ? -18 : 0)) * u, l, 22));
+          for (let r = from + 1; r < to; r++) seg(x, Math.round(top + r * unit), w - m, Math.round(top + r * unit), RULE, 1.3);
+        });
+        seg(m + side, top, m + side, bottom, FRAME, 1.5);
+        break;
+      }
       const themes = Math.max(3, Math.round(n * 0.15));
       const pray = Math.max(5, Math.round(n * 0.24));
       const block = (y0: number, y1: number, title: string, hint: string) => {
@@ -459,16 +550,36 @@ export const TEMPLATE_LABELS: Record<TemplateId, string> = {
   semilog: "Semi-log graph",
   storyboard: "Storyboard",
   cornell2: "Cornell + header",
-  versestudy: "Bible verse study (EMAW)",
+  versestudy: "EMAW (Every Man a Warrior)",
+  soap: "SOAP study",
+  hear: "HEAR study",
+  inductive: "Inductive study",
+  swedish: "Swedish method",
+  versemap: "Verse mapping",
   custom: "Custom ruling",
   image: "My template (image)",
 };
+
+// The one-page Bible study sheets.
+export const STUDY_SHEETS: TemplateId[] = ["versestudy", "soap", "hear", "inductive", "swedish", "versemap"];
+// What a Bible verse study can be written on, with what each one is.
+export const STUDY_CHOICES: [TemplateId, string][] = [
+  ["versestudy", "EMAW: Every Man a Warrior quiet time"],
+  ["soap", "SOAP: scripture, observation, application, prayer"],
+  ["hear", "HEAR: highlight, explain, apply, respond"],
+  ["inductive", "Inductive: observe, interpret, apply"],
+  ["swedish", "Swedish: what stands out, questions, change, share"],
+  ["versemap", "Verse mapping: words, translations, context"],
+  ["cornell2", "Cornell notes: cues, notes, summary"],
+  ["lined", "Lined page"],
+];
 
 // Groups for the page menu / gallery.
 export const TEMPLATE_GROUPS: { name: string; ids: TemplateId[] }[] = [
   { name: "Lines & grids", ids: ["lined", "narrow", "grid", "dotted", "graph", "isometric", "semilog", "music", "blank"] },
   { name: "Planners", ids: ["todo", "daily", "weekly", "monthly"] },
-  { name: "Study & creative", ids: ["cornell", "cornell2", "versestudy", "practice", "storyboard"] },
+  { name: "Study & creative", ids: ["cornell", "cornell2", "practice", "storyboard"] },
+  { name: "Bible study", ids: STUDY_SHEETS },
 ];
 
 export const TEMPLATE_ORDER: TemplateId[] = [
@@ -478,7 +589,7 @@ export const TEMPLATE_ORDER: TemplateId[] = [
   "dotted",
   "cornell",
   "cornell2",
-  "versestudy",
+  ...STUDY_SHEETS,
   "practice",
   "todo",
   "daily",

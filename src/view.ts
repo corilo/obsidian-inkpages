@@ -43,7 +43,7 @@ import {
   TEXT_HL,
   HL_ALPHA,
 } from "./model";
-import { TEMPLATE_LABELS, TEMPLATE_GROUPS, drawPageAreas, linesInRect, drawLines } from "./templates";
+import { STUDY_SHEETS, TEMPLATE_LABELS, TEMPLATE_GROUPS, drawPageAreas, linesInRect, drawLines } from "./templates";
 import { TemplateGalleryModal, ApplyScope, PageSetup } from "./templates-modal";
 import {
   drawStroke,
@@ -151,7 +151,7 @@ import {
 } from "./layers";
 import { HelperState, Box, boxOf, clip, roundBox, HELPER_SHADES, helperLookOf, wallOf, AppErase } from "./penhelper";
 import { bibleFormatOpts, openBibleInsert, openBibleStudy } from "./bible/modal";
-import { fillStudySheet, passageBefore, studyPages } from "./bible/study";
+import { fillStudySheet, studyBefore, studyEnd, studyPages } from "./bible/study";
 import type InkPagesPlugin from "./main";
 
 export const VIEW_TYPE_INK = "inkpages-view";
@@ -2381,13 +2381,16 @@ export class InkPagesView extends TextFileView {
   private addPageMenu(evt: MouseEvent) {
     const menu = new Menu();
     // in a verse study: more room for the same passage, or the next one
-    const passage = passageBefore(this.nb.pages, this.current + 1);
-    if (passage || this.nb.pages[this.current]?.template === "versestudy") {
+    const study = studyBefore(this.nb.pages, this.current + 1);
+    if (study) {
       menu.addItem((i) =>
         i
-          .setTitle(passage ? `Another study page: ${passage}` : "Another study page")
+          .setTitle(study.passage ? `Another study page: ${study.passage}` : "Another study page")
           .setIcon("copy-plus")
-          .onClick(() => this.addPage("versestudy"))
+          .onClick(() => {
+            this.current = studyEnd(this.nb.pages, this.current, true);
+            this.addPage(study.template, undefined, study.passage);
+          })
       );
       menu.addItem((i) =>
         i.setTitle("Study another passage…").setIcon("book-open-check").onClick(() => void this.addStudyFlow())
@@ -2432,10 +2435,12 @@ export class InkPagesView extends TextFileView {
   }
   // A fresh page using `template` (or the notebook defaults for its ruling /
   // background image).
-  private makePage(template: TemplateId, user?: UserTemplate, at = this.current + 1): Page {
+  // `passage`: a page of a verse study; a study sheet goes on with the passage
+  // of the page before it.
+  private makePage(template: TemplateId, user?: UserTemplate, at = this.current + 1, passage?: string): Page {
     const page = this.emptyPage(template, user);
-    // a study sheet goes on with the passage of the page before it
-    if (template === "versestudy") fillStudySheet(page, passageBefore(this.nb.pages, at));
+    if (passage !== undefined) fillStudySheet(page, passage);
+    else if (STUDY_SHEETS.includes(template)) fillStudySheet(page, studyBefore(this.nb.pages, at)?.passage);
     return page;
   }
   private emptyPage(template: TemplateId, user?: UserTemplate): Page {
@@ -2473,8 +2478,8 @@ export class InkPagesView extends TextFileView {
     }
     return null;
   }
-  private addPage(template: TemplateId, user?: UserTemplate) {
-    const page = this.makePage(template, user);
+  private addPage(template: TemplateId, user?: UserTemplate, passage?: string) {
+    const page = this.makePage(template, user, undefined, passage);
     this.nb.pages.splice(this.current + 1, 0, page);
     this.nb.defaultTemplate = page.template || "lined";
     if (page.template === "image") {
@@ -7750,6 +7755,7 @@ export class InkPagesView extends TextFileView {
     const s = await openBibleStudy(this.app, this.plugin);
     if (!s || !this.pageRef) return;
     const pages = studyPages(s, (t) => this.emptyPage(t), bibleFormatOpts(this.plugin));
+    this.current = studyEnd(this.nb.pages, this.current, false);
     this.nb.pages.splice(this.current + 1, 0, ...pages);
     this.current += 1;
     this.markDirty();

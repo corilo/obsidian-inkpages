@@ -1189,22 +1189,35 @@ either way.
 - **Pick the passage**: tap the book, the chapter, then a verse; tap a second
   verse to take all the verses between them, or **Whole chapter**. Or type or
   handwrite the reference.
+- **Choose the study page**; the dialog remembers your choice:
+
+  | Study page | What is on it |
+  |---|---|
+  | EMAW (*Every Man a Warrior*) | Major themes, best verse and thoughts, prayer, with questions to ask |
+  | SOAP | Scripture, Observation, Application, Prayer |
+  | HEAR | Highlight, Explain, Apply, Respond |
+  | Inductive | Observe, Interpret, Apply |
+  | Swedish method | What stands out, what is unclear, what to change, who to tell |
+  | Verse mapping | The verse, other translations, key words, context, cross references, main idea |
+  | Cornell notes | Cues, notes, summary |
+  | Lined page | Just lines |
 - **Create study** makes a notebook, *John 3.16-18 study*, with:
   1. **the passage to read**, with room between the lines to underline, and
      ruled lines under a short one (a long one goes on over more pages);
-  2. **the study sheet**, one page: date, passage, major themes, best verse and
-     thoughts, and prayer, with the questions to ask of the text beside them.
-- **Sheet only** leaves out the text: offline, or when you read in a paper
-  Bible. With no reference you get an empty sheet.
+  2. **the study page**, one page of the kind you chose, with the date and the
+     passage filled in.
+- **Page only** leaves out the text: offline, or when you read in a paper
+  Bible. With no reference you get an empty study page.
 - **More pages**: the add-page button (bottom bar) → **Another study page**. It
-  has the date and the same passage filled in. **Study another passage…** there,
+  is of the same kind, with the date and the passage filled in; for another kind,
+  pick it under *Bible study* in that menu. **Study another passage…** there,
   or **Insert → Bible verse study…**, adds the next study to the same notebook,
   so one notebook can be your journal.
-- The sheet is also a page template, **Bible verse study (EMAW)**, under
-  *Paper* and for new notebooks in the settings.
+- The sheets are also page templates, under *Paper* → *Bible study* and for new
+  notebooks in the settings.
 - Settings → InkPages → *Bible verses* → **Folder for verse studies**: where new
   ones go (empty: next to the open note).
-- The sheet follows the Quiet Time method of
+- The EMAW sheet follows the Quiet Time method of
   [Every Man a Warrior](https://everymanawarrior.com) by Lonnie Berger. InkPages
   is not affiliated with it; its own journal is on that site.
 
@@ -1414,9 +1427,11 @@ screen shows what it is using.
 
 ### Changes in v0.52.0 (Bible verse study)
 - **Bible verse study.** Pick a passage and InkPages makes a notebook with its
-  text to read, then a one-page study sheet after the Quiet Time method of
-  *Every Man a Warrior*, with the date and the reference filled in. Add as many
-  study pages as you need. See [Bible verse study](#bible-verse-study-v052).
+  text to read, then a one-page study sheet with the date and the reference
+  filled in. Choose the kind: **EMAW** (*Every Man a Warrior*), **SOAP**,
+  **HEAR**, **Inductive**, **Swedish method**, **Verse mapping**, **Cornell**
+  notes or a plain **lined** page. Add as many study pages as you need. See
+  [Bible verse study](#bible-verse-study-v052).
 - **Browse** in the Bible dialogs: pick the book, the chapter and the verses by
   tapping, without a keyboard.
 - **Exported PDFs**: verse numbers came out as `¹??`; they are now right. Bold

@@ -11,7 +11,8 @@ import type { PageSize, TemplateId } from "./model";
 import { showSliderValue } from "./internals";
 import { OfflineDictInfo, WORDNET_ID } from "./offline-dict";
 import { PROVIDER_LABELS, Provider } from "./bible/providers";
-import { TEMPLATE_LABELS, TEMPLATE_ORDER } from "./templates";
+import { STUDY_CHOICES, TEMPLATE_LABELS, TEMPLATE_ORDER } from "./templates";
+import { studyTemplate } from "./bible/study";
 import { defaultPresets } from "./presets";
 import { errText } from "./util";
 import { helperSupported } from "./penhelper";
@@ -669,6 +670,13 @@ export class InkPagesSettingTab extends PluginSettingTab {
         {
           heading: "Verse studies",
           rows: [
+            this.choice(
+              "Study page",
+              "What a new Bible verse study is written on. The dialog offers the same choice and remembers it.",
+              Object.fromEntries(STUDY_CHOICES),
+              () => studyTemplate(st.studyTemplate) as string,
+              (v) => (st.studyTemplate = v)
+            ),
             this.text(
               "Folder for verse studies",
               "Where “New Bible verse study…” puts its notebooks, e.g. “Bible/Studies” (made if it isn't there). " +

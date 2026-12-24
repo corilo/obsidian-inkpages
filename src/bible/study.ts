@@ -1,17 +1,17 @@
-// A Bible verse study in a notebook (v0.52): the passage to read, then a
-// one-page study sheet ("versestudy", drawn in templates.ts) with the date and
-// the reference filled in. The sheet follows the Quiet Time method of "Every
-// Man a Warrior" (Lonnie Berger); the page itself is InkPages' own.
+// A Bible verse study in a notebook (v0.52): the passage to read, then a page
+// to study it on, of the kind chosen (STUDY_CHOICES in templates.ts), with the
+// date and the reference filled in.
 import { BibleRef } from "./data";
 import { PassageResult } from "./providers";
 import { BibleFormatOpts, formatPassagePlain } from "./format";
 import { refLinks } from "./logos";
 import { DEFAULT_RULE, Page, TemplateId, TextBox, uid } from "../model";
-import { studyLayout } from "../templates";
+import { STUDY_CHOICES, STUDY_SHEETS, studyHead, studyLayout } from "../templates";
 
 export interface Study {
   ref?: BibleRef; // none: an empty sheet
   res?: PassageResult; // none: the sheet without the text to read
+  template: TemplateId; // the study page
 }
 export type MakePage = (template: TemplateId) => Page;
 
@@ -19,30 +19,54 @@ const INK = "#111111";
 const today = () =>
   new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
-// Type the date and the reference on a study sheet's header lines.
+export const studyTemplate = (id?: string): TemplateId => STUDY_CHOICES.find(([t]) => t === id)?.[0] || "versestudy";
+
+// Type the date and the reference at the top of a study page.
 export function fillStudySheet(p: Page, ref = "", date = today()) {
-  const { head } = studyLayout(p.w, p.h);
-  const field = (at: { x: number; w: number }, text: string): TextBox => {
+  const head = studyHead(p.template, p.w, p.h);
+  const field = (at: { x: number; w: number; right?: boolean }, text: string): TextBox => {
     // a long reference gets smaller letters rather than a second line
     const size = Math.max(10, Math.round(Math.min(head.size * 1.1, (at.w / Math.max(1, text.length)) * 1.75)));
-    return { id: uid(), x: at.x, y: Math.round(head.y - size * 1.3), w: at.w, size, color: INK, text, serif: false };
+    const box: TextBox = { id: uid(), x: at.x, y: Math.round(head.y - size * 1.3), w: at.w, size, color: INK, text, serif: false };
+    if (at.right) box.align = "right";
+    return box;
   };
   p.texts = [...(p.texts || []), field(head.date, date)];
+  p.passage = ref;
   if (ref) {
     p.texts.push(field(head.passage, ref));
-    p.passage = ref;
     p.title = `Study: ${ref}`;
   }
 }
 
-// The passage a new sheet at `at` goes with: that of the page before it, if
-// that belongs to a study (sheets added one after the other keep it).
-export const passageBefore = (pages: Page[], at: number): string => pages[at - 1]?.passage || "";
+// The study a new page at `at` goes on with: that of the page before it, if
+// that belongs to one (pages added one after the other keep it). Its kind of
+// page is that of the study's last page so far.
+export function studyBefore(pages: Page[], at: number): { passage: string; template: TemplateId } | null {
+  const p = pages[at - 1];
+  if (!p) return null;
+  const sheet = (q?: Page) => !!q?.template && STUDY_CHOICES.some(([t]) => t === q.template);
+  if (p.passage === undefined) return p.template && STUDY_SHEETS.includes(p.template) ? { passage: "", template: p.template } : null;
+  const same = (q?: Page) => q?.passage === p.passage;
+  for (let i = at - 1; same(pages[i]); i--) if (sheet(pages[i])) return { passage: p.passage, template: pages[i].template || "lined" };
+  // on the text to read: the study page comes after it
+  for (let i = at; same(pages[i]); i++) if (sheet(pages[i])) return { passage: p.passage, template: pages[i].template || "lined" };
+  return { passage: p.passage, template: "versestudy" };
+}
+
+// The last page of the study page `i` is in (`textOnly`: of its text to read),
+// so that a page added there doesn't split the passage. Page `i` otherwise.
+export function studyEnd(pages: Page[], i: number, textOnly: boolean): number {
+  const p = pages[i];
+  if (!p?.passage || (textOnly && p.template !== "blank")) return i;
+  while (pages[i + 1]?.passage === p.passage && (!textOnly || pages[i + 1].template === "blank")) i++;
+  return i;
+}
 
 // The pages of a study, in order.
 export function studyPages(s: Study, make: MakePage, opts: BibleFormatOpts): Page[] {
   const out = s.ref && s.res ? passagePages(s.ref, s.res, make, opts) : [];
-  const sheet = make("versestudy");
+  const sheet = make(s.template);
   fillStudySheet(sheet, s.ref?.human);
   return [...out, sheet];
 }
