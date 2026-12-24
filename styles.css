@@ -3074,10 +3074,97 @@
   max-height: 40vh;
   overflow-y: auto;
 }
+:root body .ip-bible-modal .ip-bible-preview.ip-hidden {
+  display: none;
+}
 :root body .ip-bible-modal .ip-bible-preview.is-stale {
   opacity: 0.45;
 }
 :root body .ip-bible-modal .ip-bible-preview .ip-bible-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 6px;
+}
+
+/* pick a passage by tapping (v0.52) */
+:root body .ip-bible-modal .ip-bible-lead {
+  font-size: 13px;
+  margin: -4px 0 10px;
+}
+:root body .ip-bible-modal .ip-bible-browse {
+  max-height: 48vh;
+  overflow-y: auto;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 0 10px 10px;
+}
+:root body .ip-bible-modal .ip-bible-bhead {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  background: var(--background-primary);
+}
+:root body .ip-bible-modal .ip-bible-bhead .ip-bible-title {
+  flex: 1;
+  font-weight: 600;
+}
+:root body .ip-bible-modal .ip-bible-back {
+  min-width: 40px;
+  height: 40px;
+  font-size: 18px;
+}
+:root body .ip-bible-modal .ip-bible-whole {
+  height: 40px;
+}
+:root body .ip-bible-modal .ip-bible-bgroup,
+:root body .ip-bible-modal .ip-bible-hint {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin: 4px 0 6px;
+}
+:root body .ip-bible-modal .ip-bible-books,
+:root body .ip-bible-modal .ip-bible-nums {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+:root body .ip-bible-modal .ip-bible-nums {
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+}
+:root body .ip-bible-modal .ip-bible-books button,
+:root body .ip-bible-modal .ip-bible-nums button {
+  height: 40px;
+  padding: 0 4px;
+}
+:root body .ip-bible-modal .ip-bible-verse {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: auto;
+  min-height: 40px;
+  padding: 8px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.45;
+  background: transparent;
+  box-shadow: none;
+  border: 1px solid transparent;
+}
+:root body .ip-bible-modal .ip-bible-verse.is-picked {
+  border-color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+:root body .ip-bible-modal .ip-bible-vnum {
+  flex: none;
+  min-width: 1.6em;
+  font-weight: 600;
+}
+:root body .ip-bible-modal .ip-bible-verses .ip-bible-note {
   font-size: 11px;
   color: var(--text-muted);
   margin-top: 6px;

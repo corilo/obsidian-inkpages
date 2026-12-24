@@ -28,6 +28,12 @@ export type TemplateId =
   | "semilog"
   | "storyboard"
   | "cornell2"
+  | "versestudy"
+  | "soap"
+  | "hear"
+  | "inductive"
+  | "swedish"
+  | "versemap"
   | "custom"
   | "image";
 
@@ -232,6 +238,9 @@ export interface Page {
   // bookmarked (v0.35): listed in Pages → Bookmarks, the index note and the
   // exported PDF's outline
   bookmark?: boolean;
+  // part of a Bible verse study (v0.52): the reference, "John 3:16"
+  // ("" for a study without one)
+  passage?: string;
   // the handwriting as text (v0.35), from online recognition
   ocr?: PageOcr;
   // page-level tags and tagged handwriting selections

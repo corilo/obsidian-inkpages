@@ -13,7 +13,7 @@ import {
   pageDims,
   detectSize,
 } from "./model";
-import { geometryForPage, drawGeometryToCanvas, TEMPLATE_LABELS, ruleSpacing } from "./templates";
+import { geometryForPage, drawGeometryToCanvas, STUDY_SHEETS, TEMPLATE_LABELS, ruleSpacing } from "./templates";
 
 export type ApplyScope = "page" | "all" | "default";
 
@@ -109,6 +109,7 @@ const GROUPS: { name: string; items: Preset[] }[] = [
       template: t,
     })),
   },
+  { name: "Bible study", items: STUDY_SHEETS.map((t) => ({ label: TEMPLATE_LABELS[t], template: t })) },
 ];
 
 export class TemplateGalleryModal extends Modal {

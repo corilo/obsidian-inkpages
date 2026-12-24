@@ -43,7 +43,7 @@ import {
   TEXT_HL,
   HL_ALPHA,
 } from "./model";
-import { TEMPLATE_LABELS, TEMPLATE_GROUPS, drawPageAreas, linesInRect, drawLines } from "./templates";
+import { STUDY_SHEETS, TEMPLATE_LABELS, TEMPLATE_GROUPS, drawPageAreas, linesInRect, drawLines } from "./templates";
 import { TemplateGalleryModal, ApplyScope, PageSetup } from "./templates-modal";
 import {
   drawStroke,
@@ -150,7 +150,8 @@ import {
   tidyLayers,
 } from "./layers";
 import { HelperState, Box, boxOf, clip, roundBox, HELPER_SHADES, helperLookOf, wallOf, AppErase } from "./penhelper";
-import { openBibleInsert } from "./bible/modal";
+import { bibleFormatOpts, openBibleInsert, openBibleStudy } from "./bible/modal";
+import { fillStudySheet, studyBefore, studyEnd, studyPages } from "./bible/study";
 import type InkPagesPlugin from "./main";
 
 export const VIEW_TYPE_INK = "inkpages-view";
@@ -1817,6 +1818,9 @@ export class InkPagesView extends TextFileView {
       i.setTitle("Bible verse…").setIcon("book-open").onClick(() => this.insertVerseFlow())
     );
     menu.addItem((i) =>
+      i.setTitle("Bible verse study…").setIcon("book-open-check").onClick(() => void this.addStudyFlow())
+    );
+    menu.addItem((i) =>
       i.setTitle("Lined area… (drag a box)").setIcon("align-justify").onClick(() => this.startAreaPick())
     );
     const pa = this.pageRef?.areas?.length || 0;
@@ -2376,6 +2380,23 @@ export class InkPagesView extends TextFileView {
   // ---- page operations ------------------------------------------------------
   private addPageMenu(evt: MouseEvent) {
     const menu = new Menu();
+    // in a verse study: more room for the same passage, or the next one
+    const study = studyBefore(this.nb.pages, this.current + 1);
+    if (study) {
+      menu.addItem((i) =>
+        i
+          .setTitle(study.passage ? `Another study page: ${study.passage}` : "Another study page")
+          .setIcon("copy-plus")
+          .onClick(() => {
+            this.current = studyEnd(this.nb.pages, this.current, true);
+            this.addPage(study.template, undefined, study.passage);
+          })
+      );
+      menu.addItem((i) =>
+        i.setTitle("Study another passage…").setIcon("book-open-check").onClick(() => void this.addStudyFlow())
+      );
+      menu.addSeparator();
+    }
     TEMPLATE_GROUPS.forEach((g, gi) => {
       if (gi) menu.addSeparator();
       for (const t of g.ids)
@@ -2414,7 +2435,15 @@ export class InkPagesView extends TextFileView {
   }
   // A fresh page using `template` (or the notebook defaults for its ruling /
   // background image).
-  private makePage(template: TemplateId, user?: UserTemplate): Page {
+  // `passage`: a page of a verse study; a study sheet goes on with the passage
+  // of the page before it.
+  private makePage(template: TemplateId, user?: UserTemplate, at = this.current + 1, passage?: string): Page {
+    const page = this.emptyPage(template, user);
+    if (passage !== undefined) fillStudySheet(page, passage);
+    else if (STUDY_SHEETS.includes(template)) fillStudySheet(page, studyBefore(this.nb.pages, at)?.passage);
+    return page;
+  }
+  private emptyPage(template: TemplateId, user?: UserTemplate): Page {
     const rule =
       template === "custom" && this.nb.defaultRule ? { ...this.nb.defaultRule } : undefined;
     const page = newTemplatePage(template, this.nb.pageSize, rule, {
@@ -2449,8 +2478,8 @@ export class InkPagesView extends TextFileView {
     }
     return null;
   }
-  private addPage(template: TemplateId, user?: UserTemplate) {
-    const page = this.makePage(template, user);
+  private addPage(template: TemplateId, user?: UserTemplate, passage?: string) {
+    const page = this.makePage(template, user, undefined, passage);
     this.nb.pages.splice(this.current + 1, 0, page);
     this.nb.defaultTemplate = page.template || "lined";
     if (page.template === "image") {
@@ -7721,6 +7750,17 @@ export class InkPagesView extends TextFileView {
       });
     }
   }
+  // A Bible verse study after this page: the passage to read, then the sheet.
+  private async addStudyFlow() {
+    const s = await openBibleStudy(this.app, this.plugin);
+    if (!s || !this.pageRef) return;
+    const pages = studyPages(s, (t) => this.emptyPage(t), bibleFormatOpts(this.plugin));
+    this.current = studyEnd(this.nb.pages, this.current, false);
+    this.nb.pages.splice(this.current + 1, 0, ...pages);
+    this.current += 1;
+    this.markDirty();
+    void this.renderPage();
+  }
   private async insertVerseFlow() {
     const got = await openBibleInsert(this.app, this.plugin, "", true);
     if (!got) return;
@@ -9738,7 +9778,7 @@ export class InkPagesView extends TextFileView {
   // the end, saved at once so the note's embed finds it. Returns its id.
   async addPageForNote(): Promise<string> {
     if (this.unreadable) throw new Error("this notebook can't be read; open it to recover it first");
-    const page = this.makePage(this.nb.defaultTemplate || "lined");
+    const page = this.makePage(this.nb.defaultTemplate || "lined", undefined, this.nb.pages.length);
     this.nb.pages.push(page);
     this.markDirty();
     await this.flushSave();
@@ -9748,7 +9788,7 @@ export class InkPagesView extends TextFileView {
   // Insert a fresh page (using the notebook's default template/ruling) at a
   // given index. Used by the overview's add buttons.
   private insertPageAt(index: number) {
-    const page = this.makePage(this.nb.defaultTemplate || "lined");
+    const page = this.makePage(this.nb.defaultTemplate || "lined", undefined, index);
     const at = Math.max(0, Math.min(index, this.nb.pages.length));
     this.nb.pages.splice(at, 0, page);
     if (at <= this.current) this.current += 1;

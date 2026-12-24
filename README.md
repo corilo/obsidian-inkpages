@@ -109,6 +109,7 @@ All taken in the Obsidian desktop app, with the plugin as it is in this reposito
   - [Notes and notebooks, both ways (v0.39)](#notes-and-notebooks-both-ways-v039)
   - [Text boxes](#text-boxes)
   - [Bible verses](#bible-verses)
+  - [Bible verse study (v0.52)](#bible-verse-study-v052)
   - [On the e-ink tablet (v0.28)](#on-the-e-ink-tablet-v028)
   - [Instant ink on BOOX (InkPages Pen app)](#instant-ink-on-boox-inkpages-pen-app)
   - [Fixes in v0.43.1 (offline dictionary on BOOX)](#fixes-in-v0431-offline-dictionary-on-boox)
@@ -1181,6 +1182,45 @@ Untested on hardware yet: whether NeoReader lets you *edit* ink annotations
 another app wrote, or only shows them. Writing new ink next to them works
 either way.
 
+### Bible verse study (v0.52)
+- **Start one**: the ribbon's InkPages menu → **New Bible verse study…**, or
+  the command of that name. In a Markdown note, select a reference
+  (`John 3:16-18`) and right-click → **Study John 3:16-18…**.
+- **Pick the passage**: tap the book, the chapter, then a verse; tap a second
+  verse to take all the verses between them, or **Whole chapter**. Or type or
+  handwrite the reference.
+- **Choose the study page**; the dialog remembers your choice:
+
+  | Study page | What is on it |
+  |---|---|
+  | EMAW (*Every Man a Warrior*) | Major themes, best verse and thoughts, prayer, with questions to ask |
+  | SOAP | Scripture, Observation, Application, Prayer |
+  | HEAR | Highlight, Explain, Apply, Respond |
+  | Inductive | Observe, Interpret, Apply |
+  | Swedish method | What stands out, what is unclear, what to change, who to tell |
+  | Verse mapping | The verse, other translations, key words, context, cross references, main idea |
+  | Cornell notes | Cues, notes, summary |
+  | Lined page | Just lines |
+- **Create study** makes a notebook, *John 3.16-18 study*, with:
+  1. **the passage to read**, with room between the lines to underline, and
+     ruled lines under a short one (a long one goes on over more pages);
+  2. **the study page**, one page of the kind you chose, with the date and the
+     passage filled in.
+- **Page only** leaves out the text: offline, or when you read in a paper
+  Bible. With no reference you get an empty study page.
+- **More pages**: the add-page button (bottom bar) → **Another study page**. It
+  is of the same kind, with the date and the passage filled in; for another kind,
+  pick it under *Bible study* in that menu. **Study another passage…** there,
+  or **Insert → Bible verse study…**, adds the next study to the same notebook,
+  so one notebook can be your journal.
+- The sheets are also page templates, under *Paper* → *Bible study* and for new
+  notebooks in the settings.
+- Settings → InkPages → *Bible verses* → **Folder for verse studies**: where new
+  ones go (empty: next to the open note).
+- The EMAW sheet follows the Quiet Time method of
+  [Every Man a Warrior](https://everymanawarrior.com) by Lonnie Berger. InkPages
+  is not affiliated with it; its own journal is on that site.
+
 ### Device check (v0.42)
 
 *Command palette → InkPages: Device check* (or *Settings → Device check →
@@ -1384,6 +1424,18 @@ Settings → InkPages → *Instant ink on BOOX*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.52.0 (Bible verse study)
+- **Bible verse study.** Pick a passage and InkPages makes a notebook with its
+  text to read, then a one-page study sheet with the date and the reference
+  filled in. Choose the kind: **EMAW** (*Every Man a Warrior*), **SOAP**,
+  **HEAR**, **Inductive**, **Swedish method**, **Verse mapping**, **Cornell**
+  notes or a plain **lined** page. Add as many study pages as you need. See
+  [Bible verse study](#bible-verse-study-v052).
+- **Browse** in the Bible dialogs: pick the book, the chapter and the verses by
+  tapping, without a keyboard.
+- **Exported PDFs**: verse numbers came out as `¹??`; they are now right. Bold
+  labels of templates (planners, Cornell) are bold there too, as on screen.
 
 ### Changes in v0.51.0 (quick settings, battery, tidier settings)
 - **Quick button** at the top of a notebook (also the command *Quick
