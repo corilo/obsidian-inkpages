@@ -235,6 +235,14 @@ function refText(book: Book, spans: Span[], forApi: boolean): string {
     .join("");
 }
 
+// A whole chapter. ("Jude 1" reads as verse 1, so a one-chapter book goes by
+// its verses.)
+const ONE_CHAPTER: Record<string, number> = { OBA: 21, PHM: 25, "2JN": 13, "3JN": 14, JUD: 25 };
+export function chapterText(book: Book, c: number): string {
+  const last = ONE_CHAPTER[book.osis];
+  return last ? `${book.name} 1:1-${last}` : `${book.osis === "PSA" ? "Psalm" : book.name} ${c}`;
+}
+
 export function parseRefDetailed(input: string): ParseResult {
   const raw = (input || "").trim().replace(/[.,;:]+$/, "");
   const m = BOOK_RE.exec(raw);

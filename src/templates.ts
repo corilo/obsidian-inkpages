@@ -40,6 +40,30 @@ const GREY = "#c7c7c7";
 const BLUE = "#b9cbe0";
 const RED = "#e6b0b0";
 
+// Where things are on the Bible verse study sheet. `u`: 1 on an A4 page, so
+// the same sheet fits every size, upright or lying.
+export function studyLayout(w: number, h: number) {
+  const u = Math.min(w / 1240, h / 1754);
+  const m = Math.round(w * 0.055);
+  const size = Math.round(26 * u);
+  const y = Math.round(m + 40 * u); // the line to write the date and passage on
+  const x2 = m + Math.round((w - 2 * m) * 0.36);
+  const dateX = m + Math.round(74 * u);
+  const passX = x2 + Math.round(178 * u);
+  return {
+    u,
+    m,
+    side: Math.round(322 * u), // width of the questions column
+    head: {
+      y,
+      size,
+      x2,
+      date: { x: dateX, w: x2 - dateX - Math.round(24 * u) },
+      passage: { x: passX, w: w - m - passX },
+    },
+  };
+}
+
 export function templateGeometry(
   id: TemplateId,
   w: number,
@@ -356,6 +380,63 @@ export function templateGeometry(
       for (let y = summaryY + 34 + gap; y <= h - margin; y += gap) seg(margin, y, w - margin, y, "#dde6f0", 1.2);
       break;
     }
+
+    case "versestudy": {
+      // Bible verse study, after the Quiet Time method of Every Man a Warrior:
+      // questions to ask on the left; themes, best verse and prayer to write
+      const { u, m, side, head } = studyLayout(w, h);
+      const INK = "#444444";
+      const RULE = "#b4c2d2";
+      const FRAME = "#8a8a8a";
+      const say = (x: number, y: number, text: string, size: number, bold = false) =>
+        g.texts.push({ x, y, text, size: Math.round(size * u), color: INK, align: "left", bold });
+      say(m, head.y - 6 * u, "Date", 26, true);
+      seg(head.date.x, head.y, head.date.x + head.date.w, head.y, FRAME, 1.5);
+      say(head.x2, head.y - 6 * u, "Passage read", 26, true);
+      seg(head.passage.x, head.y, head.passage.x + head.passage.w, head.y, FRAME, 1.5);
+
+      const top = head.y + 34 * u;
+      const bottom = h - m;
+      const x = m + side + 26 * u; // the writing column
+      // lines of 9 mm, as many as the page has room for
+      const gap = Math.max(54 * u, (bottom - top) / 30);
+      const n = Math.floor((bottom - top) / gap);
+      const themes = Math.max(3, Math.round(n * 0.15));
+      const pray = Math.max(5, Math.round(n * 0.24));
+      const block = (y0: number, y1: number, title: string, hint: string) => {
+        say(x, y0 + 32 * u, title, 25, true);
+        if (hint) g.texts.push({ x: w - m, y: y0 + 32 * u, text: hint, size: Math.round(20 * u), color: LABEL, align: "right" });
+        for (let y = y0 + 32 * u + gap; y <= y1 - 14 * u; y += gap) seg(x, Math.round(y), w - m, Math.round(y), RULE, 1.3);
+      };
+      const y1 = top + (themes + 1.2) * gap;
+      const y2 = bottom - pray * gap;
+      block(top, y1, "Major themes", "");
+      seg(x, y1, w - m, y1, FRAME, 2);
+      block(y1, y2, "Best verse and my thoughts", "write the verse, then what it says to you");
+      seg(m, y2, w - m, y2, FRAME, 2);
+      block(y2, bottom + 14 * u, "My prayer", "");
+
+      // the questions, spread over the height of the first two blocks
+      const ask: [string, string[]][] = [
+        ["Is there…", ["a command to obey?", "a promise to claim?", "a sin to avoid?", "something to apply?", "something new about God?"]],
+        ["Ask the text", ["Who? What? When?", "Where? Why?"]],
+        ["Emphasize", ["Read it again, stressing", "a different word"]],
+        ["Rewrite", ["Say it in my own words"]],
+      ];
+      const rows = ask.reduce((s, [, l]) => s + l.length + 2.1, 0);
+      const step = Math.min(46 * u, (y2 - top - 30 * u) / rows);
+      const air = Math.max(0, (y2 - top - 30 * u - rows * step) / ask.length);
+      let y = top + 32 * u;
+      for (const [title, lines] of ask) {
+        say(m, y, title, 25, true);
+        for (const l of lines) say(m, (y += step), l, 22);
+        y += step * 2.1 + air;
+      }
+      seg(m + side, top, m + side, y2, FRAME, 1.5);
+      say(m, y2 + 32 * u, "Talk with God", 25, true);
+      ["Worship Him", "Admit my sin", "Requests"].forEach((l, i) => say(m, y2 + 32 * u + (i + 1) * gap, l, 22));
+      break;
+    }
   }
   return g;
 }
@@ -378,6 +459,7 @@ export const TEMPLATE_LABELS: Record<TemplateId, string> = {
   semilog: "Semi-log graph",
   storyboard: "Storyboard",
   cornell2: "Cornell + header",
+  versestudy: "Bible verse study (EMAW)",
   custom: "Custom ruling",
   image: "My template (image)",
 };
@@ -386,7 +468,7 @@ export const TEMPLATE_LABELS: Record<TemplateId, string> = {
 export const TEMPLATE_GROUPS: { name: string; ids: TemplateId[] }[] = [
   { name: "Lines & grids", ids: ["lined", "narrow", "grid", "dotted", "graph", "isometric", "semilog", "music", "blank"] },
   { name: "Planners", ids: ["todo", "daily", "weekly", "monthly"] },
-  { name: "Study & creative", ids: ["cornell", "cornell2", "practice", "storyboard"] },
+  { name: "Study & creative", ids: ["cornell", "cornell2", "versestudy", "practice", "storyboard"] },
 ];
 
 export const TEMPLATE_ORDER: TemplateId[] = [
@@ -396,6 +478,7 @@ export const TEMPLATE_ORDER: TemplateId[] = [
   "dotted",
   "cornell",
   "cornell2",
+  "versestudy",
   "practice",
   "todo",
   "daily",

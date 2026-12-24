@@ -97,6 +97,23 @@ function drawPageStrokes(page: PDFPage, p: Page, scale: number) {
   }
 }
 
+// Small raised digits (verse numbers): the standard PDF fonts only have ¹²³,
+// so all of them are drawn as ordinary digits, smaller and higher.
+const RAISED = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const RAISED_SIZE = 0.62;
+function runs(line: string): { text: string; raised: boolean }[] {
+  return line
+    .split(/([⁰¹²³⁴⁵⁶⁷⁸⁹]+)/)
+    .filter(Boolean)
+    .map((t) =>
+      RAISED.includes(t[0])
+        ? { text: t.replace(/./g, (d) => String(RAISED.indexOf(d))), raised: true }
+        : { text: t, raised: false }
+    );
+}
+const lineWidth = (font: PDFFont, line: string, size: number) =>
+  runs(line).reduce((w, r) => w + font.widthOfTextAtSize(r.text, r.raised ? size * RAISED_SIZE : size), 0);
+
 function wrapLine(font: PDFFont, text: string, size: number, maxW: number): string[] {
   const out: string[] = [];
   for (const para of text.split("\n")) {
@@ -104,11 +121,11 @@ function wrapLine(font: PDFFont, text: string, size: number, maxW: number): stri
       out.push("");
       continue;
     }
-    const words = para.split(/\s+/);
+    const words = para.split(/[ \t]+/); // (not at a no-break space)
     let line = "";
     for (const w of words) {
       const trial = line ? line + " " + w : w;
-      if (font.widthOfTextAtSize(trial, size) > maxW && line) {
+      if (lineWidth(font, trial, size) > maxW && line) {
         out.push(line);
         line = w;
       } else {
@@ -122,13 +139,15 @@ function wrapLine(font: PDFFont, text: string, size: number, maxW: number): stri
 
 // Text a standard PDF font can draw (Latin letters); others become "?"
 // instead of failing the whole export.
-function safeText(font: PDFFont, s: string): string {
+function safeText(font: PDFFont, raw: string): string {
+  const s = raw.replace(/[\u2000-\u200a\u202f]/g, "\u00a0"); // thin and other spaces
   try {
     font.widthOfTextAtSize(s, 10);
     return s;
   } catch {
     return Array.from(s)
       .map((ch) => {
+        if (RAISED.includes(ch)) return ch; // (drawn as digits, see runs)
         try {
           font.widthOfTextAtSize(ch, 10);
           return ch;
@@ -162,15 +181,14 @@ async function drawPageTexts(page: PDFPage, p: Page, scale: number, fontFor: Fon
     let y = Hpt - tb.y * scale - size - (lineH - size * TEXT_SPACING) / 2;
     for (const ln of lines) {
       if (ln) {
-        const w = font.widthOfTextAtSize(ln, size);
+        const w = lineWidth(font, ln, size);
         const dx = tb.align === "right" ? maxW - w : tb.align === "center" ? (maxW - w) / 2 : 0;
-        page.drawText(ln, {
-          x: x + Math.max(0, dx),
-          y,
-          size,
-          font,
-          color: hexToRgb(tb.color),
-        });
+        let at = x + Math.max(0, dx);
+        for (const r of runs(ln)) {
+          const s = r.raised ? size * RAISED_SIZE : size;
+          page.drawText(r.text, { x: at, y: r.raised ? y + size * 0.33 : y, size: s, font, color: hexToRgb(tb.color) });
+          at += font.widthOfTextAtSize(r.text, s);
+        }
       }
       y -= lineH;
     }
@@ -247,7 +265,7 @@ async function drawTemplate(
   page: PDFPage,
   p: Page,
   scale: number,
-  labelFont: PDFFont,
+  fontFor: FontFor,
   readBinary?: (path: string) => Promise<ArrayBuffer | null>
 ) {
   const Hpt = page.getHeight();
@@ -281,7 +299,7 @@ async function drawTemplate(
   }
   for (const t of g.texts) {
     const size = Math.max(3, t.size * scale);
-    const font = labelFont;
+    const font = await fontFor(false, !!t.bold, false);
     const tw = font.widthOfTextAtSize(t.text, size);
     const x =
       t.align === "center" ? t.x * scale - tw / 2 : t.align === "right" ? t.x * scale - tw : t.x * scale;
@@ -429,7 +447,7 @@ export async function exportNotebookToPdf(
       p.w && p.h ? [p.w * k, p.h * k] : [sizePt.w, sizePt.h]
     );
     const scale = page.getWidth() / p.w;
-    if (p.kind === "template") await drawTemplate(out, page, p, scale, labelFont, readBinary);
+    if (p.kind === "template") await drawTemplate(out, page, p, scale, fontFor, readBinary);
     await drawPageImages(out, page, p, scale, readBinary);
     await tables(page, p, scale);
     ink(page, p, scale);

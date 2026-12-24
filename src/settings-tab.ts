@@ -667,6 +667,19 @@ export class InkPagesSettingTab extends PluginSettingTab {
           ],
         },
         {
+          heading: "Verse studies",
+          rows: [
+            this.text(
+              "Folder for verse studies",
+              "Where “New Bible verse study…” puts its notebooks, e.g. “Bible/Studies” (made if it isn't there). " +
+                "Empty: next to the open note.",
+              () => st.studyFolder || "",
+              (v) => (st.studyFolder = v.trim()),
+              { placeholder: "Bible/Studies" }
+            ),
+          ],
+        },
+        {
           heading: "Bible translations and keys",
           rows: [
             this.text(

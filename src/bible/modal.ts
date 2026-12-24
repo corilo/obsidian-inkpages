@@ -1,8 +1,10 @@
 import { App, Modal, Notice, Platform, Setting } from "obsidian";
-import { parseRefDetailed, BibleRef } from "./data";
+import { parseRefDetailed, parseReference, BibleRef } from "./data";
 import { Provider, PROVIDER_LABELS, PROVIDERS, fetchPassage, BibleConfig, PassageResult, providerProblem } from "./providers";
 import { formatPassage, formatPassagePlain, BibleFormatOpts } from "./format";
 import { refLinks, refMarkdown, RefLink } from "./logos";
+import { PassageBrowser } from "./browse";
+import type { Study } from "./study";
 import { captureHandwrittenText } from "../capture";
 import type InkPagesPlugin from "../main";
 
@@ -45,6 +47,7 @@ export interface BibleInsert {
   text: string;
   links: RefLink[];
   linkOnly: boolean;
+  study?: Study; // the passage itself (for a study: maybe without its text)
 }
 
 // Opens a modal to look up a passage; resolves with what to insert (or null if
@@ -55,6 +58,14 @@ export function openBibleInsert(app: App, plugin: InkPagesPlugin, initialRef = "
   });
 }
 
+// The same dialog to start a verse study: pick the passage, or none for an
+// empty sheet. Null if cancelled.
+export function openBibleStudy(app: App, plugin: InkPagesPlugin, initialRef = ""): Promise<Study | null> {
+  return new Promise((resolve) => {
+    new BibleInsertModal(app, plugin, initialRef, true, (v) => resolve(v ? v.study || {} : null), true).open();
+  });
+}
+
 export class BibleInsertModal extends Modal {
   private refInput!: HTMLInputElement;
   private provider: Provider;
@@ -62,6 +73,9 @@ export class BibleInsertModal extends Modal {
   private status!: HTMLElement;
   private chips!: HTMLElement;
   private insertBtn!: HTMLButtonElement;
+  private browser: PassageBrowser | null = null;
+  private browseEl!: HTMLElement;
+  private browseBtn!: HTMLButtonElement;
   // the text shown in the preview, and what it was made from: Insert uses it
   // only if the reference and translation are still the same
   private shown: { key: string; text: string; insert: BibleInsert } | null = null;
@@ -73,7 +87,8 @@ export class BibleInsertModal extends Modal {
     private plugin: InkPagesPlugin,
     private initialRef: string,
     private plain: boolean,
-    private resolve: (v: BibleInsert | null) => void
+    private resolve: (v: BibleInsert | null) => void,
+    private forStudy = false
   ) {
     super(app);
     this.provider = lastProvider || (plugin.settings.bibleDefault as Provider) || "web";
@@ -87,7 +102,12 @@ export class BibleInsertModal extends Modal {
   onOpen() {
     const { contentEl } = this;
     contentEl.addClass("ip-bible-modal");
-    contentEl.createEl("h3", { text: "Insert Bible passage" });
+    contentEl.createEl("h3", { text: this.forStudy ? "Bible verse study" : "Insert Bible passage" });
+    if (this.forStudy)
+      contentEl.createDiv({
+        cls: "ip-bible-lead",
+        text: "Pick the passage. You get its text to read, then a one-page study sheet (Every Man a Warrior method).",
+      });
 
     const row = contentEl.createDiv({ cls: "ip-bible-refrow" });
     this.refInput = row.createEl("input", { type: "text", cls: "ip-bible-ref" });
@@ -107,6 +127,9 @@ export class BibleInsertModal extends Modal {
         this.onRefChange();
       }
     };
+    this.browseBtn = row.createEl("button", { text: "Browse", cls: "ip-bible-whole" });
+    this.browseBtn.setAttr("aria-label", "Pick the book, chapter and verses");
+    this.browseBtn.onclick = () => this.toggleBrowse(!this.browser);
     this.status = contentEl.createDiv({ cls: "ip-bible-status" });
     this.chips = contentEl.createDiv({ cls: "ip-bible-chips" });
 
@@ -117,27 +140,37 @@ export class BibleInsertModal extends Modal {
         this.provider = v as Provider;
         lastProvider = this.provider;
         this.onRefChange();
+        this.browser?.reload();
       });
     });
 
+    this.browseEl = contentEl.createDiv();
     this.preview = contentEl.createDiv({ cls: "ip-bible-preview" });
 
     const foot = contentEl.createDiv({ cls: "ip-capture-foot" });
     foot.createEl("button", { text: "Cancel" }).onclick = () => this.finish(null);
-    foot.createEl("button", { text: "Preview" }).onclick = () => void this.doFetch();
-    foot.createEl("button", { text: "Copy" }).onclick = async () => {
-      const t = await this.ensureText();
-      if (t) {
-        await navigator.clipboard.writeText(t);
-        new Notice("Copied the passage.");
-      }
+    foot.createEl("button", { text: "Preview" }).onclick = () => {
+      this.toggleBrowse(false);
+      void this.doFetch();
     };
-    if (bibleFormatOpts(this.plugin).logosLinks) {
+    if (this.forStudy) {
+      const b = foot.createEl("button", { text: "Sheet only" });
+      b.setAttr("aria-label", "Just the study sheet, without the passage's text");
+      b.onclick = () => this.sheetOnly();
+    } else
+      foot.createEl("button", { text: "Copy" }).onclick = async () => {
+        const t = await this.ensureText();
+        if (t) {
+          await navigator.clipboard.writeText(t);
+          new Notice("Copied the passage.");
+        }
+      };
+    if (!this.forStudy && bibleFormatOpts(this.plugin).logosLinks) {
       const link = foot.createEl("button", { text: "Link only" });
       link.setAttr("aria-label", "Insert just the reference, as a link that opens Logos");
       link.onclick = () => this.insertLink();
     }
-    this.insertBtn = foot.createEl("button", { text: "Insert", cls: "mod-cta" });
+    this.insertBtn = foot.createEl("button", { text: this.forStudy ? "Create study" : "Insert", cls: "mod-cta" });
     this.insertBtn.onclick = async () => {
       if ((await this.ensureText()) && this.shown) this.finish(this.shown.insert);
     };
@@ -149,11 +182,51 @@ export class BibleInsertModal extends Modal {
       // Enter: preview; Enter again on the same preview: insert
       const r = parseRefDetailed(this.refInput.value);
       if (r.ok && this.shown?.key === this.key(r.ref)) this.insertBtn.click();
-      else void this.doFetch();
+      else {
+        this.toggleBrowse(false);
+        void this.doFetch();
+      }
     });
     this.onRefChange();
+    if (this.forStudy && !this.initialRef.trim()) this.toggleBrowse(true);
     if (!Platform.isMobile) window.setTimeout(() => this.refInput.focus(), 50);
     else if (this.initialRef.trim()) void this.doFetch();
+  }
+
+  // Books, chapters and verses to tap, in place of the preview.
+  private toggleBrowse(on: boolean) {
+    if (on === !!this.browser) return;
+    this.browseBtn.toggleClass("mod-cta", on);
+    this.preview.toggleClass("ip-hidden", on);
+    this.browseEl.empty();
+    if (!on) {
+      this.browser = null;
+      return;
+    }
+    this.browser = new PassageBrowser(this.browseEl.createDiv(), {
+      fetch: (q) => {
+        const r = parseReference(q);
+        if (!r) return Promise.reject(new Error("Lookup failed."));
+        return fetchPassage(this.provider, r, bibleConfig(this.plugin));
+      },
+      pick: (q) => {
+        this.refInput.value = q;
+        this.onRefChange();
+      },
+    });
+    this.browser.open(this.refInput.value);
+  }
+
+  // A study without the passage's text (offline, or read in a paper Bible);
+  // nothing typed: an empty sheet.
+  private sheetOnly() {
+    const raw = this.refInput.value.trim();
+    const r = raw ? parseRefDetailed(raw) : null;
+    if (r && !r.ok) {
+      new Notice(r.error || "");
+      return;
+    }
+    this.finish({ text: "", links: [], linkOnly: true, study: { ref: r?.ref } });
   }
 
   // Says at once what the reference reads as (or what's wrong with it).
@@ -237,7 +310,7 @@ export class BibleInsertModal extends Modal {
     if (mine !== this.seq) return null; // a newer request is on its way
     const opts = bibleFormatOpts(this.plugin);
     const text = this.plain ? formatPassagePlain(ref, res, opts) : formatPassage(ref, res, opts);
-    const insert: BibleInsert = { text, links: [], linkOnly: false };
+    const insert: BibleInsert = { text, links: [], linkOnly: false, study: { ref, res } };
     if (this.plain && opts.logosLinks && opts.includeRef) {
       // the reference goes in link boxes above the text, not in the text
       insert.text = formatPassagePlain(ref, res, { ...opts, includeRef: false, includeTranslation: false });

@@ -104,7 +104,7 @@ const GROUPS: { name: string; items: Preset[] }[] = [
   },
   {
     name: "Study & creative",
-    items: (["cornell", "cornell2", "practice", "storyboard"] as TemplateId[]).map((t) => ({
+    items: (["cornell", "cornell2", "versestudy", "practice", "storyboard"] as TemplateId[]).map((t) => ({
       label: TEMPLATE_LABELS[t],
       template: t,
     })),

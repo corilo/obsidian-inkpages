@@ -26,6 +26,7 @@ import {
   Page,
   TemplateId,
   emptyNotebook,
+  newTemplatePage,
   serializeNotebook,
   uid,
   PAGE_PX,
@@ -36,7 +37,9 @@ import {
 } from "./model";
 import { InkPagesView, VIEW_TYPE_INK } from "./view";
 import { BibleSuggest, placePassage } from "./bible/suggest";
-import { openBibleInsert } from "./bible/modal";
+import { bibleFormatOpts, openBibleInsert, openBibleStudy } from "./bible/modal";
+import { studyName, studyPages } from "./bible/study";
+import { parseReference } from "./bible/data";
 import { withTimeout, errText } from "./util";
 import { PenPreset, sanitizePresets } from "./presets";
 import { Backups } from "./backup";
@@ -164,6 +167,8 @@ export interface InkPagesSettings {
   bibleIncludeCopyright: boolean;
   // references are links that open Logos Bible Software (v0.49)
   bibleLogosLinks?: boolean;
+  // folder for new Bible verse studies; empty: that of the open file
+  studyFolder?: string;
 }
 
 const SAVER_KEY = "inkpages-battery-saver"; // on this device
@@ -510,6 +515,28 @@ export default class InkPagesPlugin extends Plugin {
       name: "Insert Bible passage…",
       callback: () => this.insertBibleCommand(),
     });
+    // a notebook with the passage to read and a study sheet (v0.52)
+    this.addCommand({
+      id: "bible-study",
+      name: "New Bible verse study…",
+      callback: () => {
+        const sel = this.app.workspace.getActiveViewOfType(MarkdownView)?.editor.getSelection() || "";
+        return this.createStudy(parseReference(sel) ? sel : "");
+      },
+    });
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu, editor) => {
+        const sel = editor.getSelection().trim();
+        const ref = sel && sel.length < 80 ? parseReference(sel) : null;
+        if (!ref) return;
+        menu.addItem((i) =>
+          i
+            .setTitle(`Study ${ref.human}…`)
+            .setIcon("book-open-check")
+            .onClick(() => this.createStudy(sel))
+        );
+      })
+    );
 
     // Right-click a PDF in the file explorer → import
     this.registerEvent(
@@ -820,6 +847,24 @@ export default class InkPagesPlugin extends Plugin {
     await this.openInk(file);
   }
 
+  // A Bible verse study: pick the passage, then a new notebook with its text
+  // to read and a study sheet. Pages added to it are study sheets too.
+  private async createStudy(initial = "") {
+    const s = await openBibleStudy(this.app, this, initial);
+    if (!s) return;
+    try {
+      const nb = emptyNotebook(this.settings.defaultPageSize, "versestudy");
+      nb.pages = studyPages(s, (t) => newTemplatePage(t, nb.pageSize), bibleFormatOpts(this));
+      const set = (this.settings.studyFolder || "").trim();
+      const folder = set ? normalizePath(set) : (this.app.workspace.getActiveFile()?.parent?.path ?? "");
+      if (set && !(await this.app.vault.adapter.exists(folder))) await this.app.vault.createFolder(folder);
+      const path = await this.uniquePath((folder ? folder + "/" : "") + studyName(s.ref), "ink");
+      await this.openInk(await this.app.vault.create(path, serializeNotebook(nb)));
+    } catch (e) {
+      new Notice(`InkPages: could not create the study: ${errText(e)}`, 10000);
+    }
+  }
+
   private showCreateMenu(evt: MouseEvent) {
     const menu = new Menu();
     menu.addItem((i) =>
@@ -827,6 +872,12 @@ export default class InkPagesPlugin extends Plugin {
         .setTitle("New blank notebook")
         .setIcon("file-plus")
         .onClick(() => this.createBlankNotebook())
+    );
+    menu.addItem((i) =>
+      i
+        .setTitle("New Bible verse study…")
+        .setIcon("book-open-check")
+        .onClick(() => this.createStudy())
     );
     menu.addItem((i) =>
       i
