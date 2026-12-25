@@ -1,12 +1,13 @@
 // A Bible verse study in a notebook (v0.52): the passage to read, then a page
 // to study it on, of the kind chosen (STUDY_CHOICES in templates.ts), with the
-// date and the reference filled in.
+// date and the reference filled in. A short passage is printed at the top of the
+// study page itself instead.
 import { BibleRef } from "./data";
 import { PassageResult } from "./providers";
 import { BibleFormatOpts, formatPassagePlain } from "./format";
 import { refLinks } from "./logos";
 import { DEFAULT_RULE, Page, TemplateId, TextBox, uid } from "../model";
-import { STUDY_CHOICES, STUDY_SHEETS, studyHead, studyLayout } from "../templates";
+import { STUDY_CHOICES, STUDY_SHEETS, isStudyPage, studyHead, studyLayout } from "../templates";
 
 export interface Study {
   ref?: BibleRef; // none: an empty sheet
@@ -22,7 +23,8 @@ const today = () =>
 export const studyTemplate = (id?: string): TemplateId => STUDY_CHOICES.find(([t]) => t === id)?.[0] || "versestudy";
 
 // Type the date and the reference at the top of a study page.
-export function fillStudySheet(p: Page, ref = "", date = today()) {
+// (`label`: the reference as it is to read there.)
+export function fillStudySheet(p: Page, ref = "", date = today(), label = ref) {
   const head = studyHead(p.template, p.w, p.h);
   const field = (at: { x: number; w: number; right?: boolean }, text: string): TextBox => {
     // a long reference gets smaller letters rather than a second line
@@ -34,7 +36,7 @@ export function fillStudySheet(p: Page, ref = "", date = today()) {
   p.texts = [...(p.texts || []), field(head.date, date)];
   p.passage = ref;
   if (ref) {
-    p.texts.push(field(head.passage, ref));
+    p.texts.push(field(head.passage, label));
     p.title = `Study: ${ref}`;
   }
 }
@@ -45,7 +47,7 @@ export function fillStudySheet(p: Page, ref = "", date = today()) {
 export function studyBefore(pages: Page[], at: number): { passage: string; template: TemplateId } | null {
   const p = pages[at - 1];
   if (!p) return null;
-  const sheet = (q?: Page) => !!q?.template && STUDY_CHOICES.some(([t]) => t === q.template);
+  const sheet = (q?: Page) => isStudyPage(q?.template);
   if (p.passage === undefined) return p.template && STUDY_SHEETS.includes(p.template) ? { passage: "", template: p.template } : null;
   const same = (q?: Page) => q?.passage === p.passage;
   for (let i = at - 1; same(pages[i]); i--) if (sheet(pages[i])) return { passage: p.passage, template: pages[i].template || "lined" };
@@ -65,8 +67,13 @@ export function studyEnd(pages: Page[], i: number, textOnly: boolean): number {
 
 // The pages of a study, in order.
 export function studyPages(s: Study, make: MakePage, opts: BibleFormatOpts): Page[] {
-  const out = s.ref && s.res ? passagePages(s.ref, s.res, make, opts) : [];
   const sheet = make(s.template);
+  if (s.ref && s.res && verseOnSheet(sheet, s.ref, s.res, opts)) {
+    // (its translation too: some publishers require it beside the text)
+    fillStudySheet(sheet, s.ref.human, today(), opts.logosLinks ? s.ref.human : `${s.ref.human} (${s.res.short})`);
+    return [sheet];
+  }
+  const out = s.ref && s.res ? passagePages(s.ref, s.res, make, opts) : [];
   fillStudySheet(sheet, s.ref?.human);
   return [...out, sheet];
 }
@@ -118,13 +125,56 @@ function cut(text: string, fits: Fits): [string, string] {
   return [text.slice(0, at), text.slice(at).trimStart()];
 }
 
+const passageText = (ref: BibleRef, res: PassageResult, opts: BibleFormatOpts) =>
+  formatPassagePlain(ref, res, { ...opts, includeRef: false, includeTranslation: false, includeCopyright: false });
+const noticeText = (res: PassageResult, opts: BibleFormatOpts) =>
+  opts.includeCopyright && res.attribution ? res.attribution + (res.link ? ` ${res.link.url}` : "") : "";
+
+// Print the passage at the top of a study page, if it takes less than a third of
+// the page there.
+function verseOnSheet(p: Page, ref: BibleRef, res: PassageResult, opts: BibleFormatOpts): boolean {
+  const ctx = createEl("canvas").getContext("2d");
+  if (!ctx) return false;
+  const { u, m } = studyLayout(p.w, p.h);
+  const head = studyHead(p.template, p.w, p.h);
+  const w = p.w - 2 * m;
+  const texts: TextBox[] = [];
+  // under the date and the reference (on Cornell notes: under their header)
+  const from = p.template === "cornell2" ? Math.round(p.h * 0.1) + 14 * u : head.y + 24 * u;
+  let y = from;
+  const add = (size: number, text: string, more: Partial<TextBox>) =>
+    texts.push({ id: uid(), x: m, y: Math.round(y), w, size, color: INK, text, ...more });
+  if (opts.logosLinks)
+    for (const l of refLinks(ref, res.short)) {
+      add(Math.round(26 * u), `${l.text} (${res.short})`, { serif: true, link: l.url });
+      y += 56 * u;
+    }
+  const size = Math.round(30 * u);
+  const text = passageText(ref, res, opts);
+  // (other devices' letters are a little wider: leave some room)
+  ctx.font = `${size}px Georgia, serif`;
+  add(size, text, { serif: true, spacing: 1.55 });
+  y += lineCount(ctx, text, w * 0.96) * size * 1.55 + 10 * u;
+  const notice = noticeText(res, opts);
+  if (notice) {
+    const small = Math.round(18 * u);
+    ctx.font = `${small}px sans-serif`;
+    add(small, notice, { serif: false, color: "#555555" });
+    y += lineCount(ctx, notice, w * 0.96) * small * 1.32 + 6 * u;
+  }
+  y += 10 * u;
+  if (y - from >= p.h / 3) return false;
+  p.texts = [...(p.texts || []), ...texts];
+  p.sheetTop = Math.round(y);
+  return true;
+}
+
 function passagePages(ref: BibleRef, res: PassageResult, make: MakePage, opts: BibleFormatOpts): Page[] {
   const ctx = createEl("canvas").getContext("2d");
   if (!ctx) return [];
   const out: Page[] = [];
-  let rest = formatPassagePlain(ref, res, { ...opts, includeRef: false, includeTranslation: false, includeCopyright: false });
-  const notice =
-    opts.includeCopyright && res.attribution ? res.attribution + (res.link ? ` ${res.link.url}` : "") : "";
+  let rest = passageText(ref, res, opts);
+  const notice = noticeText(res, opts);
   while (rest) {
     const p = make("blank");
     const u = studyLayout(p.w, p.h).u;

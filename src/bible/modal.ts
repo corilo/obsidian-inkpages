@@ -107,7 +107,7 @@ export class BibleInsertModal extends Modal {
     if (this.forStudy)
       contentEl.createDiv({
         cls: "ip-bible-lead",
-        text: "Pick the passage and the kind of study page. You get the text to read, then the page to study it on.",
+        text: "Pick the passage and the kind of study page. You get the text to read, then the page to study it on. A short passage goes at the top of the study page itself.",
       });
 
     const row = contentEl.createDiv({ cls: "ip-bible-refrow" });

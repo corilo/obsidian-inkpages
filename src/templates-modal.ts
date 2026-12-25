@@ -13,7 +13,7 @@ import {
   pageDims,
   detectSize,
 } from "./model";
-import { geometryForPage, drawGeometryToCanvas, STUDY_SHEETS, TEMPLATE_LABELS, ruleSpacing } from "./templates";
+import { geometryForPage, drawGeometryToCanvas, STUDY_SHEETS, isStudyPage, TEMPLATE_LABELS, ruleSpacing } from "./templates";
 
 export type ApplyScope = "page" | "all" | "default";
 
@@ -463,6 +463,8 @@ export class TemplateGalleryModal extends Modal {
       bgColor: this.setup.bgColor,
       template: this.template,
       rule: this.template === "custom" ? this.rule : undefined,
+      emaw: p.template === this.template ? p.emaw : 2,
+      sheetTop: isStudyPage(this.template) ? p.sheetTop : undefined,
     } as Page;
     drawGeometryToCanvas(ctx, geometryForPage(fake), w, h);
     ctx.restore();
