@@ -65,6 +65,9 @@ export interface InkPagesSettings {
   penOnly: boolean;
   // tool rail on the left (right-handed) or right (left-handed)
   railSide: "left" | "right";
+  // room at the bottom for Obsidian's floating buttons on a phone, in px;
+  // missing: worked out
+  phoneBottom?: number;
   // a quick sideways finger swipe turns the page (when not zoomed in)
   swipePages: boolean;
   shapeHold: boolean;
@@ -278,6 +281,12 @@ export default class InkPagesPlugin extends Plugin {
       if (leaf.view instanceof InkPagesView) leaf.view.saverChanged();
   }
 
+  // How the open notebook fits this screen (for the device report)
+  private layoutReport(): string {
+    const v = this.app.workspace.getLeavesOfType(VIEW_TYPE_INK).map((l) => l.view).find((x) => x instanceof InkPagesView);
+    const cl = Array.from(activeDocument.body.classList).filter((c) => /^(is-(phone|tablet|floating-nav|hidden-nav)|has-native|auto-full)/.test(c));
+    return `${v instanceof InkPagesView ? v.covered : "no notebook open"}; ${cl.join(" ") || "no phone classes"}`;
+  }
   openDeviceCheck() {
     const st = this.settings;
     new DeviceCheckModal(this.app, {
@@ -289,6 +298,7 @@ export default class InkPagesPlugin extends Plugin {
         "Pen app link": st.penHelper,
         "sharp zoom": st.sharpZoom !== false ? "on" : "off",
         "battery saver": this.batterySaver ? "on" : "off",
+        layout: this.layoutReport(),
       },
       penApp: async () => {
         if (!helperSupported()) return "not Android";

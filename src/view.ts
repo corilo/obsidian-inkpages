@@ -151,6 +151,7 @@ import {
 } from "./layers";
 import { HelperState, Box, boxOf, clip, roundBox, HELPER_SHADES, helperLookOf, wallOf, AppErase } from "./penhelper";
 import { bibleFormatOpts, openBibleInsert, openBibleStudy } from "./bible/modal";
+import { coveredBottom, coveredTop } from "./phone";
 import { fillStudySheet, studyBefore, studyEnd, studyPages } from "./bible/study";
 import type InkPagesPlugin from "./main";
 
@@ -214,6 +215,12 @@ function touchSizes() {
   HANDLE = 16;
   ROT_OFF = 48;
 }
+// Narrower than this (CSS px), the bars take one row each.
+const COMPACT_W = 560;
+// Lower than this on a phone: no tags row, smaller bars.
+const LOW_H = 420;
+// The rail's buttons that go under "More" when there is no room, first to last.
+const RAIL_LAST = ["Ruler", "Paper", "Layers", "Shapes", "Text", "Pages", "Insert", "Select", "Mark"];
 // selection / lasso chrome: black, not blue (blue is a light grey on e-ink)
 const CHROME = "#111111";
 
@@ -915,6 +922,8 @@ export class InkPagesView extends TextFileView {
     this.panel = new PagesPanel(root, this.panelHost());
     this.split = new SplitPane(this.splitHost(), work);
     this.updateToolButtons();
+    this.watchScreen();
+    this.fitScreen();
     this.watchCompanion();
     this.watchLinkTargets();
     await this.loadCompanionMeta();
@@ -936,6 +945,7 @@ export class InkPagesView extends TextFileView {
     this.split?.destroy();
     this.dropThumbs();
     this.resizeObs?.disconnect();
+    this.phoneObs?.disconnect();
     await this.flushSave();
     await this.flushIndexSync();
     this.closePresetPop();
@@ -1317,6 +1327,7 @@ export class InkPagesView extends TextFileView {
     setIcon(ic, icon);
     b.createDiv({ cls: "ip-sidebtn-lbl", text: label });
     b.onclick = (e) => onClick(e);
+    this.railItems.push({ b, icon, label, run: onClick });
     if (key) this.toolButtons[key] = b;
     return b;
   }
@@ -1332,8 +1343,9 @@ export class InkPagesView extends TextFileView {
     this.iconBtn(bar, "undo-2", "Undo", () => this.undo());
     this.iconBtn(bar, "redo-2", "Redo", () => this.redo());
     bar.createDiv({ cls: "ip-sep" });
-    this.iconBtn(bar, "columns-2", "Split view: the book, another page or a note beside this page", () => this.toggleSplit(), "Split");
-    this.iconBtn(bar, "download", "Export a PDF, or bring in ink written on it elsewhere", (e) => this.pdfMenu(e), "Export");
+    // (ip-wide: not on a narrow screen, where they are under ⋯)
+    this.iconBtn(bar, "columns-2", "Split view: the book, another page or a note beside this page", () => this.toggleSplit(), "Split").addClass("ip-wide");
+    this.iconBtn(bar, "download", "Export a PDF, or bring in ink written on it elsewhere", (e) => this.pdfMenu(e), "Export").addClass("ip-wide");
     this.quickBtn = this.iconBtn(bar, "sliders-horizontal", "Quick settings: battery saver and other switches", () => this.quick.toggle(), "Quick");
     this.quickBtn.setAttr("aria-expanded", "false");
     this.updateQuick();
@@ -1357,8 +1369,100 @@ export class InkPagesView extends TextFileView {
     const pens = this.presetRowEl;
     if (!bar || !this.quickBtn) return;
     bar.removeClass("ip-narrow");
+    if (this.compact) return; // (one row that scrolls, without words)
     if (this.quickBtn.offsetTop >= pens.offsetTop + pens.offsetHeight - 4) bar.addClass("ip-narrow");
   }
+
+  // ---- small screens ---------------------------------------------------------------
+  private compact = false; // a narrow notebook (a phone, a narrow pane)
+  private phoneObs?: MutationObserver;
+  covered = ""; // (for the device report)
+  // Fit the bars to the space there is: clear of Obsidian's floating buttons,
+  // one row at the top and at the bottom on a narrow screen, and every tool
+  // of the rail within reach.
+  fitScreen() {
+    const root = this.rootEl;
+    if (!root || !this.toolbarEl) return;
+    if (!this.kbPinned) {
+      const c = coveredBottom(root, this.plugin.settings.phoneBottom);
+      const t = coveredTop(root);
+      this.covered = `bottom ${c.px} px (${c.from}), top ${t == null ? "as Obsidian has it" : `${t} px`}`;
+      root.style.setProperty("--ip-bottom", `${c.px}px`);
+      root.toggleClass("ip-fit-top", t != null);
+      if (t != null) root.style.setProperty("--ip-top", `${t}px`);
+    }
+    const w = root.clientWidth;
+    if (w > 0) {
+      // a phone on its side, or with its keyboard open: little height
+      const cs = getComputedStyle(root);
+      const h = root.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+      const low = this.uiDoc.body.hasClass("is-phone") && h < LOW_H;
+      root.toggleClass("ip-low", low);
+      const compact = w < COMPACT_W || low;
+      if (compact !== this.compact) {
+        this.compact = compact;
+        root.toggleClass("ip-compact", compact);
+        this.footerEl?.removeClass("ip-scrub-open");
+      }
+    }
+    this.fitTopbar();
+    this.fitRail();
+  }
+  private watchScreen() {
+    if (!Platform.isMobile || typeof MutationObserver === "undefined") return;
+    // Obsidian marks on <body> whether its buttons are shown
+    const mark = () => ["is-phone", "is-hidden-nav", "is-floating-nav", "has-native-chrome", "auto-full-screen"].map((c) => this.uiDoc.body.classList.contains(c)).join();
+    let was = mark();
+    this.phoneObs = new MutationObserver(() => {
+      const now = mark();
+      if (now === was) return;
+      was = now;
+      this.fitScreen();
+    });
+    this.phoneObs.observe(this.uiDoc.body, { attributes: true, attributeFilter: ["class"] });
+    // its buttons come in a moment after the view
+    window.setTimeout(() => this.rootEl?.isConnected && this.fitScreen(), 600);
+  }
+
+  // The rail: smaller buttons when they don't all fit, and what still doesn't
+  // goes under "More".
+  private railItems: { b: HTMLButtonElement; icon: string; label: string; run: (e: MouseEvent) => void }[] = [];
+  private railEl?: HTMLElement;
+  private railMore?: HTMLButtonElement;
+  private fitRail() {
+    const side = this.railEl;
+    const more = this.railMore;
+    if (!side || !more || !side.clientHeight) return;
+    const fits = () => side.scrollHeight <= side.clientHeight + 1;
+    side.removeClass("ip-rail-mid");
+    side.removeClass("ip-rail-small");
+    more.addClass("ip-rail-off");
+    for (const x of this.railItems) x.b.removeClass("ip-rail-off");
+    if (fits()) return;
+    side.addClass("ip-rail-mid");
+    if (fits()) return;
+    side.removeClass("ip-rail-mid");
+    side.addClass("ip-rail-small");
+    if (fits()) return;
+    more.removeClass("ip-rail-off");
+    for (const label of RAIL_LAST) {
+      this.railItems.find((x) => x.label === label)?.b.addClass("ip-rail-off");
+      if (fits()) break;
+    }
+    this.markRailMore();
+  }
+  // The tool in use is under "More": show that there.
+  private markRailMore() {
+    this.railMore?.toggleClass("ip-active", this.railItems.some((x) => x.b.hasClass("ip-rail-off") && x.b.hasClass("ip-active")));
+  }
+  private railMoreMenu(evt: MouseEvent) {
+    const m = new Menu();
+    for (const x of this.railItems)
+      if (x.b.hasClass("ip-rail-off"))
+        m.addItem((i) => i.setTitle(x.label).setIcon(x.icon).setChecked(x.b.hasClass("ip-active")).onClick(() => x.run(evt)));
+    m.showAtMouseEvent(evt);
+  }
+
   // The button shows when the battery saver is on.
   private updateQuick() {
     const b = this.quickBtn;
@@ -1406,6 +1510,7 @@ export class InkPagesView extends TextFileView {
     row.empty();
     const activeId = this.plugin.settings.activePreset;
     const inkTool = this.tool === "pen" || this.tool === "highlighter";
+    const scrolled = row.scrollLeft;
     this.presets.forEach((p, idx) => {
       const b = row.createEl("button", { cls: "ip-preset" });
       b.setAttr("aria-label", `${KIND_LABEL[presetKind(p)]} ${mmLabel(p.size)} mm, ${colorName(p.color)}`);
@@ -1437,6 +1542,15 @@ export class InkPagesView extends TextFileView {
       };
     }
     this.fitTopbar();
+    // (narrow screen: the row scrolls; keep its place and the pen in use in it)
+    row.scrollLeft = scrolled;
+    const act = row.querySelector<HTMLElement>(".ip-active");
+    if (act && row.scrollWidth > row.clientWidth) {
+      const a = act.getBoundingClientRect(),
+        r = row.getBoundingClientRect();
+      if (a.left < r.left) row.scrollLeft -= r.left - a.left;
+      else if (a.right > r.right) row.scrollLeft += a.right - r.right;
+    }
   }
   // Make `p` the pen in use (tool, width, colour, pressure).
   private applyPreset(p: PenPreset, save: boolean) {
@@ -1751,6 +1865,8 @@ export class InkPagesView extends TextFileView {
   // Left vertical tool rail (the primary tools), BOOX-style.
   private buildSidebar(body: HTMLElement) {
     const side = body.createDiv({ cls: "ip-side" });
+    this.railEl = side;
+    this.railItems = [];
     this.sideBtn(side, "pencil", "Pen", () => this.selectToolPreset("pen"), "pen");
     this.sideBtn(
       side,
@@ -1777,6 +1893,9 @@ export class InkPagesView extends TextFileView {
     this.sideBtn(side, "plus-circle", "Insert", (e) => this.insertMenu(e));
     this.sideBtn(side, "layout-grid", "Paper", (e) => this.openTemplateGallery(e));
     this.pagesBtn = this.sideBtn(side, "layout-dashboard", "Pages", () => this.openOverview());
+    this.railMore = this.sideBtn(side, "more-horizontal", "More", (e) => this.railMoreMenu(e));
+    this.railMore.addClass("ip-rail-off");
+    this.railItems.pop(); // (not one of the tools it lists)
   }
 
   // Slim strip under the top bar that shows the notebook's tags/properties,
@@ -1871,6 +1990,7 @@ export class InkPagesView extends TextFileView {
   private updateToolButtons() {
     for (const t of ["pen", "highlighter", "eraser", "shape", "select", "text"])
       this.toolButtons[t]?.toggleClass("ip-active", this.tool === t);
+    this.markRailMore();
     const eb = this.toolButtons["eraser"];
     if (eb) {
       const mode = this.plugin.settings.eraserMode || "stroke";
@@ -1926,6 +2046,7 @@ export class InkPagesView extends TextFileView {
   // any page, add page, zoom, and everything used less often under ⋯.
   private buildFooter(root: HTMLElement) {
     const f = root.createDiv({ cls: "ip-footer" });
+    this.footerEl = f;
     this.iconBtn(f, "chevron-left", "Previous page", () => this.step(-1));
     const scrub = f.createDiv({ cls: "ip-scrub" });
     // the slider, with a small mark under it for every bookmarked page
@@ -1942,7 +2063,14 @@ export class InkPagesView extends TextFileView {
     range.addEventListener("input", () =>
       this.pageLabelEl.setText(`${range.value} / ${this.nb.pages.length}`)
     );
-    range.addEventListener("change", () => this.go(Number(range.value) - 1));
+    range.addEventListener("change", () => {
+      f.removeClass("ip-scrub-open");
+      this.go(Number(range.value) - 1);
+    });
+    // narrow screen: a tap on the page number shows the slider
+    this.pageLabelEl.addEventListener("click", () => {
+      if (this.compact) f.toggleClass("ip-scrub-open", !f.hasClass("ip-scrub-open"));
+    });
     range.addEventListener("pointerdown", (e) => e.stopPropagation());
     this.iconBtn(f, "chevron-right", "Next page", () => this.step(1));
 
@@ -1951,13 +2079,14 @@ export class InkPagesView extends TextFileView {
     this.bookmarkBtn = this.iconBtn(f, "bookmark", "Bookmark this page", () => this.toggleBookmark());
 
     f.createDiv({ cls: "ip-spacer" });
-    this.iconBtn(f, "zoom-out", "Zoom out", () => this.zoomBtn(0.8));
-    this.iconBtn(f, "zoom-in", "Zoom in", () => this.zoomBtn(1.25));
+    this.iconBtn(f, "zoom-out", "Zoom out", () => this.zoomBtn(0.8)).addClass("ip-wide");
+    this.iconBtn(f, "zoom-in", "Zoom in", () => this.zoomBtn(1.25)).addClass("ip-wide");
     this.iconBtn(f, "scan", "Fit width", () => this.initTransform(true));
     this.iconBtn(f, "more-horizontal", "More: page, tags, links, view", (e) => this.footerMore(e));
     this.updateViewButtons();
   }
   // ---- bookmarks (step 15) -----------------------------------------------------
+  private footerEl?: HTMLElement;
   private bookmarkBtn?: HTMLButtonElement;
   private scrubMarksEl?: HTMLElement;
   private scrubMarksKey = "";
@@ -2048,6 +2177,14 @@ export class InkPagesView extends TextFileView {
   private footerMore(evt: MouseEvent) {
     const st = this.plugin.settings;
     const m = new Menu();
+    if (this.compact) {
+      // what the bars have on a wider screen
+      m.addItem((i) => i.setTitle("Export or share…").setIcon("download").onClick(() => this.pdfMenu(evt)));
+      m.addItem((i) => i.setTitle("Split view").setIcon("columns-2").onClick(() => this.toggleSplit()));
+      m.addItem((i) => i.setTitle("Zoom in").setIcon("zoom-in").onClick(() => this.zoomBtn(1.25)));
+      m.addItem((i) => i.setTitle("Zoom out").setIcon("zoom-out").onClick(() => this.zoomBtn(0.8)));
+      m.addSeparator();
+    }
     m.addItem((i) => i.setTitle("Duplicate page").setIcon("copy").onClick(() => this.duplicatePage()));
     m.addItem((i) => i.setTitle("Delete page").setIcon("trash-2").onClick(() => this.deletePage()));
     m.addSeparator();
@@ -2674,6 +2811,7 @@ export class InkPagesView extends TextFileView {
     if (this.uiDoc.querySelector(".modal-container, .menu, .suggestion-container")) return off("a menu or dialog is open");
     if (this.presetPopOpen() || (this.layersEl && this.layersEl.isConnected)) return off("a pen or layers panel is open");
     if (this.quick.open) return off("the quick settings are open");
+    if (this.footerEl?.hasClass("ip-scrub-open")) return off("the page slider is open");
     const ae = this.uiDoc.activeElement as HTMLElement | null;
     if (ae && (ae.isContentEditable || ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return off("typing");
     const p = this.pageRef;
@@ -3503,11 +3641,11 @@ export class InkPagesView extends TextFileView {
   // Rotating the device (or resizing the window) changes the width: switch
   // between one and two pages if needed, and re-fit.
   private onStageResize() {
+    this.fitScreen();
     const { w } = this.stageSize();
     if (Math.abs(w - this.lastStageW) < 2) return;
     const oldW = this.lastStageW;
     this.lastStageW = w;
-    this.fitTopbar();
     this.updateViewButtons();
     const want = this.continuousActive()
       ? this.columnIndices().length
@@ -5075,6 +5213,7 @@ export class InkPagesView extends TextFileView {
     this.updateChapterLabel();
     this.scheduleSharp(0);
     this.updateQuick();
+    this.fitScreen();
   }
 
   // ---- pen / mouse / finger-draw tool logic ---------------------------------
