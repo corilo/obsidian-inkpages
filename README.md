@@ -1425,10 +1425,13 @@ Settings → InkPages → *Instant ink on BOOX*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
-### Changes in v0.53.1 (stylesheet fix)
+### Changes in v0.53.1 (Obsidian's status bar)
 
+- On a computer, Obsidian's status bar (words, sync…) no longer covers the
+  buttons at the bottom right of the notebook: the InkPages bar, the Pages panel
+  and the pen settings stay above it.
 - The rows that scroll sideways on a phone hide their scroll bar in a way every
-  supported Obsidian version understands. Nothing else changes.
+  supported Obsidian version understands.
 
 ### Changes in v0.53.0 (phones)
 
