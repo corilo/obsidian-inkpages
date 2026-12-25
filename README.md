@@ -1193,7 +1193,7 @@ either way.
 
   | Study page | What is on it |
   |---|---|
-  | EMAW (*Every Man a Warrior*) | Major themes, best verse and thoughts, prayer, with questions to ask |
+  | EMAW (*Every Man a Warrior*) | Major themes, best verse and thoughts, two lines of prayer, with questions to ask |
   | SOAP | Scripture, Observation, Application, Prayer |
   | HEAR | Highlight, Explain, Apply, Respond |
   | Inductive | Observe, Interpret, Apply |
@@ -1201,11 +1201,12 @@ either way.
   | Verse mapping | The verse, other translations, key words, context, cross references, main idea |
   | Cornell notes | Cues, notes, summary |
   | Lined page | Just lines |
-- **Create study** makes a notebook, *John 3.16-18 study*, with:
-  1. **the passage to read**, with room between the lines to underline, and
-     ruled lines under a short one (a long one goes on over more pages);
-  2. **the study page**, one page of the kind you chose, with the date and the
-     passage filled in.
+- **Create study** makes a notebook, *John 3.16-18 study*, with the study page of
+  the kind you chose, the date and the passage filled in:
+  - **a short passage** (less than a third of the page) is printed at the top of
+    the study page itself, with the sheet starting under it;
+  - **a longer one** comes first, on its own page or pages, with room between the
+    lines to underline and ruled lines under it.
 - **Page only** leaves out the text: offline, or when you read in a paper
   Bible. With no reference you get an empty study page.
 - **More pages**: the add-page button (bottom bar) → **Another study page**. It
@@ -1424,6 +1425,19 @@ Settings → InkPages → *Instant ink on BOOX*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.54.0 (verse on the study page)
+
+- **The verse on the study page.** In a new Bible verse study, a passage that
+  takes less than a third of the page is printed at the top of the study page,
+  instead of on a page of its own. This goes for every kind: EMAW, SOAP, HEAR,
+  Inductive, Swedish, Verse mapping, Cornell and lined. A longer passage still
+  comes first on its own page.
+- **EMAW**: the prayer is now two lines at the foot of the page, which leaves more
+  room for the best verse and your thoughts.
+- Pages you already have keep their layout, so nothing moves under your
+  handwriting. Update InkPages on all your devices: an older version draws the
+  new pages with the old lines.
 
 ### Changes in v0.53.1 (Obsidian's status bar)
 

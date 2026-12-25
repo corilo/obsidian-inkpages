@@ -136,7 +136,8 @@ export function studyHead(id: TemplateId | undefined, w: number, h: number) {
 export function templateGeometry(
   id: TemplateId,
   w: number,
-  h: number
+  h: number,
+  look: Pick<Page, "sheetTop" | "emaw"> = { emaw: 2 }
 ): Geometry {
   const g: Geometry = { bg: "#ffffff", lines: [], dots: [], texts: [] };
   const margin = Math.round(w * 0.055);
@@ -164,9 +165,11 @@ export function templateGeometry(
 
     case "lined": {
       const gap = Math.round(h / 26);
-      for (let y = margin + gap; y <= h - margin; y += gap) hline(y);
+      const top = look.sheetTop ?? margin;
+      if (look.sheetTop) seg(margin, top, w - margin, top, "#8a8a8a", 2); // under the verse
+      for (let y = top + gap; y <= h - margin; y += gap) hline(y);
       // left margin rule
-      vline(Math.round(w * 0.11), RED, 1.5, margin, h - margin);
+      vline(Math.round(w * 0.11), RED, 1.5, top, h - margin);
       break;
     }
 
@@ -438,14 +441,16 @@ export function templateGeometry(
       label(Math.round(w * 0.69), head - 46, "Date", 24, "left", true);
       seg(Math.round(w * 0.69) + 66, head - 42, w - margin, head - 42, "#b0b0b0", 1.3);
       seg(margin, head, w - margin, head, "#9a9a9a", 2);
+      const top = look.sheetTop ?? head; // (the verse between the two)
+      if (top > head) seg(margin, top, w - margin, top, "#9a9a9a", 2);
       const cueX = Math.round(w * 0.3);
       const summaryY = Math.round(h * 0.8);
-      seg(cueX, head, cueX, summaryY, "#9a9a9a", 1.5);
+      seg(cueX, top, cueX, summaryY, "#9a9a9a", 1.5);
       seg(margin, summaryY, w - margin, summaryY, "#9a9a9a", 2);
-      label(margin + 4, head + 34, "Cues", 22, "left", true);
+      label(margin + 4, top + 34, "Cues", 22, "left", true);
       label(margin + 4, summaryY + 34, "Summary", 22, "left", true);
       const gap = Math.round(h / 28);
-      for (let y = head + gap; y < summaryY - 6; y += gap) seg(cueX + 12, y, w - margin, y, "#dde6f0", 1.2);
+      for (let y = top + gap; y < summaryY - 6; y += gap) seg(cueX + 12, y, w - margin, y, "#dde6f0", 1.2);
       for (let y = summaryY + 34 + gap; y <= h - margin; y += gap) seg(margin, y, w - margin, y, "#dde6f0", 1.2);
       break;
     }
@@ -469,8 +474,9 @@ export function templateGeometry(
       say(head.x2, head.y - 6 * u, "Passage read", 26, true);
       seg(head.passage.x, head.y, head.passage.x + head.passage.w, head.y, FRAME, 1.5);
 
-      const top = head.y + 34 * u;
+      const top = look.sheetTop ?? head.y + 34 * u;
       const bottom = h - m;
+      if (look.sheetTop) seg(m, top, w - m, top, FRAME, 2); // under the verse
       const x = m + side + 26 * u; // the writing column
       // lines of 9 mm, as many as the page has room for
       const gap = Math.max(54 * u, (bottom - top) / 30);
@@ -486,26 +492,27 @@ export function templateGeometry(
           const y0 = top + from * unit;
           if (i) seg(m, y0, w - m, y0, FRAME, 2);
           say(m, y0 + 34 * u, b.title, 27, true);
-          b.ask.forEach((l, k) => l && say(m, y0 + (34 + 40 * (k + 1) + (b.ask[1] === "" && k > 1 ? -18 : 0)) * u, l, 22));
+          // (closer together in a low block, under a verse)
+          const step = Math.min(40, ((to - from) * unit) / u / (b.ask.length + 1) - 4);
+          b.ask.forEach((l, k) => l && say(m, y0 + (34 + step * (k + 1) + (b.ask[1] === "" && k > 1 ? -18 : 0)) * u, l, 22));
           for (let r = from + 1; r < to; r++) seg(x, Math.round(top + r * unit), w - m, Math.round(top + r * unit), RULE, 1.3);
         });
         seg(m + side, top, m + side, bottom, FRAME, 1.5);
         break;
       }
       const themes = Math.max(3, Math.round(n * 0.15));
-      const pray = Math.max(5, Math.round(n * 0.24));
       const block = (y0: number, y1: number, title: string, hint: string) => {
         say(x, y0 + 32 * u, title, 25, true);
         if (hint) g.texts.push({ x: w - m, y: y0 + 32 * u, text: hint, size: Math.round(20 * u), color: LABEL, align: "right" });
         for (let y = y0 + 32 * u + gap; y <= y1 - 14 * u; y += gap) seg(x, Math.round(y), w - m, Math.round(y), RULE, 1.3);
       };
       const y1 = top + (themes + 1.2) * gap;
-      const y2 = bottom - pray * gap;
+      // two lines to pray on (before v0.54: a quarter of the page)
+      const y2 = look.emaw ? bottom - 2 * gap - 10 * u : bottom - Math.max(5, Math.round(n * 0.24)) * gap;
       block(top, y1, "Major themes", "");
       seg(x, y1, w - m, y1, FRAME, 2);
       block(y1, y2, "Best verse and my thoughts", "write the verse, then what it says to you");
       seg(m, y2, w - m, y2, FRAME, 2);
-      block(y2, bottom + 14 * u, "My prayer", "");
 
       // the questions, spread over the height of the first two blocks
       const ask: [string, string[]][] = [
@@ -524,6 +531,13 @@ export function templateGeometry(
         y += step * 2.1 + air;
       }
       seg(m + side, top, m + side, y2, FRAME, 1.5);
+      if (look.emaw) {
+        say(m, y2 + 38 * u, "My prayer", 25, true);
+        say(m, y2 + 78 * u, "Worship, admit my sin, ask", 22);
+        for (const k of [1, 2]) seg(x, Math.round(y2 + k * gap), w - m, Math.round(y2 + k * gap), RULE, 1.3);
+        break;
+      }
+      block(y2, bottom + 14 * u, "My prayer", "");
       say(m, y2 + 32 * u, "Talk with God", 25, true);
       ["Worship Him", "Admit my sin", "Requests"].forEach((l, i) => say(m, y2 + 32 * u + (i + 1) * gap, l, 22));
       break;
@@ -573,6 +587,8 @@ export const STUDY_CHOICES: [TemplateId, string][] = [
   ["cornell2", "Cornell notes: cues, notes, summary"],
   ["lined", "Lined page"],
 ];
+
+export const isStudyPage = (id?: TemplateId) => STUDY_CHOICES.some(([t]) => t === id);
 
 // Groups for the page menu / gallery.
 export const TEMPLATE_GROUPS: { name: string; ids: TemplateId[] }[] = [
@@ -699,7 +715,7 @@ export function geometryForPage(page: Page): Geometry {
   const g =
     page.template === "custom" && page.rule
       ? customGeometry(page.rule, page.w, page.h)
-      : templateGeometry(page.template || "blank", page.w, page.h);
+      : templateGeometry(page.template || "blank", page.w, page.h, page);
   if (page.bgColor) g.bg = page.bgColor;
   g.lines.push(...areaLines(page));
   return g;

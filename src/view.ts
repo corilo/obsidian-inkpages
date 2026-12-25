@@ -43,7 +43,7 @@ import {
   TEXT_HL,
   HL_ALPHA,
 } from "./model";
-import { STUDY_SHEETS, TEMPLATE_LABELS, TEMPLATE_GROUPS, drawPageAreas, linesInRect, drawLines } from "./templates";
+import { STUDY_SHEETS, isStudyPage, TEMPLATE_LABELS, TEMPLATE_GROUPS, drawPageAreas, linesInRect, drawLines } from "./templates";
 import { TemplateGalleryModal, ApplyScope, PageSetup } from "./templates-modal";
 import {
   drawStroke,
@@ -2671,6 +2671,10 @@ export class InkPagesView extends TextFileView {
   ) {
     const assign = (pg: Page) => {
       const wasImage = !!pg.bgImage;
+      if (template !== "versestudy") pg.emaw = undefined;
+      else if (pg.template !== template) pg.emaw = 2;
+      // (the verse at the top stays above another kind of study page)
+      if (!isStudyPage(template)) pg.sheetTop = undefined;
       pg.template = template;
       pg.rule = template === "custom" && rule ? { ...rule } : undefined;
       if (setup) pg.bgColor = setup.bgColor.toLowerCase() === "#ffffff" ? undefined : setup.bgColor;

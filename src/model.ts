@@ -241,6 +241,12 @@ export interface Page {
   // part of a Bible verse study (v0.52): the reference, "John 3:16"
   // ("" for a study without one)
   passage?: string;
+  // a study page with the verse printed at its top (v0.54): where the sheet
+  // starts below it, in page pixels
+  sheetTop?: number;
+  // 2: an EMAW sheet with the short prayer (v0.54). Sheets without this are
+  // older and keep the lines they were written on.
+  emaw?: number;
   // the handwriting as text (v0.35), from online recognition
   ocr?: PageOcr;
   // page-level tags and tagged handwriting selections
@@ -373,6 +379,7 @@ export function newTemplatePage(
     strokes: [],
     texts: [],
     images: [],
+    ...(template === "versestudy" ? { emaw: 2 } : {}),
   };
 }
 
