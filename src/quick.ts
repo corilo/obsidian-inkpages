@@ -65,11 +65,12 @@ export class QuickPanel {
     this.el = el;
     const r = root.getBoundingClientRect();
     const b = this.host.button()?.getBoundingClientRect();
-    // under its button, inside the notebook
+    // under its button, inside the notebook (clear of Obsidian's buttons on a phone)
+    const below = parseFloat(getComputedStyle(root).paddingBottom) || 0;
     const top = b ? Math.round(b.bottom - r.top + 6) : 8;
     el.style.top = `${top}px`;
     el.style.right = `${Math.max(8, Math.min(Math.round(b ? r.right - b.right : 8), Math.round(r.width) - 348))}px`;
-    el.style.maxHeight = `${Math.max(200, Math.round(r.height) - top - 8)}px`;
+    el.style.maxHeight = `${Math.max(200, Math.round(r.height - below) - top - 8)}px`;
     this.host.button()?.setAttribute("aria-expanded", "true");
     this.doc = root.ownerDocument;
     this.doc.addEventListener("pointerdown", this.outside, true);

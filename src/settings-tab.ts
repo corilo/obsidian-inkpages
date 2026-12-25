@@ -385,6 +385,15 @@ export class InkPagesSettingTab extends PluginSettingTab {
               (v) => (st.railSide = v),
               relayout
             ),
+            this.choice<string>(
+              "Room for Obsidian's buttons (phone)",
+              "On a phone, Obsidian's tab, search and add buttons float over the bottom of the screen. InkPages keeps " +
+                "its bottom bar above them. If it is covered, or there is an empty band, choose the room yourself.",
+              { auto: "Automatic", "0": "None", "60": "Small", "84": "Medium", "110": "Large", "140": "Very large" },
+              () => (st.phoneBottom == null ? "auto" : String(st.phoneBottom)),
+              (v) => (st.phoneBottom = v === "auto" ? undefined : Number(v)),
+              relayout
+            ),
             this.choice(
               "Background around the page",
               "The 'desk' the page sits on. A darker desk makes a white page stand out. " +

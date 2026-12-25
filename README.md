@@ -1425,6 +1425,29 @@ Settings → InkPages → *Instant ink on BOOX*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
+### Changes in v0.53.0 (phones)
+
+InkPages now fits a phone screen, with every button within reach.
+
+- **Clear of Obsidian's buttons.** On a phone, Obsidian's tab, search and **+**
+  buttons float over the bottom of the screen and covered part of the InkPages
+  bar. The bar, the Pages panel, the pen settings and the Quick settings now
+  stay above them. If the room is wrong on your phone, choose it yourself:
+  Settings → InkPages → Screen and page turning → **Room for Obsidian's buttons
+  (phone)**.
+- **One row at the top.** The pens scroll sideways; undo, redo and Quick
+  settings are always there.
+- **One row at the bottom.** Tap the page number to show the page slider.
+  Split view, Export and zoom are in the **⋯** menu.
+- **All the tools.** The tool rail makes its buttons smaller when they don't
+  all fit. What still doesn't fit is under **More** at the end of the rail.
+- **More room for the page.** Tags and properties take one low row that scrolls
+  sideways, and are hidden while the phone is on its side or its keyboard is
+  open.
+- A narrow pane on a computer or tablet gets the same one-row bars. On a wide
+  screen only the tool rail changes, and only when the tools don't all fit.
+- The device report now says how the notebook fits the screen.
+
 ### Changes in v0.52.0 (Bible verse study)
 - **Bible verse study.** Pick a passage and InkPages makes a notebook with its
   text to read, then a one-page study sheet with the date and the reference

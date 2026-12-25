@@ -3170,6 +3170,197 @@
   margin-top: 6px;
 }
 
+/* ---- small screens (v0.53): see fitScreen() in view.ts and phone.ts ---- */
+/* On a phone Obsidian's buttons float over the bottom of the view, and it
+   pads the sides, which the bars and the page can use. */
+:root:root body.is-phone .view-content.inkpages-root {
+  padding-left: 0;
+  padding-right: 0;
+  padding-bottom: max(var(--ip-bottom, 0px), env(safe-area-inset-bottom, 0px));
+}
+:root:root body.is-phone .view-content.inkpages-root.ip-fit-top {
+  padding-top: var(--ip-top, 0px);
+}
+:root body .ip-probe {
+  position: absolute;
+  visibility: hidden;
+  width: 0;
+  height: 0;
+  padding: 0 0 var(--view-bottom-spacing, 0px);
+}
+:root body .ip-side .ip-rail-off {
+  display: none;
+}
+/* the rail with every tool in less height: first a little closer together,
+   then small */
+:root body .inkpages-root .ip-side.ip-rail-mid .ip-sidebtn {
+  min-height: 48px;
+  margin-top: 0;
+  margin-bottom: 0;
+  padding-top: 3px;
+  padding-bottom: 3px;
+}
+:root body .inkpages-root .ip-side.ip-rail-small {
+  width: 54px;
+  flex-basis: 54px;
+  gap: 0;
+  padding: 3px 2px;
+}
+:root body .inkpages-root .ip-side.ip-rail-small .ip-sidebtn {
+  height: auto;
+  min-height: 38px;
+  margin: 0;
+  padding: 3px 0;
+  gap: 2px;
+  justify-content: center;
+}
+:root body .ip-side.ip-rail-small .ip-sidebtn-ic .svg-icon {
+  width: 20px;
+  height: 20px;
+}
+:root body .ip-side.ip-rail-small .ip-sidebtn-lbl {
+  font-size: 10px;
+}
+:root body .ip-side.ip-rail-small .ip-side-sep {
+  flex: none;
+  margin: 2px 10px;
+}
+/* one row at the top: the pens scroll sideways, undo, redo and Quick stay */
+:root body .ip-compact .ip-topbar,
+:root body .ip-compact .ip-footer {
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px 6px;
+}
+:root body .ip-compact .ip-wide,
+:root body .ip-compact .ip-topbar .ip-spacer,
+:root body .ip-compact .ip-iconbtn-lbl {
+  display: none;
+}
+:root body .inkpages-root.ip-compact .ip-iconbtn {
+  flex: none;
+  min-width: 42px;
+  min-height: 44px;
+  padding: 4px;
+}
+:root body .ip-compact .ip-presets {
+  flex: 1 1 0;
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 3px;
+}
+:root body .ip-compact .ip-preset {
+  flex: none;
+  min-width: 41px;
+  padding: 2px 3px 6px;
+}
+:root body .ip-compact .ip-preset-add {
+  min-width: 36px;
+}
+:root body .ip-compact .ip-sep {
+  margin: 6px 3px;
+}
+/* one row at the bottom: the page number opens the slider above the bar */
+:root body .ip-compact .ip-footer {
+  position: relative;
+  z-index: 6;
+}
+:root body .ip-compact .ip-scrub {
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 6px;
+}
+:root body .ip-compact .ip-scrub .ip-pagelabel {
+  padding: 8px;
+  border: 1px solid #bbbbbb;
+  border-radius: 8px;
+  cursor: pointer;
+}
+:root body .ip-compact .ip-scrub-track {
+  display: none;
+}
+:root body .ip-compact .ip-scrub-open .ip-scrub-track {
+  display: flex;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  padding: 6px 16px 8px;
+  background: #ffffff;
+  border-top: 1px solid #bbbbbb;
+}
+:root body.theme-dark .ip-compact .ip-scrub-open .ip-scrub-track {
+  background: var(--ip-c-bg);
+  border-top-color: var(--ip-c-line);
+}
+/* little height (a phone on its side): the page gets what there is */
+:root body .ip-low .ip-topbar,
+:root body .ip-low .ip-footer {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+:root body .inkpages-root.ip-low .ip-iconbtn {
+  min-height: 38px;
+}
+:root body .inkpages-root.ip-low > .ip-topbar + .ip-tagstrip,
+:root body .ip-low .ip-preset-w {
+  visibility: hidden;
+  height: 0;
+  padding: 0;
+  border: none;
+  overflow: hidden;
+}
+:root body .ip-low .ip-side.ip-rail-small .ip-sidebtn-lbl {
+  display: none;
+}
+/* a narrow notebook has no room for the page beside the Pages panel */
+:root body .ip-compact .ip-panel {
+  width: 100%;
+  border-left: none;
+}
+:root body .ip-compact .ip-sheet .ip-pp-colors {
+  grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
+}
+/* pop-ups along the bottom stay above Obsidian's buttons */
+:root body.is-phone .ip-panel {
+  bottom: var(--ip-bottom, 0px);
+}
+:root body.is-phone .ip-preset-pop.ip-sheet {
+  padding-bottom: calc(22px + var(--ip-bottom, 0px));
+}
+@media (max-width: 400px) {
+  :root body .inkpages-root.ip-compact .ip-footer .ip-iconbtn {
+    min-width: 36px;
+  }
+  :root body .ip-compact .ip-chapterleft {
+    display: none;
+  }
+}
+/* tags and properties: one low row that scrolls sideways */
+:root body .ip-compact .ip-tagstrip {
+  padding: 3px 6px;
+}
+:root body .ip-compact .ip-tagbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+:root body .ip-compact .ip-chip,
+:root body .ip-compact .ip-taglbl {
+  flex: none;
+  white-space: nowrap;
+}
+:root body .inkpages-root.ip-compact .ip-chip {
+  height: 26px;
+  min-height: 0;
+  padding: 0 9px;
+  border-width: 1px;
+  font-size: 12px;
+}
+
 /* the capture box's text field */
 .ip-capture-input {
   width: 100%;
