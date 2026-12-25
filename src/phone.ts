@@ -1,6 +1,7 @@
-// Small screens (v0.53). On a phone Obsidian's own buttons (tabs, search, ＋)
-// float over the bottom of every view: `coveredBottom` says how much of ours
-// they cover, so the bars stay clear of them.
+// What Obsidian draws over the bottom of a notebook (v0.53): on a phone its
+// buttons (tabs, search, ＋), on a computer the status bar in the corner of the
+// window. `coveredBottom` says how much of ours they cover, so the bars stay
+// clear of them.
 
 // Height of the floating buttons drawn by the phone itself (Obsidian 1.16's
 // native interface), where the page can't measure them: from the bottom of the
@@ -21,13 +22,29 @@ function keyboardUp(doc: Document): boolean {
 
 export interface Covered {
   px: number;
-  from: "not a phone" | "set by hand" | "hidden" | "buttons" | "obsidian" | "native" | "nothing";
+  from: "not a phone" | "set by hand" | "hidden" | "buttons" | "obsidian" | "native" | "status bar" | "nothing";
+}
+
+// The status bar (words, sync…) floats over the bottom right of the window:
+// how much of this notebook's height it takes, if it is over it at all.
+function statusBarOver(root: HTMLElement): number {
+  const bar = root.ownerDocument.querySelector<HTMLElement>(".status-bar");
+  if (!bar) return 0;
+  const b = bar.getBoundingClientRect();
+  const cs = getComputedStyle(bar);
+  if (b.height < 4 || b.width < 4 || cs.visibility === "hidden" || cs.opacity === "0") return 0;
+  const r = root.getBoundingClientRect();
+  if (b.left >= r.right - 1 || b.right <= r.left + 1 || b.top < r.top + r.height / 2) return 0;
+  return Math.max(0, Math.ceil(r.bottom - b.top));
 }
 
 export function coveredBottom(root: HTMLElement, byHand?: number): Covered {
   const doc = root.ownerDocument;
   const cl = doc.body.classList;
-  if (!cl.contains("is-phone")) return { px: 0, from: "not a phone" };
+  if (!cl.contains("is-phone")) {
+    const px = statusBarOver(root);
+    return px > 0 ? { px, from: "status bar" } : { px: 0, from: "not a phone" };
+  }
   if (keyboardUp(doc)) return { px: 0, from: "hidden" };
   if (byHand != null && byHand >= 0) return { px: byHand, from: "set by hand" };
   if (cl.contains("is-hidden-nav")) return { px: 0, from: "hidden" };

@@ -1409,6 +1409,9 @@ export class InkPagesView extends TextFileView {
     this.fitRail();
   }
   private watchScreen() {
+    // the status bar comes, goes and changes size (a computer)
+    const bar = this.uiDoc.querySelector(".status-bar");
+    if (bar) this.resizeObs?.observe(bar);
     if (!Platform.isMobile || typeof MutationObserver === "undefined") return;
     // Obsidian marks on <body> whether its buttons are shown
     const mark = () => ["is-phone", "is-hidden-nav", "is-floating-nav", "has-native-chrome", "auto-full-screen"].map((c) => this.uiDoc.body.classList.contains(c)).join();

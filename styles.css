@@ -44,7 +44,7 @@
    safe area can include the open keyboard. Our footer is the bottom bar:
    only the real screen inset (gesture bar) below it, nothing more. */
 :root body .view-content.inkpages-root {
-  padding-bottom: 0;
+  padding-bottom: var(--ip-bottom, 0px); /* (what Obsidian's status bar covers) */
 }
 :root body.is-mobile .view-content.inkpages-root {
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -3249,7 +3249,6 @@
   flex-wrap: nowrap;
   gap: 0;
   overflow-x: auto;
-  scrollbar-width: none;
   padding-bottom: 3px;
 }
 :root body .ip-compact .ip-preset {
@@ -3325,10 +3324,10 @@
   grid-template-columns: repeat(auto-fill, minmax(42px, 1fr));
 }
 /* pop-ups along the bottom stay above Obsidian's buttons */
-:root body.is-phone .ip-panel {
+:root body .ip-panel {
   bottom: var(--ip-bottom, 0px);
 }
-:root body.is-phone .ip-preset-pop.ip-sheet {
+:root body .ip-preset-pop.ip-sheet {
   padding-bottom: calc(22px + var(--ip-bottom, 0px));
 }
 @media (max-width: 400px) {
@@ -3339,6 +3338,11 @@
     display: none;
   }
 }
+/* (the rows that scroll sideways show no scroll bar) */
+:root body .ip-compact .ip-presets::-webkit-scrollbar,
+:root body .ip-compact .ip-tagbar::-webkit-scrollbar {
+  display: none;
+}
 /* tags and properties: one low row that scrolls sideways */
 :root body .ip-compact .ip-tagstrip {
   padding: 3px 6px;
@@ -3346,7 +3350,6 @@
 :root body .ip-compact .ip-tagbar {
   flex-wrap: nowrap;
   overflow-x: auto;
-  scrollbar-width: none;
 }
 :root body .ip-compact .ip-chip,
 :root body .ip-compact .ip-taglbl {
