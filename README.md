@@ -1425,6 +1425,11 @@ Settings → InkPages → *Instant ink on BOOX*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
+### Changes in v0.53.1 (stylesheet fix)
+
+- The rows that scroll sideways on a phone hide their scroll bar in a way every
+  supported Obsidian version understands. Nothing else changes.
+
 ### Changes in v0.53.0 (phones)
 
 InkPages now fits a phone screen, with every button within reach.
