@@ -2,8 +2,9 @@
 // table cells, like Obsidian's editor: after "[[" your notes (and, after
 // "[[Note#", that note's headings; aliases and other files too), after "#"
 // the tags in your vault.
+// A Bible reference (v0.55) offers its passage, as in a note.
 // Arrow keys + Enter / Tab, or tap a suggestion; Esc closes.
-import { tagCounts } from "./internals";
+import { caretFromPoint, tagCounts } from "./internals";
 import { plain } from "./util";
 import { App, TFile, prepareFuzzySearch } from "obsidian";
 
@@ -11,9 +12,13 @@ interface Item {
   label: string;
   detail?: string;
   insert: string; // replaces the typed "[[query" / "#query"
+  run?: () => void; // done instead of that
 }
+// Suggestions for a Bible reference at the end of the text before the caret,
+// and where it starts there.
+export type VerseHook = (before: string) => { start: number; items: Item[] } | null;
 interface Query {
-  kind: "link" | "heading" | "tag";
+  kind: "link" | "heading" | "tag" | "verse";
   text: string; // what was typed after the trigger
   start: number; // offset of the trigger in the text before the caret
   note?: TFile; // for headings
@@ -28,7 +33,7 @@ function aliasesOf(app: App, f: TFile): string[] {
 }
 
 // Text from the start of `el` to the caret, or null when the caret isn't in it.
-function textBeforeCaret(el: HTMLElement): { text: string; range: Range } | null {
+function textBeforeCaret(el: HTMLElement): { text: string; length: number; range: Range } | null {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
   const r = sel.getRangeAt(0);
@@ -36,7 +41,43 @@ function textBeforeCaret(el: HTMLElement): { text: string; range: Range } | null
   const pre = el.doc.createRange();
   pre.selectNodeContents(el);
   pre.setEnd(r.startContainer, r.startOffset);
-  return { text: pre.toString(), range: r };
+  return { text: linesOf(pre.cloneContents()), length: pre.toString().length, range: r };
+}
+// The text with its line breaks: the browser makes a new <div> or a <br> for
+// each line typed, which a Range's own text runs together.
+function linesOf(n: Node): string {
+  let out = "";
+  const walk = (x: Node) => {
+    x.childNodes.forEach((c) => {
+      if (c.nodeType === Node.TEXT_NODE) out += c.nodeValue ?? "";
+      else if (c.nodeName === "BR") out += "\n";
+      else {
+        if (out && !out.endsWith("\n") && (c.nodeName === "DIV" || c.nodeName === "P")) out += "\n";
+        walk(c);
+      }
+    });
+  };
+  walk(n);
+  return out;
+}
+
+// The caret at the end of an editable element…
+export function placeCaret(el: HTMLElement) {
+  const r = el.doc.createRange();
+  r.selectNodeContents(el);
+  r.collapse(false);
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(r);
+}
+// …or at a point on the screen (false: that isn't in it).
+export function caretAt(el: HTMLElement, x: number, y: number): boolean {
+  const r = caretFromPoint(el.doc, x, y);
+  if (!r || !el.contains(r.startContainer)) return false;
+  const sel = window.getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(r);
+  return true;
 }
 
 export function findQuery(app: App, before: string, sourcePath: string): Query | null {
@@ -136,7 +177,7 @@ function pointAt(el: HTMLElement, pos: number): [Node, number] {
 }
 function caretOffset(el: HTMLElement): number | null {
   const b = textBeforeCaret(el);
-  return b ? b.text.length : null;
+  return b ? b.length : null;
 }
 
 // Replace `count` characters before the caret with `text`, caret after it.
@@ -165,7 +206,7 @@ export interface SuggestHandle {
 
 // Watch one contenteditable element. `sourcePath` is the notebook's path
 // (links are written relative to it, as Obsidian does).
-export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => string): SuggestHandle {
+export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => string, verses?: VerseHook): SuggestHandle {
   let pop: HTMLElement | null = null;
   let items: Item[] = [];
   let active = 0;
@@ -181,6 +222,11 @@ export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => strin
   const choose = (i: number) => {
     const it = items[i];
     if (!it || !query) return close();
+    if (it.run) {
+      close();
+      it.run();
+      return;
+    }
     replaceBeforeCaret(el, typedLen, it.insert);
     close();
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -194,6 +240,7 @@ export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => strin
       pop.addEventListener("mousedown", (e) => e.preventDefault());
     }
     pop.empty();
+    pop.toggleClass("ip-suggest-verses", query?.kind === "verse");
     items.forEach((it, i) => {
       const row = pop.createDiv({ cls: "ip-suggest-item" + (i === active ? " is-active" : "") });
       row.setAttribute("role", "option");
@@ -216,9 +263,11 @@ export function attachSuggest(app: App, el: HTMLElement, sourcePath: () => strin
   const update = () => {
     const b = textBeforeCaret(el);
     if (!b) return close();
-    const q = findQuery(app, b.text, sourcePath());
+    let q = findQuery(app, b.text, sourcePath());
+    const v = q ? null : verses?.(b.text);
+    if (v) q = { kind: "verse", text: "", start: v.start };
     if (!q) return close();
-    const list = itemsFor(app, q, sourcePath());
+    const list = v ? v.items : itemsFor(app, q, sourcePath());
     if (!list.length) return close();
     query = q;
     items = list;

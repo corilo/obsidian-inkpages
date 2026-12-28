@@ -36,6 +36,7 @@ import {
   TextBox,
 } from "./model";
 import { InkPagesView, VIEW_TYPE_INK } from "./view";
+import type { PageObj } from "./hand";
 import { BibleSuggest, placePassage } from "./bible/suggest";
 import { bibleFormatOpts, openBibleInsert, openBibleStudy } from "./bible/modal";
 import { studyName, studyPages } from "./bible/study";
@@ -245,7 +246,7 @@ export default class InkPagesPlugin extends Plugin {
   private pdfReady = false;
   penHelper: PenHelper | null = null;
   // lasso copy / cut: kept in memory (any page, any notebook) until replaced
-  inkClipboard: { strokes: Stroke[]; texts: TextBox[] } | null = null;
+  inkClipboard: { strokes: Stroke[]; texts: TextBox[]; objs: PageObj[] } | null = null;
   // backup copies of notebooks (S5)
   backups!: Backups;
   dicts!: OfflineDicts;
@@ -751,6 +752,9 @@ export default class InkPagesPlugin extends Plugin {
   }
 
   private async insertBibleCommand() {
+    // in a notebook: on the page
+    const ink = this.app.workspace.getActiveViewOfType(InkPagesView);
+    if (ink) return ink.insertVerseFlow();
     const mdView = this.app.workspace.getActiveViewOfType(MarkdownView);
     const editor = mdView?.editor;
     const initial = editor?.getSelection() || "";

@@ -114,6 +114,9 @@ export interface TextBox {
   link?: string;
   // tags attached to this text box (besides any #hashtags typed in it)
   tags?: string[];
+  // boxes that are one thing, as a verse and its reference (v0.55): moved,
+  // selected and deleted together
+  group?: string;
   // style (v0.35), for the whole box
   bold?: boolean;
   italic?: boolean;

@@ -12,12 +12,15 @@ import { Provider, PROVIDER_LABELS, PROVIDERS, fetchPassage, providerProblem } f
 import { formatPassage } from "./format";
 import { bibleConfig, bibleFormatOpts, providerTranslation } from "./modal";
 import { refMarkdown } from "./logos";
+import type { VerseHook } from "../suggest";
 import type InkPagesPlugin from "../main";
 
 type Item =
   | { kind: "book"; book: Book }
   | { kind: "insert"; provider: Provider; ref: BibleRef }
-  | { kind: "link"; ref: BibleRef };
+  | { kind: "link"; provider: Provider; ref: BibleRef };
+// a choice made in a notebook's text box (a book just completes the name)
+export type VerseChoice = Exclude<Item, { kind: "book" }>;
 
 // The end of the line before the cursor: an optional "1 " / "I " / "First ",
 // a book (with "of", dots: "Song of Songs", "Matt."), and chapter:verses.
@@ -39,75 +42,98 @@ export function inNoGoZone(before: string, cursorLine: number, sections?: { type
   return false;
 }
 
+// The translations to offer: the default first; then those that work now
+// (keys set); WEB always.
+function providersFor(plugin: InkPagesPlugin): Provider[] {
+  const cfg = bibleConfig(plugin);
+  const list: Provider[] = [];
+  const add = (p: Provider) => {
+    if (!list.includes(p) && !providerProblem(p, cfg)) list.push(p);
+  };
+  add(plugin.settings.bibleDefault as Provider);
+  PROVIDERS.forEach(add);
+  return list;
+}
+// Is a reference being typed at the end of `before`? Where it starts (the
+// trigger prefix included), and its text. `ok`: may it be one here?
+function refAtEnd(plugin: InkPagesPlugin, before: string, ok: (upTo: string) => boolean): { start: number; query: string } | null {
+  if (!plugin.settings.bibleEnabled) return null;
+  const m = TRAIL.exec(before);
+  if (!m) return null;
+  const query = m[1];
+  const at = m.index + m[0].indexOf(query);
+  const pre = before.slice(0, at);
+  if (!ok(pre)) return null;
+  const prefix = triggerPrefix(plugin);
+  if (prefix && !pre.endsWith(prefix)) return null;
+  const a = analyze(query);
+  if (!a) return null;
+  // Book names alone ("Mark", "job", "Acts", "James") are everyday words:
+  // without a trigger prefix, only a book *and a chapter* is a reference,
+  // so Enter after a plain word is never taken over.
+  if (a.mode === "book" && !prefix) return null;
+  return { start: at - prefix.length, query };
+}
+const triggerPrefix = (plugin: InkPagesPlugin) => (plugin.settings.bibleTriggerPrefix || "").trim();
+function choicesFor(plugin: InkPagesPlugin, query: string, links: boolean): Item[] {
+  const a = analyze(query);
+  if (!a) return [];
+  if (a.mode === "book") return a.matches.map((book) => ({ kind: "book", book }));
+  const ps = providersFor(plugin);
+  const items: Item[] = ps.map((provider) => ({ kind: "insert", provider, ref: a.ref }));
+  if (links && bibleFormatOpts(plugin).logosLinks) items.push({ kind: "link", provider: ps[0], ref: a.ref });
+  return items;
+}
+function wordsFor(item: Item): { title: string; note: string } {
+  if (item.kind === "book") {
+    const many = item.book.chapters > 1;
+    return { title: item.book.name, note: `${item.book.chapters} chapter${many ? "s" : ""} · then type ${many ? "chapter:verse" : "the verse"}` };
+  }
+  if (item.kind === "link") return { title: `Link ${item.ref.human}`, note: "Just the reference; a tap opens it in Logos" };
+  return { title: `Insert ${item.ref.human}`, note: PROVIDER_LABELS[item.provider] };
+}
+
+// The same suggestions in a notebook's text boxes and table cells (v0.55).
+// `links`: can a link be put there?
+export function verseHook(plugin: InkPagesPlugin, put: (typed: string, nth: number, it: VerseChoice) => void, links: boolean): VerseHook {
+  return (before) => {
+    const line = before.lastIndexOf("\n") + 1;
+    const q = refAtEnd(plugin, before.slice(line), (pre) => !inNoGoZone(pre, 0));
+    if (!q) return null;
+    const start = line + q.start;
+    const typed = before.slice(start);
+    const items = choicesFor(plugin, q.query, links).map((it) => {
+      const { title, note } = wordsFor(it);
+      if (it.kind === "book") return { label: title, detail: note, insert: triggerPrefix(plugin) + it.book.name + " " };
+      const nth = before.slice(0, start).split(typed).length - 1;
+      return { label: title, detail: note, insert: typed, run: () => put(typed, nth, it) };
+    });
+    // the name is there already: nothing to complete
+    if (items.length === 1 && items[0].insert.trim().toLowerCase() === typed.trim().toLowerCase() && !("run" in items[0])) return null;
+    return { start, items };
+  };
+}
+
 export class BibleSuggest extends EditorSuggest<Item> {
   constructor(private plugin: InkPagesPlugin) {
     super(plugin.app);
   }
 
-  // The default first; then those that work now (keys set); WEB always.
-  private providers(): Provider[] {
-    const s = this.plugin.settings;
-    const cfg = bibleConfig(this.plugin);
-    const list: Provider[] = [];
-    const add = (p: Provider) => {
-      if (!list.includes(p) && !providerProblem(p, cfg)) list.push(p);
-    };
-    add(s.bibleDefault as Provider);
-    PROVIDERS.forEach(add);
-    return list;
-  }
-
   onTrigger(cursor: EditorPosition, editor: Editor, file: TFile | null): EditorSuggestTriggerInfo | null {
-    if (!this.plugin.settings.bibleEnabled) return null;
-    const before = editor.getLine(cursor.line).slice(0, cursor.ch);
-    const m = TRAIL.exec(before);
-    if (!m) return null;
-    const candidate = m[1];
-    const startCh = m.index + m[0].indexOf(candidate);
     const sections = file ? this.app.metadataCache.getFileCache(file)?.sections : undefined;
-    if (inNoGoZone(before.slice(0, startCh), cursor.line, sections)) return null;
-
-    const prefix = (this.plugin.settings.bibleTriggerPrefix || "").trim();
-    const pre = before.slice(0, startCh);
-    if (prefix && !pre.endsWith(prefix)) return null;
-
-    const a = analyze(candidate);
-    if (!a) return null;
-    // Book names alone ("Mark", "job", "Acts", "James") are everyday words:
-    // without a trigger prefix, only a book *and a chapter* is a reference,
-    // so Enter after a plain word is never taken over.
-    if (a.mode === "book" && !prefix) return null;
-    return {
-      start: { line: cursor.line, ch: prefix ? startCh - prefix.length : startCh },
-      end: cursor,
-      query: candidate,
-    };
+    const q = refAtEnd(this.plugin, editor.getLine(cursor.line).slice(0, cursor.ch), (pre) => !inNoGoZone(pre, cursor.line, sections));
+    return q && { start: { line: cursor.line, ch: q.start }, end: cursor, query: q.query };
   }
 
   getSuggestions(context: EditorSuggestContext): Item[] {
-    const a = analyze(context.query);
-    if (!a) return [];
-    if (a.mode === "book") return a.matches.map((book) => ({ kind: "book", book }));
-    const items: Item[] = this.providers().map((provider) => ({ kind: "insert", provider, ref: a.ref }));
-    if (bibleFormatOpts(this.plugin).logosLinks) items.push({ kind: "link", ref: a.ref });
-    return items;
+    return choicesFor(this.plugin, context.query, true);
   }
 
   renderSuggestion(item: Item, el: HTMLElement): void {
+    const { title, note } = wordsFor(item);
     el.addClass("ip-bible-sugg");
-    if (item.kind === "book") {
-      el.createDiv({ cls: "ip-bible-title", text: item.book.name });
-      el.createDiv({
-        cls: "ip-bible-note",
-        text: `${item.book.chapters} chapter${item.book.chapters > 1 ? "s" : ""} · then type ${item.book.chapters > 1 ? "chapter:verse" : "the verse"}`,
-      });
-    } else if (item.kind === "link") {
-      el.createDiv({ cls: "ip-bible-title", text: `Link ${item.ref.human}` });
-      el.createDiv({ cls: "ip-bible-note", text: "Just the reference; a tap opens it in Logos" });
-    } else {
-      el.createDiv({ cls: "ip-bible-title", text: `Insert ${item.ref.human}` });
-      el.createDiv({ cls: "ip-bible-note", text: PROVIDER_LABELS[item.provider] });
-    }
+    el.createDiv({ cls: "ip-bible-title", text: title });
+    el.createDiv({ cls: "ip-bible-note", text: note });
   }
 
   selectSuggestion(item: Item): void {
@@ -115,12 +141,11 @@ export class BibleSuggest extends EditorSuggest<Item> {
     if (!ctx) return;
     const editor = ctx.editor;
     if (item.kind === "book") {
-      const prefix = (this.plugin.settings.bibleTriggerPrefix || "").trim();
-      editor.replaceRange(prefix + item.book.name + " ", ctx.start, ctx.end);
+      editor.replaceRange(triggerPrefix(this.plugin) + item.book.name + " ", ctx.start, ctx.end);
       return;
     }
     if (item.kind === "link") {
-      const text = refMarkdown(item.ref, providerTranslation(this.plugin, this.providers()[0]));
+      const text = refMarkdown(item.ref, providerTranslation(this.plugin, item.provider));
       placePassage(editor, ctx.start, ctx.end, text, true);
       return;
     }
