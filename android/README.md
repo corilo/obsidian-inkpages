@@ -2,7 +2,7 @@
 
 Instant pen ink for InkPages notebooks on BOOX e-ink tablets.
 
-**[Download InkPages Pen 0.6.7 (APK, 21 MB)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)** ·
+**[Download InkPages Pen 0.6.8 (APK, 21 MB)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.8.apk)** ·
 [how to install](#install)
 
 Obsidian runs inside a WebView, so the pen reaches InkPages 30–70 ms late and
@@ -28,7 +28,7 @@ only from apps on the same tablet.
 
 ## Install
 
-1. On the tablet, [download the APK](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)
+1. On the tablet, [download the APK](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.8.apk)
    and tap it. If Android asks, allow installing apps from your browser.
 2. Let it show on top of other apps. On a BOOX, do this in the BOOX's own
    Settings: find **InkPages Pen** among the apps there and turn on displaying

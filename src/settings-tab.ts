@@ -944,7 +944,7 @@ export class InkPagesSettingTab extends PluginSettingTab {
       r
         ? `InkPages Pen ${r.version ?? ""} is running` +
             (r.cal ? ` (screen offset ${r.cal[0]}, ${r.cal[1]} px).` : ".") +
-            (r.button ? ` Pen button: ${r.button}.` : "") +
+            (r.pen ? ` Pen: ${r.pen}.` : r.button ? ` Pen button: ${r.button}.` : "") +
             " Open a notebook and write."
         : `No answer from the InkPages Pen app (${h.lastError || "not running"}). ` +
             "Not installed yet? Tap Download, above. If it is, open the app once; if it is open, restart Obsidian.",
