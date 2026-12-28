@@ -15,7 +15,7 @@ import { STUDY_CHOICES, TEMPLATE_LABELS, TEMPLATE_ORDER } from "./templates";
 import { studyTemplate } from "./bible/study";
 import { defaultPresets } from "./presets";
 import { errText } from "./util";
-import { helperSupported } from "./penhelper";
+import { helperSupported, PEN_APP_PAGE } from "./penhelper";
 import { testRecognizer } from "./recognize";
 
 interface Row {
@@ -245,6 +245,8 @@ export class InkPagesSettingTab extends PluginSettingTab {
               .addButton((b) => b.setButtonText("♥ Sponsor").onClick(() => window.open("https://github.com/sponsors/corilo")))
               .addButton((b) => b.setButtonText("♥ PayPal").onClick(() => window.open("https://paypal.me/YuriCorilo"))),
         },
+        // (on Android, until the app has answered once)
+        this.getPenApp(() => helperSupported() && !this.plugin.penAppFound),
         {
           name: "Battery saver",
           desc:
@@ -255,6 +257,17 @@ export class InkPagesSettingTab extends PluginSettingTab {
           make: (s) => s.addToggle((t) => t.setValue(this.plugin.batterySaver).onChange((v) => this.plugin.setBatterySaver(v))),
         },
       ],
+    };
+  }
+  private getPenApp(when?: () => boolean): Row {
+    return {
+      name: "Get the InkPages Pen app for BOOX",
+      desc:
+        "Free companion app for BOOX tablets: ink with no lag, and the pen's side button. Opens the download and the " +
+        "steps to install it; do this on the tablet.",
+      aliases: ["apk", "download", "install", "companion", "helper", "android", "onyx", "instant ink"],
+      make: (s) => s.addButton((b) => b.setButtonText("Download").onClick(() => window.open(PEN_APP_PAGE))),
+      when,
     };
   }
   private pages(): Page[] {
@@ -737,13 +750,20 @@ export class InkPagesSettingTab extends PluginSettingTab {
 
   private instantInk(): Page {
     const st = this.st;
+    // on other devices: just where to get the app for the tablet
+    if (!helperSupported())
+      return {
+        name: "Instant ink on BOOX",
+        desc: "Get the InkPages Pen app for a BOOX tablet",
+        groups: [{ rows: [this.getPenApp()] }],
+      };
     return {
       name: "Instant ink on BOOX",
       desc: "The InkPages Pen app: how its quick line looks and behaves",
-      when: () => helperSupported(),
       groups: [
         {
           rows: [
+            this.getPenApp(),
             {
               name: "Instant ink with the InkPages Pen app",
               desc:
@@ -927,7 +947,7 @@ export class InkPagesSettingTab extends PluginSettingTab {
             (r.button ? ` Pen button: ${r.button}.` : "") +
             " Open a notebook and write."
         : `No answer from the InkPages Pen app (${h.lastError || "not running"}). ` +
-            "Open the app once on the tablet; if it is open, restart Obsidian.",
+            "Not installed yet? Tap Download, above. If it is, open the app once; if it is open, restart Obsidian.",
       10000
     );
   }

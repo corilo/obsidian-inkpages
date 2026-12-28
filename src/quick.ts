@@ -117,7 +117,7 @@ export class QuickPanel {
     if (helperSupported())
       battery.push({
         name: "Instant ink (InkPages Pen app)",
-        note: "Keeps in touch with the app while you write",
+        note: pl.penHelper && !pl.penHelper.connected ? "The app isn't answering. Get it in all settings, below" : "Keeps in touch with the app while you write",
         get: () => st.penHelper !== "off",
         set: (on) => {
           st.penHelper = on ? "on" : "off";

@@ -72,8 +72,13 @@ All taken in the Obsidian desktop app, with the plugin as it is in this reposito
 | <img src="docs/img/obsidian-link-suggest.webp" alt="Typing [[Pho in a text box on the page shows Obsidian notes to link" width="400"> | <img src="docs/img/obsidian-page-switcher.webp" alt="The Go to a notebook page switcher listing notebook pages by title" width="400"> |
 | **`[[` and `#` suggestions** while typing on the page | **Go to a notebook page…**: every titled page |
 
-**Get it:** [InkPages in Obsidian's community plugins](https://community.obsidian.md/plugins/inkpages)
-([how to install](#install)) and, on BOOX, the [InkPages Pen app](android/README.md).
+**Get it**
+
+- **The plugin:** [InkPages in Obsidian's community plugins](https://community.obsidian.md/plugins/inkpages)
+  ([how to install](#install)).
+- **For BOOX tablets, the InkPages Pen app:**
+  **[download InkPages Pen 0.6.7 (APK)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)**
+  ([how to install](#on-a-boox-the-inkpages-pen-app)). Free; ink with no lag.
 
 📖 **Guide:** [corilo.github.io/obsidian-inkpages](https://corilo.github.io/obsidian-inkpages/)
 
@@ -89,6 +94,7 @@ All taken in the Obsidian desktop app, with the plugin as it is in this reposito
 - [How notebooks live in your vault](#how-notebooks-live-in-your-vault)
   - [PDF notebooks: one folder each (v0.36)](#pdf-notebooks-one-folder-each-v036)
 - [Install](#install)
+  - [On a BOOX: the InkPages Pen app](#on-a-boox-the-inkpages-pen-app)
   - [Install by hand](#install-by-hand)
 - [Network use and privacy](#network-use-and-privacy)
 - [Use](#use)
@@ -372,8 +378,27 @@ that has Obsidian and click **Add to Obsidian**. Obsidian opens at InkPages:
 - **Start writing:** tap the pencil icon (*InkPages*) in Obsidian's ribbon,
   or see [Make a notebook or import a PDF](#make-a-notebook-or-import-a-pdf).
 - **On a BOOX:** also install the free
-  [InkPages Pen app](#instant-ink-on-boox-inkpages-pen-app) for ink without lag.
+  [InkPages Pen app](#on-a-boox-the-inkpages-pen-app) for ink without lag.
 - **Updates:** **Settings → Community plugins → Check for updates**.
+
+### On a BOOX: the InkPages Pen app
+
+A small free companion app that draws your ink with no lag. On the tablet:
+
+1. **[Download InkPages Pen 0.6.7 (APK, 21 MB)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)**
+   and tap the file to install it. If Android asks, allow installing apps from
+   your browser.
+2. Let it show on top of other apps. **On a BOOX, do this in the BOOX's own
+   Settings**: find **InkPages Pen** among the apps there and turn on displaying
+   over other apps. The Android screen that the app's button opens may not let
+   you switch it on. (If Android says *restricted setting*: App info → ⋮ →
+   **Allow restricted settings**.) Then open **InkPages Pen**: it should say
+   *Permission: granted* and *Running: yes*.
+3. In Obsidian: **Settings → InkPages → Instant ink on BOOX → Test**.
+
+The same link is in the plugin (v0.55): **Settings → InkPages → Get the InkPages
+Pen app for BOOX**, or the command *Get the pen app for BOOX tablets*. How it works:
+[Instant ink on BOOX](#instant-ink-on-boox-inkpages-pen-app).
 
 ### Install by hand
 
@@ -1473,6 +1498,10 @@ screen shows what it is using.
   page. The toolbar keeps its size at any zoom and stays on screen. Moving and
   resizing a text or a picture can now be undone.
 - The selection bar takes two rows on a phone, so all of it can be reached.
+- **The InkPages Pen app for BOOX is easier to find**: a **Download** button in
+  Settings → InkPages, a command (*Get the pen app for BOOX tablets*), and its
+  own place under [Install](#on-a-boox-the-inkpages-pen-app). The steps now say
+  to allow it to show on top in the BOOX's own Settings.
 
 ### Changes in v0.54.0 (verse on the study page)
 

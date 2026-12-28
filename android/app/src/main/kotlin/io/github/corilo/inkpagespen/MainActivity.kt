@@ -72,6 +72,7 @@ class MainActivity : Activity() {
                     "• Open a notebook and write: the stroke appears instantly; InkPages' finished stroke replaces it when you lift the pen.\n" +
                     "• Menus, toolbars, dialogs, other tools (eraser, lasso, text) and other apps are never drawn on.\n" +
                     "• The first few strokes teach it exactly where Obsidian sits on the screen.\n\n" +
+                    "If the button above doesn't let you allow “Display over other apps”: do it in the BOOX's own Settings. Find InkPages Pen among the apps there and turn on displaying over other apps.\n\n" +
                     "If the permission switch is greyed out (“restricted setting”): open this app's App info, tap ⋮ (top right) → “Allow restricted settings”, then try again.\n\n" +
                     "Based on Boox Rapid Draw by Sergey Lappo (MIT licence).",
                 16f

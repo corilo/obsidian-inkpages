@@ -1,6 +1,6 @@
 import { InkPagesSettingTab } from "./settings-tab";
 import { deviceGet, deviceSet, internals } from "./internals";
-import { PenHelper, helperSupported, HelperLook } from "./penhelper";
+import { PenHelper, helperSupported, HelperLook, PEN_APP_PAGE } from "./penhelper";
 import { registerInkEmbeds, inkEmbedPostProcessor } from "./embed";
 import { insertNotePage } from "./notepage";
 import { NotebookPageSwitcher } from "./switcher";
@@ -252,6 +252,10 @@ export default class InkPagesPlugin extends Plugin {
   dicts!: OfflineDicts;
   dictUrl = WORDNET_URL; // where the English offline dictionary comes from
 
+  // Has the InkPages Pen app ever answered on this device?
+  get penAppFound(): boolean {
+    return deviceGet(this.app, "inkpages-pen-app") === true;
+  }
   // Start/stop the link to the InkPages Pen app (BOOX, Android only). It
   // follows whichever InkPages notebook is the active tab.
   syncPenHelper() {
@@ -264,6 +268,9 @@ export default class InkPagesPlugin extends Plugin {
         undefined,
         (list) => active()?.appErases(list) ?? []
       );
+      this.penHelper.onFound = () => {
+        if (!this.penAppFound) deviceSet(this.app, "inkpages-pen-app", true);
+      };
       this.penHelper.start();
     } else if (!want && this.penHelper) {
       this.penHelper.stop();
@@ -425,6 +432,13 @@ export default class InkPagesPlugin extends Plugin {
       id: "device-check",
       name: "Device check (pen, refresh, pen button)",
       callback: () => this.openDeviceCheck(),
+    });
+
+    // the companion app for BOOX: its download and how to install it
+    this.addCommand({
+      id: "get-pen-app",
+      name: "Get the pen app for BOOX tablets (instant ink)",
+      callback: () => void window.open(PEN_APP_PAGE),
     });
 
     // Which ways of saving a file work on this device (BOOX: exports came out
