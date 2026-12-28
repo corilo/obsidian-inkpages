@@ -48,7 +48,19 @@ export interface BibleInsert {
   text: string;
   links: RefLink[];
   linkOnly: boolean;
+  plain?: string; // all of it as text, reference included (inside other text)
   study?: Study; // the passage itself (for a study: maybe without its text)
+}
+
+// A passage for a notebook page: the reference as links, the text without it
+// (or the reference in the text, when it isn't to be a link).
+export function passageInsert(ref: BibleRef, res: PassageResult, opts: BibleFormatOpts): BibleInsert {
+  const plain = formatPassagePlain(ref, res, opts);
+  if (!opts.logosLinks || !opts.includeRef) return { text: plain, plain, links: [], linkOnly: false };
+  const links = refLinks(ref, res.short);
+  // (the translation's name with it, unless the text ends in "(ESV)")
+  if (opts.includeTranslation && !res.credit) links.forEach((l) => (l.text += ` (${res.short})`));
+  return { text: formatPassagePlain(ref, res, { ...opts, includeRef: false, includeTranslation: false }), plain, links, linkOnly: false };
 }
 
 // Opens a modal to look up a passage; resolves with what to insert (or null if
@@ -323,14 +335,10 @@ export class BibleInsertModal extends Modal {
     if (mine !== this.seq) return null; // a newer request is on its way
     const opts = bibleFormatOpts(this.plugin);
     const text = this.plain ? formatPassagePlain(ref, res, opts) : formatPassage(ref, res, opts);
-    const insert: BibleInsert = { text, links: [], linkOnly: false, study: { ref, res, template: "versestudy" } };
-    if (this.plain && opts.logosLinks && opts.includeRef) {
-      // the reference goes in link boxes above the text, not in the text
-      insert.text = formatPassagePlain(ref, res, { ...opts, includeRef: false, includeTranslation: false });
-      insert.links = refLinks(ref, res.short);
-      // (the translation's name with it, unless the text ends in "(ESV)")
-      if (opts.includeTranslation && !res.credit) insert.links.forEach((l) => (l.text += ` (${res.short})`));
-    }
+    const insert: BibleInsert = {
+      ...(this.plain ? passageInsert(ref, res, opts) : { text, links: [], linkOnly: false }),
+      study: { ref, res, template: "versestudy" },
+    };
     this.shown = { key: this.key(ref), text, insert };
     // the preview shows the passage as it will read
     this.preview.empty();

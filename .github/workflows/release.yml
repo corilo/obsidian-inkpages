@@ -71,6 +71,7 @@ jobs:
         run: |
           if ! gh release view "$V" > /dev/null 2>&1; then
             awk -v v="$V" '/^##/{on = index($0, " in v" v " ") > 0; next} on' README.md > notes.md
+            printf '\n**On a BOOX tablet:** also get the free [InkPages Pen app](https://corilo.github.io/obsidian-inkpages/#install-pen) for ink with no lag.\n' >> notes.md
             gh release create "$V" --title "$V" --notes-file notes.md --target "$GITHUB_SHA"
           fi
           gh release upload "$V" main.js manifest.json styles.css --clobber

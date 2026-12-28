@@ -72,8 +72,13 @@ All taken in the Obsidian desktop app, with the plugin as it is in this reposito
 | <img src="docs/img/obsidian-link-suggest.webp" alt="Typing [[Pho in a text box on the page shows Obsidian notes to link" width="400"> | <img src="docs/img/obsidian-page-switcher.webp" alt="The Go to a notebook page switcher listing notebook pages by title" width="400"> |
 | **`[[` and `#` suggestions** while typing on the page | **Go to a notebook page…**: every titled page |
 
-**Get it:** [InkPages in Obsidian's community plugins](https://community.obsidian.md/plugins/inkpages)
-([how to install](#install)) and, on BOOX, the [InkPages Pen app](android/README.md).
+**Get it**
+
+- **The plugin:** [InkPages in Obsidian's community plugins](https://community.obsidian.md/plugins/inkpages)
+  ([how to install](#install)).
+- **For BOOX tablets, the InkPages Pen app:**
+  **[download InkPages Pen 0.6.7 (APK)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)**
+  ([how to install](#on-a-boox-the-inkpages-pen-app)). Free; ink with no lag.
 
 📖 **Guide:** [corilo.github.io/obsidian-inkpages](https://corilo.github.io/obsidian-inkpages/)
 
@@ -89,6 +94,7 @@ All taken in the Obsidian desktop app, with the plugin as it is in this reposito
 - [How notebooks live in your vault](#how-notebooks-live-in-your-vault)
   - [PDF notebooks: one folder each (v0.36)](#pdf-notebooks-one-folder-each-v036)
 - [Install](#install)
+  - [On a BOOX: the InkPages Pen app](#on-a-boox-the-inkpages-pen-app)
   - [Install by hand](#install-by-hand)
 - [Network use and privacy](#network-use-and-privacy)
 - [Use](#use)
@@ -372,8 +378,27 @@ that has Obsidian and click **Add to Obsidian**. Obsidian opens at InkPages:
 - **Start writing:** tap the pencil icon (*InkPages*) in Obsidian's ribbon,
   or see [Make a notebook or import a PDF](#make-a-notebook-or-import-a-pdf).
 - **On a BOOX:** also install the free
-  [InkPages Pen app](#instant-ink-on-boox-inkpages-pen-app) for ink without lag.
+  [InkPages Pen app](#on-a-boox-the-inkpages-pen-app) for ink without lag.
 - **Updates:** **Settings → Community plugins → Check for updates**.
+
+### On a BOOX: the InkPages Pen app
+
+A small free companion app that draws your ink with no lag. On the tablet:
+
+1. **[Download InkPages Pen 0.6.7 (APK, 21 MB)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)**
+   and tap the file to install it. If Android asks, allow installing apps from
+   your browser.
+2. Let it show on top of other apps. **On a BOOX, do this in the BOOX's own
+   Settings**: find **InkPages Pen** among the apps there and turn on displaying
+   over other apps. The Android screen that the app's button opens may not let
+   you switch it on. (If Android says *restricted setting*: App info → ⋮ →
+   **Allow restricted settings**.) Then open **InkPages Pen**: it should say
+   *Permission: granted* and *Running: yes*.
+3. In Obsidian: **Settings → InkPages → Instant ink on BOOX → Test**.
+
+The same link is in the plugin (v0.55): **Settings → InkPages → Get the InkPages
+Pen app for BOOX**, or the command *Get the pen app for BOOX tablets*. How it works:
+[Instant ink on BOOX](#instant-ink-on-boox-inkpages-pen-app).
 
 ### Install by hand
 
@@ -442,7 +467,7 @@ browser.
 
 ### Screen layout (BOOX Notes style)
 - **Left rail**: Pen · Mark (highlighter) · Shapes · Erase · Select (lasso) ·
-  Text · **Layers** (the badge shows which layer you're on when a page has
+  **Hand** (v0.55) · Text · **Layers** (the badge shows which layer you're on when a page has
   more than one) · **Ruler** | **Insert** · **Paper** (page template gallery) · **Pages** (thumbnails, outline, tags).
 - **Top strip**: your **pen presets**, undo / redo, Split, Export, **Quick**
   (battery saver and other switches at hand, v0.51).
@@ -768,6 +793,20 @@ browser.
   stretch only that way, the top circle to rotate (it clicks into 15° steps
   when you're close; the angle shows beside it). Delete / Duplicate / Done
   is on the selection bar.
+- A **tap** with Select (v0.55) picks what is under it: a text box, a link, a
+  picture, a table, or a word of handwriting. **Delete**, **Escape** and the
+  **arrow keys** (Shift: bigger steps) work on a selection.
+- **Hand** (v0.55) moves the page and the things on it:
+  - Drag an empty part of the page, or your handwriting, and the page moves
+    (with a pen or a mouse too).
+  - Drag a **text box, Bible verse, link, picture or table** and it moves. A
+    picture that fills the screen, such as a scanned page, has to be tapped
+    first, so you can still scroll over it.
+  - **Tap** something to select it: corners size it, the side bars set the width
+    of a text, and the bar has Edit, Open, Crop, Delete, Duplicate and so on,
+    whichever apply. Tap a selected text or table again to type in it.
+  - Tapped **handwriting** is selected a word at a time; then drag it.
+  - Tap an empty part of the page to let go.
 - **Clean shapes by hand**: with the pen, draw a rough line, box, circle,
   triangle or arrow (shaft, then the head without lifting) and hold the
   pen still for about half a second at the end. The clean shape appears;
@@ -993,10 +1032,17 @@ browser.
   your own keys). You can always just type instead.
 
 ### Text boxes
-- **Text** (left rail) → tap an empty spot to create a box and type. While the
-  Text tool is active, select a box to get its toolbar: **✥** drag to move,
+- **Text** (left rail) → tap an empty spot to create a box and type.
+- With the Text tool (v0.55): **tap** a text to type in it, right where you
+  tapped; **drag** it to move it (the one you're typing in moves by its edge);
+  tap beside it to stop typing, and tap again for a new box. A finger drag on
+  the page scrolls it, two fingers zoom.
+- The box you're typing in has a toolbar: **✥** drag to move,
   **A− / A+** font size, **B** bold, **I** italic, **Aa** style, **✕**
-  delete, and the corner dot resizes width.
+  delete, and the corner dot resizes width. It keeps its size at any zoom and
+  stays on screen.
+- To move, size or copy texts without typing in them, use the
+  [Hand](#shapes--selection).
 - **Deleting a text box** (v0.37.1): tap **✕** on its toolbar (fixed: it
   used to do nothing), or **Aa → Delete text box**, or rub it with the
   **eraser**. An empty box is tidied away when you make the next box, pick
@@ -1012,8 +1058,6 @@ browser.
   export.)
 - Boxes use the current colour; S/M/L set the text size when the Text tool is
   active. They render in the overview thumbnails and in the exported PDF.
-- (While the Text tool is active, finger pan/zoom is paused — switch to another
-  tool, or use the zoom buttons, to navigate.)
 
 ### Bible verses
 - Type a reference like `John 3:16` in **any markdown note**: a suggestion
@@ -1021,14 +1065,23 @@ browser.
   default first). Plain book names (*Mark*, *job*, *Acts*, *James*) never
   open suggestions, so Enter after an ordinary word is just Enter. Nothing
   is recognized inside code, `[[links]]`, web addresses or the frontmatter.
+- The same suggestions appear **on the page of a notebook** (v0.55), in text
+  boxes and table cells. A box with nothing but the reference becomes the verse
+  itself, with its link above it; inside other text the passage takes the place
+  of the reference.
 - Command **"InkPages: Insert Bible passage…"** opens a dialog (it starts
   from the selected text). It shows at once how it reads your reference
   (`→ Isaiah 53:5`) or what's wrong (`John has 21 chapters`), offers the
   books when the name could be several (`Jo 3:16` → tap John), has **✍** to
   handwrite the reference, and previews the passage as it will be inserted.
-  Enter previews; Enter again inserts. **Insert → Bible verse…** in a
-  notebook drops the passage into a **text box on the current page**, with
-  superscript verse numbers.
+  Enter previews; Enter again inserts.
+- In a notebook, that command and **Insert → Bible verse…** put the passage on
+  the **page you are looking at** (v0.55), in an empty place in sight, with
+  superscript verse numbers. It is held by the Hand: drag it where you want it,
+  then tap beside it, or just write on. The verse and its reference move, copy
+  and delete as one. A long passage is set smaller to fit; one that is longer
+  than a page isn't added: use a [verse study](#bible-verse-study-v052), which
+  spreads it over several pages.
 - References: ranges (`Rom 8:28-30`), across chapters (`John 3:16-4:2`),
   whole chapters (`Ps 23`, `John 3-4`), lists (`John 3:16, 18; 4:1`),
   one-chapter books (`Jude 3`), `8.28` and `3 v16`, abbreviations with or
@@ -1425,6 +1478,30 @@ Settings → InkPages → *Instant ink on BOOX*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.55.0 (Hand tool, Bible verses on the page)
+
+- **Hand**, a new tool in the left rail: drag the page to move it; drag a text
+  box, Bible verse, link, picture or table to move that; tap to select, tap a
+  selected text again to edit it. A tap on handwriting selects the word. See
+  [Shapes & selection](#shapes--selection).
+- **Bible verses go where you are looking.** With continuous scrolling, or two
+  pages side by side, an inserted verse could land far below its page, out of
+  sight. It now goes on the page in view, in an empty place, inside the margins,
+  and so do links, pictures, tables and date stamps. The verse and its reference
+  are one thing to move. The command *Insert Bible passage…* puts it on the page
+  too (it used to copy it to the clipboard).
+- **Bible references while typing on the page**: `John 3:16` in a text box or a
+  table cell offers the passage, as in your notes.
+- **The Text tool is calmer.** Tap a text to type where you tapped, drag it to
+  move it, tap beside it to finish (no new box each time). A finger scrolls the
+  page. The toolbar keeps its size at any zoom and stays on screen. Moving and
+  resizing a text or a picture can now be undone.
+- The selection bar takes two rows on a phone, so all of it can be reached.
+- **The InkPages Pen app for BOOX is easier to find**: a **Download** button in
+  Settings → InkPages, a command (*Get the pen app for BOOX tablets*), and its
+  own place under [Install](#on-a-boox-the-inkpages-pen-app). The steps now say
+  to allow it to show on top in the BOOX's own Settings.
 
 ### Changes in v0.54.0 (verse on the study page)
 

@@ -18,6 +18,9 @@
 import { localRequest } from "./localhttp";
 import { Platform, requestUrl } from "obsidian";
 
+// Where to get the app: the guide's page for it, with the download and the
+// steps. (Not the .apk itself: its name changes with every version.)
+export const PEN_APP_PAGE = "https://corilo.github.io/obsidian-inkpages/#install-pen";
 export const HELPER_PORT = 47291;
 const REST_MS = 5000; // between messages when there is nothing to draw
 const BASE = `http://127.0.0.1:${HELPER_PORT}`;
@@ -146,6 +149,7 @@ export class PenHelper {
   private pendingDown: { x: number; y: number; t: number } | null = null;
   reply: HelperReply | null = null;
   lastError = "";
+  onFound: (() => void) | null = null; // the first answer
 
   constructor(
     // the state to send, or null when nothing of ours is on screen
@@ -176,7 +180,7 @@ export class PenHelper {
     return this.drawing && Array.isArray(a) ? a : null;
   }
   get connected(): boolean {
-    return performance.now() - this.lastOkAt < (this.resting ? REST_MS + 2000 : 3000);
+    return this.lastOkAt > 0 && performance.now() - this.lastOkAt < (this.resting ? REST_MS + 2000 : 3000);
   }
 
   start() {
@@ -254,6 +258,7 @@ export class PenHelper {
           const r = await t("/state", body);
           this.transport = t;
           this.reply = r;
+          if (!this.lastOkAt) this.onFound?.();
           this.lastOkAt = performance.now();
           this.takeErases(r);
           this.failures = 0;

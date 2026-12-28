@@ -89,3 +89,19 @@ export function deviceSet(app: App, key: string, value: unknown) {
     /* storage full: only a preference */
   }
 }
+
+// The caret position at a point on the screen (Chromium's and Safari's own
+// name for it, and the standard one)
+export function caretFromPoint(doc: Document, x: number, y: number): Range | null {
+  const d = doc as unknown as {
+    caretRangeFromPoint?(x: number, y: number): Range | null;
+    caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null;
+  };
+  if (d.caretRangeFromPoint) return d.caretRangeFromPoint(x, y);
+  const p = d.caretPositionFromPoint?.(x, y);
+  if (!p) return null;
+  const r = doc.createRange();
+  r.setStart(p.offsetNode, p.offset);
+  r.collapse(true);
+  return r;
+}

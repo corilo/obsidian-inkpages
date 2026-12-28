@@ -63,7 +63,8 @@ import {
 import { Obj, copyOf, errText, insist, isObj, plain, withTimeout } from "./util";
 import { drawPageImage } from "./pagedraw";
 import { typedValue, obsidianPropType, propText } from "./props";
-import { attachSuggest } from "./suggest";
+import { attachSuggest, placeCaret, caretAt, VerseHook } from "./suggest";
+import { PageObj, ObjLook, isTable, lookOf, setLook, scaleLook, freeSpot, wordAround } from "./hand";
 import { askSend, dailyNotePath, ensureNote, appendToNote, sendBlock } from "./send";
 import {
   buildIndexBlock,
@@ -119,7 +120,7 @@ import { settle } from "./savefile";
 import { getThumb, putThumb, pruneThumbs, fingerprint } from "./thumbstore";
 import { CropModal, cropOf, recropBox } from "./crop-modal";
 import { recognizeStrokes, writingStrokes, strokesSig as ocrSig, pageOcrStale, pageHasWriting, OcrResultModal } from "./ocr";
-import { newTable, renderTableEl, TableSizeModal, TableHost, paperOf } from "./tables";
+import { newTable, renderTableEl, TableSizeModal, TableHost, paperOf, padOf } from "./tables";
 import {
   Ruler,
   Edge,
@@ -150,7 +151,10 @@ import {
   tidyLayers,
 } from "./layers";
 import { HelperState, Box, boxOf, clip, roundBox, HELPER_SHADES, helperLookOf, wallOf, AppErase } from "./penhelper";
-import { bibleFormatOpts, openBibleInsert, openBibleStudy } from "./bible/modal";
+import { BibleInsert, bibleConfig, bibleFormatOpts, openBibleInsert, openBibleStudy, passageInsert, providerTranslation } from "./bible/modal";
+import { VerseChoice, verseHook } from "./bible/suggest";
+import { fetchPassage } from "./bible/providers";
+import { refLinks } from "./bible/logos";
 import { coveredBottom, coveredTop } from "./phone";
 import { fillStudySheet, studyBefore, studyEnd, studyPages } from "./bible/study";
 import type InkPagesPlugin from "./main";
@@ -165,7 +169,7 @@ export interface ViewSpot {
   id: string;
 }
 
-type EditorTool = Tool | "shape" | "select" | "text";
+type EditorTool = Tool | "shape" | "select" | "text" | "hand";
 
 interface UndoCmd {
   page: Page;
@@ -202,6 +206,7 @@ interface TransformState {
   snapshot: number[][][];
   // selected text boxes as they were (w/h = their measured size on the page)
   texts: { x: number; y: number; w: number; size: number; bw: number; bh: number }[];
+  objs: ObjLook[]; // pictures and tables (Hand tool)
   startDist?: number;
   startAng?: number;
 }
@@ -219,8 +224,9 @@ function touchSizes() {
 const COMPACT_W = 560;
 // Lower than this on a phone: no tags row, smaller bars.
 const LOW_H = 420;
+const TOO_LONG = "This passage is longer than a page. Insert → Bible verse study… spreads a long one over several pages.";
 // The rail's buttons that go under "More" when there is no room, first to last.
-const RAIL_LAST = ["Ruler", "Paper", "Layers", "Shapes", "Text", "Pages", "Insert", "Select", "Mark"];
+const RAIL_LAST = ["Ruler", "Paper", "Layers", "Shapes", "Text", "Pages", "Insert", "Hand", "Select", "Mark"];
 // selection / lasso chrome: black, not blue (blue is a light grey on e-ink)
 const CHROME = "#111111";
 
@@ -444,6 +450,8 @@ export class InkPagesView extends TextFileView {
   private selection: Stroke[] = [];
   // text boxes picked up by the lasso (they move / resize / delete with it)
   private selTexts: TextBox[] = [];
+  // pictures and tables picked up by the Hand tool (v0.55)
+  private selObjs: PageObj[] = [];
   private textEls = new WeakMap<TextBox, HTMLElement>();
   private textMade = new WeakMap<TextBox, UndoCmd>(); // undo step that added the box
   private lasso: number[][] | null = null;
@@ -548,6 +556,7 @@ export class InkPagesView extends TextFileView {
     this.redoStack = [];
     this.selection = [];
     this.selTexts = [];
+    this.selObjs = [];
     if (clear || this.current >= this.nb.pages.length || this.current < 0)
       this.current = 0;
     // another notebook: back to the page it was last on (a link's #page wins,
@@ -587,6 +596,7 @@ export class InkPagesView extends TextFileView {
     this.redoStack = [];
     this.selection = [];
     this.selTexts = [];
+    this.selObjs = [];
   }
   // Something changed. Saving serializes the whole notebook, which is slow on
   // big notebooks, so it never happens while you're writing: it waits until
@@ -1887,6 +1897,7 @@ export class InkPagesView extends TextFileView {
     }, "eraser");
     er.createDiv({ cls: "ip-sidebtn-dot" });
     this.sideBtn(side, "lasso", "Select", () => this.setTool("select"), "select");
+    this.sideBtn(side, "hand", "Hand", () => this.setTool("hand"), "hand");
     this.sideBtn(side, "type", "Text", () => this.setTool("text"), "text");
     this.layersBtn = this.sideBtn(side, "layers", "Layers", () => this.toggleLayers());
     this.rulerBtn = this.sideBtn(side, "ruler", "Ruler", () => this.toggleRuler());
@@ -1933,7 +1944,7 @@ export class InkPagesView extends TextFileView {
         .setIcon("type")
         .onClick(() => {
           this.setTool("text");
-          new Notice("Text tool on — tap the page to add a text box.");
+          new Notice("Text tool on: tap the page to write there, tap a text to change it, drag it to move it.");
         })
     );
     menu.addItem((i) =>
@@ -1991,7 +2002,7 @@ export class InkPagesView extends TextFileView {
   }
 
   private updateToolButtons() {
-    for (const t of ["pen", "highlighter", "eraser", "shape", "select", "text"])
+    for (const t of ["pen", "highlighter", "eraser", "shape", "select", "hand", "text"])
       this.toolButtons[t]?.toggleClass("ip-active", this.tool === t);
     this.markRailMore();
     const eb = this.toolButtons["eraser"];
@@ -2019,8 +2030,15 @@ export class InkPagesView extends TextFileView {
     }
     this.renderPresets();
   }
-  private setTool(t: EditorTool) {
+  // The tool to go back to once the thing just added is in its place, or the
+  // text opened for editing is done (null: stay with this one).
+  private toolBack: EditorTool | null = null;
+  // the pen came down outside it: back to writing, but a mere tap is no dot
+  private tapEnds = false;
+  private setTool(t: EditorTool, back: EditorTool | null = null) {
+    if (t !== "text" && this.tool === "text") this.endTyping();
     if (t !== "text" && this.tool === "text") this.sweepEmptyTexts();
+    this.toolBack = back === t ? null : back;
     this.tool = t;
     if (t !== "pen" && t !== "highlighter") this.closePresetPop();
     this.clearSelection();
@@ -2036,9 +2054,7 @@ export class InkPagesView extends TextFileView {
           .setChecked(this.tool === "shape" && this.shape === k)
           .onClick(() => {
             this.shape = k;
-            this.tool = "shape";
-            this.clearSelection();
-            this.updateToolButtons();
+            this.setTool("shape");
           })
       );
     menu.showAtMouseEvent(evt);
@@ -2375,6 +2391,7 @@ export class InkPagesView extends TextFileView {
     if (this.strokeRect && this.liveCanvas)
       this.strokeRect = this.liveCanvas.getBoundingClientRect();
     if (this.hasSel()) this.placeSelBar();
+    if (this.tool === "text") this.placeTextBar();
     if (this.wordBarEl) this.placeWordBar();
     // the fast layer is in screen space: anything on it is now misplaced
     this.fastClearNow();
@@ -3293,17 +3310,12 @@ export class InkPagesView extends TextFileView {
 
     const imageLayer = wrapper.createDiv({ cls: "ip-imglayer" });
     this.imageLayer = imageLayer;
-    this.renderImageLayer(p);
+    this.renderImageLayer(p, imageLayer);
 
     const textLayer = wrapper.createDiv({ cls: "ip-textlayer" });
     this.textLayer = textLayer;
-    textLayer.onpointerdown = (e) => {
-      if (this.tool !== "text") return;
-      if (e.target !== textLayer) return; // clicked a box, not empty space
-      const [x, y] = this.pageFromClient(e.clientX, e.clientY);
-      this.createTextBoxAt(x, y);
-    };
-    this.renderTextLayer(p);
+    this.listenToTextLayer(textLayer);
+    this.renderTextLayer(p, textLayer);
     this.updateTextLayerMode();
 
     this.clipLayer = wrapper.createDiv({ cls: "ip-cliplayer" });
@@ -4817,6 +4829,7 @@ export class InkPagesView extends TextFileView {
     if (e.pointerType === "touch") return this.touchMove(e);
     if (this.rulerDrag?.ids.includes(e.pointerId)) return this.rulerMove(e);
     if (e.pointerType === "pen") this.lastPenEv = e;
+    if (this.tool === "hand" && e.pointerType === "mouse" && this.activePointerId === null) this.handCursor(e);
     if (e.pointerType === "pen" && this.btnMode() === "toggle") {
       const held = this.penButtonHeld(e);
       if (held && !this.btnWasHeld) {
@@ -4869,7 +4882,7 @@ export class InkPagesView extends TextFileView {
       return "pen";
     }
     this.toggledFrom = this.tool;
-    if (this.tool === "select") this.clearSelection();
+    if (this.tool === "select" || this.tool === "hand") this.clearSelection();
     this.tool = "eraser";
     this.closePresetPop();
     this.updateToolButtons();
@@ -4938,7 +4951,7 @@ export class InkPagesView extends TextFileView {
   private startButtonErase() {
     if (this.btnErase || this.tool === "eraser") return;
     this.btnErase = { prev: this.tool };
-    if (this.tool === "select") this.clearSelection();
+    if (this.tool === "select" || this.tool === "hand") this.clearSelection();
     this.tool = "eraser";
     this.closePresetPop();
     this.updateToolButtons();
@@ -5079,6 +5092,7 @@ export class InkPagesView extends TextFileView {
 
   // ---- touch gestures -------------------------------------------------------
   private fingerDraws(): boolean {
+    if (this.tool === "hand" || this.tool === "text") return false; // it pans (and taps)
     return !this.plugin.settings.penOnly;
   }
   private computePinch() {
@@ -5108,14 +5122,19 @@ export class InkPagesView extends TextFileView {
         // abort an in-progress finger stroke in favour of the pinch
         this.cur = [];
         this.drawing = false;
-        this.clearLive();
+        this.handPress = null;
+        this.lasso = null;
+        if (this.moving || this.transform) this.handleSelectUp(0, 0); // (keeps it where it is)
+        else if (!this.hasSel()) this.clearLive();
         this.touchDrawId = null;
+        this.activePointerId = null;
+        this.strokeRect = null;
       }
       this.panPrev = null;
       this.gesturePrev = this.computePinch();
       return;
     }
-    if (this.fingerDraws()) {
+    if (this.fingerDraws() || (this.tool === "hand" && this.handTakes(e))) {
       this.touchDrawId = e.pointerId;
       this.penDown(e);
     } else {
@@ -5124,7 +5143,7 @@ export class InkPagesView extends TextFileView {
       this.scrollFromY = this.pan.y;
       if (this.wordSel) this.clearWordSel(true);
       const pg = this.slotAtClient(e.clientX, e.clientY);
-      if (pg && pg.page.kind === "pdf") {
+      if (pg && pg.page.kind === "pdf" && this.tool !== "text") {
         const [px, py] = this.toSlotPage(pg, e.clientX, e.clientY);
         this.armWordHold(px, py, e.clientX, e.clientY, true);
       }
@@ -5187,11 +5206,24 @@ export class InkPagesView extends TextFileView {
       const wasPan = !!this.panPrev;
       this.panPrev = null;
       this.gesturePrev = null;
+      if (wasPan && this.fingerTap(e)) return;
       if (wasPan && this.swipeTurn(e)) return;
       if (wasPan) this.settleScroll();
     } else {
       this.gesturePrev = this.computePinch();
     }
+  }
+
+  // A finger tap with the Hand or the Text tool (a drag pans the page).
+  private fingerTap(e: PointerEvent): boolean {
+    const sw = this.swipe;
+    if ((this.tool !== "hand" && this.tool !== "text") || !sw || !sw.ok || e.type === "pointercancel") return false;
+    if (Math.hypot(e.clientX - sw.x, e.clientY - sw.y) > 10 || performance.now() - sw.t > 700) return false;
+    this.swipe = null;
+    this.scrollFromY = null;
+    if (this.tool === "hand") this.handTap(...this.toPage(e));
+    else this.textTap(...this.toPage(e));
+    return true;
   }
 
   // A quick sideways one-finger flick turns the page, when the page fits the
@@ -5732,12 +5764,21 @@ export class InkPagesView extends TextFileView {
 
   private penDown(e: PointerEvent) {
     if (this.tool === "text") return;
+    this.tapEnds = false;
+    // something was just added while writing: the pen anywhere else writes on
+    if (this.tool === "hand" && this.toolBack && e.pointerType !== "touch" && !this.onSelection(...this.toPage(e))) {
+      const back = this.toolBack;
+      if (back === "pen" || back === "highlighter") {
+        this.setTool(back);
+        this.tapEnds = true;
+      }
+    }
     const live = this.liveCanvas;
     const p = this.pageRef;
     e.preventDefault();
     // (the lasso still works: it picks text boxes, which are on no layer,
     // and skips strokes on other layers by itself)
-    if (!this.areaPickOn && this.tool !== "select" && p.layers && p.layers.length > 1) {
+    if (!this.areaPickOn && this.tool !== "select" && this.tool !== "hand" && p.layers && p.layers.length > 1) {
       const l = this.activeLayer(p);
       if (l.locked || l.hidden) {
         new Notice(`"${l.name}" is ${l.locked ? "locked" : "hidden"}. Pick another layer, or ${l.locked ? "unlock" : "show"} it, in Layers.`);
@@ -5784,6 +5825,8 @@ export class InkPagesView extends TextFileView {
       this.drawShapeLive(x, y);
     } else if (this.tool === "select") {
       this.handleSelectDown(x, y);
+    } else if (this.tool === "hand") {
+      this.handDown(x, y, e);
     } else {
       this.drawing = true;
       this.cur = [];
@@ -5862,6 +5905,8 @@ export class InkPagesView extends TextFileView {
       }
     } else if (this.tool === "select") {
       this.handleSelectMove(x, y);
+    } else if (this.tool === "hand") {
+      this.handMove(x, y, e);
     } else {
       if (!this.drawing || this.snapShape) return; // a snapped shape stays put
       this.ingestSamples(e);
@@ -5916,6 +5961,8 @@ export class InkPagesView extends TextFileView {
       this.shapeEnd = null;
     } else if (this.tool === "select") {
       this.handleSelectUp(x, y);
+    } else if (this.tool === "hand") {
+      this.handUp(x, y);
     } else {
       this.finishFreeStroke(p);
     }
@@ -5933,6 +5980,7 @@ export class InkPagesView extends TextFileView {
     this.moving = false;
     this.lasso = null;
     this.transform = null;
+    this.handPress = null;
     this.touch.clear();
     this.touchDrawId = null;
     this.panPrev = null;
@@ -5943,8 +5991,11 @@ export class InkPagesView extends TextFileView {
     this.disarmHold();
     const shape = this.snapShape;
     this.snapShape = null;
-    if (!this.cur.length) {
+    const tap = this.tapEnds && this.cur.every((q) => Math.hypot(q[0] - this.cur[0][0], q[1] - this.cur[0][1]) < 8 / (this.scale || 1));
+    this.tapEnds = false;
+    if (!this.cur.length || tap) {
       this.cur = [];
+      if (tap) this.clearLive();
       return;
     }
     // Scribble to erase: a tight back-and-forth over existing ink deletes it
@@ -6086,7 +6137,7 @@ export class InkPagesView extends TextFileView {
 
   // ---- selection: lasso, move, resize, rotate -------------------------------
   private hasSel() {
-    return this.selection.length > 0 || this.selTexts.length > 0;
+    return this.selection.length > 0 || this.selTexts.length > 0 || this.selObjs.length > 0;
   }
   private selBBox(): [number, number, number, number] | null {
     if (!this.hasSel()) return null;
@@ -6101,8 +6152,8 @@ export class InkPagesView extends TextFileView {
         c = Math.max(c, pt[0]);
         d = Math.max(d, pt[1]);
       }
-    for (const tb of this.selTexts) {
-      const r = this.textRect(tb);
+    for (const o of [...this.selTexts, ...this.selObjs]) {
+      const r = "text" in o ? this.textRect(o) : this.objRect(o);
       a = Math.min(a, r[0]);
       b = Math.min(b, r[1]);
       c = Math.max(c, r[2]);
@@ -6121,6 +6172,34 @@ export class InkPagesView extends TextFileView {
     const h = on ? el.offsetHeight : tb.size * 1.32 * lines;
     return [tb.x, tb.y, tb.x + w, tb.y + h];
   }
+  // The same for a picture or a table.
+  private objEl(o: PageObj): HTMLElement | null {
+    const p = this.pageRef;
+    const layer = (p && this.slotOf(p)?.imageLayer) || this.imageLayer;
+    return layer?.querySelector<HTMLElement>(`${isTable(o) ? ".ip-tableobj" : ".ip-imgobj"}[data-id="${o.id}"]`) ?? null;
+  }
+  private objRect(o: PageObj): Rect {
+    if (!isTable(o)) return [o.x, o.y, o.x + o.w, o.y + o.h];
+    const el = this.objEl(o);
+    const w = o.cols.reduce((a, b) => a + b, 0);
+    return [o.x, o.y, o.x + w, o.y + (el?.offsetHeight || o.cells.length * (o.size * 1.3 + 2 * padOf(o)))];
+  }
+  private placeObjEl(o: PageObj) {
+    const el = this.objEl(o);
+    if (!el) return;
+    el.style.left = o.x + "px";
+    el.style.top = o.y + "px";
+    if (!isTable(o)) {
+      el.style.width = o.w + "px";
+      el.style.height = o.h + "px";
+      return;
+    }
+    el.style.fontSize = o.size + "px";
+    el.style.setProperty("--ip-tbl-pad", padOf(o) + "px");
+    el.querySelectorAll<HTMLElement>("col").forEach((c, i) => (c.style.width = o.cols[i] + "px"));
+    const tbl = el.querySelector<HTMLElement>(".ip-tbl");
+    if (tbl) tbl.style.width = o.cols.reduce((a, b) => a + b, 0) + "px";
+  }
   // Move the box on screen to match tb (during a drag, without re-rendering).
   private placeTextEl(tb: TextBox) {
     const el = this.textEls.get(tb);
@@ -6133,14 +6212,16 @@ export class InkPagesView extends TextFileView {
   }
   // Re-render the text boxes (and their tag markers) if p is on screen.
   private refreshTexts(p: Page) {
-    if (this.pageRef !== p) return;
     this.renderTextLayer(p);
+    if (this.pageRef !== p) return;
     this.renderClipLayer(p);
   }
   private handles() {
     const bb = this.selBBox();
     if (!bb) return null;
     const pad = SEL_PAD / this.scale;
+    // typed text, pictures and tables only: nothing to turn or squash
+    const ink = this.selection.length > 0;
     const x0 = bb[0] - pad,
       y0 = bb[1] - pad,
       x1 = bb[2] + pad,
@@ -6151,15 +6232,17 @@ export class InkPagesView extends TextFileView {
       tr: [x1, y0],
       br: [x1, y1],
       bl: [x0, y1],
-      rot: [(x0 + x1) / 2, y0 - ROT_OFF / this.scale],
+      ink,
+      rot: [(x0 + x1) / 2, ink ? y0 - ROT_OFF / this.scale : y0],
       // side midpoints stretch one way; left out when the box is too small
       // on screen to tell them from the corners
       t: [(x0 + x1) / 2, y0],
       r: [x1, (y0 + y1) / 2],
       b: [(x0 + x1) / 2, y1],
       l: [x0, (y0 + y1) / 2],
-      sidesX: (x1 - x0) * this.scale >= HANDLE * 7,
-      sidesY: (y1 - y0) * this.scale >= HANDLE * 7,
+      sidesX: ink && (x1 - x0) * this.scale >= HANDLE * 7,
+      // (left and right set the width of text)
+      sidesY: (ink || this.selTexts.some((t) => !t.link)) && !this.selObjs.length && (y1 - y0) * this.scale >= HANDLE * 7,
       inner: bb,
       cx: (x0 + x1) / 2,
       cy: (y0 + y1) / 2,
@@ -6175,12 +6258,12 @@ export class InkPagesView extends TextFileView {
     if (!h) return null;
     const r = (HANDLE * 1.8) / this.scale;
     const cand: [HandleId, number[]][] = [
-      ["rot", h.rot],
       ["tl", h.tl],
       ["tr", h.tr],
       ["br", h.br],
       ["bl", h.bl],
     ];
+    if (h.ink) cand.push(["rot", h.rot]);
     if (h.sidesX) cand.push(["t", h.t], ["b", h.b]);
     if (h.sidesY) cand.push(["l", h.l], ["r", h.r]);
     // the nearest one wins, so close-together handles stay reachable
@@ -6240,6 +6323,11 @@ export class InkPagesView extends TextFileView {
         tb.y += dy;
         this.placeTextEl(tb);
       }
+      for (const o of this.selObjs) {
+        o.x += dx;
+        o.y += dy;
+        this.placeObjEl(o);
+      }
       this.moveLast = [x, y];
       this.moveTotal = [this.moveTotal[0] + dx, this.moveTotal[1] + dy];
       this.drawSelChrome();
@@ -6264,25 +6352,390 @@ export class InkPagesView extends TextFileView {
     } else if (this.moving) {
       this.moving = false;
       this.dropSelection();
-      this.drawSelChrome();
-      const [dx, dy] = this.moveTotal;
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-        const sel = this.selection.slice();
-        const texts = this.selTexts.slice();
-        this.pushUndo({
-          page: p,
-          undo: () => this.shiftStrokes(p, sel, -dx, -dy, texts),
-          do: () => this.shiftStrokes(p, sel, dx, dy, texts),
-        });
-        this.markDirty();
+      let [dx, dy] = this.moveTotal;
+      const sel = this.selection.slice();
+      const texts = this.selTexts.slice();
+      const objs = this.selObjs.slice();
+      if (Math.hypot(dx, dy) * this.scale < 5) {
+        // a tap on the selection, not a move
+        if (dx || dy) this.shiftStrokes(p, sel, -dx, -dy, texts, objs);
+        else this.drawSelChrome();
+        this.tapSelection();
+        return;
       }
+      const b = this.selBBox();
+      const [fx, fy] = b && p ? this.backOnPage(p, b) : [0, 0];
+      if (fx || fy) {
+        this.shiftStrokes(p, sel, fx, fy, texts, objs);
+        dx += fx;
+        dy += fy;
+      }
+      this.drawSelChrome();
+      this.pushUndo({
+        page: p,
+        undo: () => this.shiftStrokes(p, sel, -dx, -dy, texts, objs),
+        do: () => this.shiftStrokes(p, sel, dx, dy, texts, objs),
+      });
+      this.markDirty();
     } else if (this.lasso) {
+      const [x0, y0] = this.lasso[0];
+      if (this.lasso.every((q) => Math.hypot(q[0] - x0, q[1] - y0) * this.scale < 6)) {
+        // a tap: whatever is under it
+        this.lasso = null;
+        this.clearLive();
+        this.handTap(x0, y0);
+        return;
+      }
       this.finishLasso(p);
       this.drawSelChrome();
     }
   }
 
-  private shiftStrokes(p: Page, strokes: Stroke[], dx: number, dy: number, texts: TextBox[] = []) {
+  // ---- the Hand tool (v0.55) --------------------------------------------------
+  // Drag an empty part of the page: it moves under your hand. Tap a text box,
+  // link, picture, table or a word of ink: it is selected, with the same frame
+  // and bar as a lasso selection. Text boxes, links, pictures and tables can
+  // also be dragged straight away; ink only once selected, so scrolling over
+  // your handwriting never moves it. A tap on a selected text edits it.
+  private handPress: { x: number; y: number; cx: number; cy: number; px: number; py: number; hit: { texts: TextBox[]; objs: PageObj[] } | null; pan: boolean } | null = null;
+  private slotOf(p: Page): Slot | undefined {
+    return this.slots.find((s) => s.page === p && s.wrapper.isConnected);
+  }
+  private onSelection(x: number, y: number) {
+    return this.hasSel() && (!!this.hitHandle(x, y) || this.pointInSelBBox(x, y));
+  }
+  // A verse and its reference, say: boxes that are one thing.
+  private groupOf(p: Page, tb: TextBox): TextBox[] {
+    return tb.group ? (p.texts || []).filter((t) => t.group === tb.group) : [tb];
+  }
+  // The text box, table or picture at a point; the topmost.
+  private thingAt(x: number, y: number): { texts: TextBox[]; objs: PageObj[]; rect: Rect } | null {
+    const p = this.pageRef;
+    if (!p) return null;
+    const pad = 6 / this.scale;
+    const on = (r: Rect) => x >= r[0] - pad && x <= r[2] + pad && y >= r[1] - pad && y <= r[3] + pad;
+    for (const tb of (p.texts || []).slice().reverse()) {
+      const rect = this.textRect(tb);
+      if (on(rect)) return { texts: this.groupOf(p, tb), objs: [], rect };
+    }
+    for (const o of [...(p.images || []), ...(p.tables || [])].reverse()) {
+      const rect = this.objRect(o);
+      if (on(rect)) return { texts: [], objs: [o], rect };
+    }
+    return null;
+  }
+  // The same, if a drag from there should move it: not when it fills most of
+  // what you see (a scanned page), as nothing would be left to scroll by.
+  private dragThingAt(x: number, y: number) {
+    const t = this.thingAt(x, y);
+    if (!t) return null;
+    const v = this.viewOnPage();
+    const w = Math.min(t.rect[2], v[2]) - Math.max(t.rect[0], v[0]);
+    const h = Math.min(t.rect[3], v[3]) - Math.max(t.rect[1], v[1]);
+    return w * h > 0.6 * (v[2] - v[0]) * (v[3] - v[1]) ? null : t;
+  }
+  // Does a finger there take hold of something (else it pans)?
+  private handTakes(e: PointerEvent) {
+    const [x, y] = this.toPage(e);
+    return this.onSelection(x, y) || !!this.dragThingAt(x, y);
+  }
+  private handCursor(e: PointerEvent) {
+    const [x, y] = this.toPage(e);
+    this.liveCanvas.toggleClass("ip-over", this.onSelection(x, y) || !!this.dragThingAt(x, y));
+  }
+  private handDown(x: number, y: number, e: PointerEvent) {
+    if (this.onSelection(x, y)) {
+      this.handleSelectDown(x, y);
+      return;
+    }
+    this.handPress = { x, y, cx: e.clientX, cy: e.clientY, px: this.pan.x, py: this.pan.y, hit: this.dragThingAt(x, y), pan: false };
+    this.scrollFromY = this.pan.y;
+  }
+  private handMove(x: number, y: number, e: PointerEvent) {
+    const h = this.handPress;
+    if (!h) return this.handleSelectMove(x, y);
+    const dx = e.clientX - h.cx;
+    const dy = e.clientY - h.cy;
+    if (!h.pan) {
+      if (Math.hypot(dx, dy) < 6) return;
+      if (h.hit) {
+        this.handPress = null;
+        this.scrollFromY = null;
+        this.pick(h.hit);
+        this.moving = true;
+        this.moveLast = [h.x, h.y];
+        this.moveTotal = [0, 0];
+        return this.handleSelectMove(x, y);
+      }
+      h.pan = true;
+      this.liveCanvas.addClass("ip-panning");
+    }
+    if (!this.plugin.settings.scrollLock) this.pan.x = h.px + dx;
+    this.pan.y = h.py + dy;
+    this.applyTransform();
+  }
+  private handUp(x: number, y: number) {
+    const h = this.handPress;
+    if (!h) return this.handleSelectUp(x, y);
+    this.handPress = null;
+    this.liveCanvas.removeClass("ip-panning");
+    if (h.pan) return this.settleScroll();
+    this.scrollFromY = null;
+    this.handTap(h.x, h.y);
+  }
+  // Something dragged off the page: how far to move it back so that enough of
+  // it is on the page to take hold of.
+  private backOnPage(p: Page, b: number[]): [number, number] {
+    const back = (lo: number, hi: number, size: number) => {
+      const keep = Math.min(80, hi - lo);
+      return hi < keep ? keep - hi : lo > size - keep ? size - keep - lo : 0;
+    };
+    return [back(b[0], b[2], p.w || PAGE_PX.a4.w), back(b[1], b[3], p.h || PAGE_PX.a4.h)];
+  }
+  private pick(v: { strokes?: Stroke[]; texts?: TextBox[]; objs?: PageObj[] }) {
+    this.clearSelection();
+    this.selection = v.strokes || [];
+    this.selTexts = v.texts || [];
+    this.selObjs = v.objs || [];
+    this.drawSelChrome();
+  }
+  // A tap with the Hand (or Select) tool: select what is there, or let go.
+  private handTap(x: number, y: number) {
+    const p = this.pageRef;
+    if (!p) return;
+    if (this.onSelection(x, y)) return this.tapSelection();
+    const t = this.thingAt(x, y);
+    // ink over a picture or a table is on top of it
+    const near = 12 / this.scale;
+    let hit: Stroke | null = null;
+    if (!t || t.objs.length)
+      for (let i = p.strokes.length - 1; i >= 0 && !hit; i--) {
+        const s = p.strokes[i];
+        if (this.canEdit(s) && strokeHit(s, x, y, near)) hit = s;
+      }
+    if (hit) this.pick({ strokes: wordAround(p.strokes.filter((s) => this.canEdit(s)), hit) });
+    else if (t) this.pick(t);
+    else this.letGo();
+  }
+  // Nothing selected any more; back to the pen if it was only put down to
+  // place something.
+  private letGo() {
+    this.clearSelection();
+    if (this.toolBack) this.setTool(this.toolBack);
+  }
+  // The one text box (with its reference) that is selected, if that is all.
+  private soleText(): TextBox | null {
+    if (this.selection.length || this.selObjs.length) return null;
+    const own = this.selTexts.filter((t) => !t.link);
+    const g = own[0]?.group;
+    return own.length === 1 && (this.selTexts.length === 1 || (!!g && this.selTexts.every((t) => t.group === g))) ? own[0] : null;
+  }
+  private soleLink(): TextBox | null {
+    return !this.selection.length && !this.selObjs.length && this.selTexts.length === 1 && this.selTexts[0].link ? this.selTexts[0] : null;
+  }
+  private soleImage(): ImageObj | null {
+    const o = this.selObjs[0];
+    return this.selObjs.length === 1 && !this.selection.length && !this.selTexts.length && !isTable(o) ? o : null;
+  }
+  // A tap on what is selected: a text (or table) opens for typing.
+  private tapSelection() {
+    if (this.soleText()) this.editSelection();
+    else if (this.selObjs.length === 1 && isTable(this.selObjs[0]) && !this.selection.length && !this.selTexts.length) this.editSelection();
+  }
+  private editSelection() {
+    const p = this.pageRef;
+    const tb = this.soleText();
+    const o = this.selObjs[0];
+    if (!p) return;
+    const back = this.toolBack ?? (this.tool === "text" ? null : this.tool);
+    if (tb) {
+      this.setTool("text", back);
+      this.editText(tb);
+    } else if (o && isTable(o)) {
+      this.setTool("text", back);
+      const c = this.objEl(o)?.querySelector<HTMLElement>(".ip-tbl-cell");
+      if (c) {
+        c.focus();
+        placeCaret(c);
+      }
+    }
+  }
+  // Put the caret in a text box: at a point on the screen, else at its end.
+  private editText(tb: TextBox, cx?: number, cy?: number) {
+    const body = this.textEls.get(tb)?.querySelector<HTMLElement>(".ip-text-body");
+    if (!body) return;
+    body.focus();
+    if (cx === undefined || cy === undefined || !caretAt(body, cx, cy)) placeCaret(body);
+  }
+  // The bar shows what can be done with what is selected.
+  private fitSelBar() {
+    const bar = this.selBarEl;
+    if (!bar) return;
+    const link = this.soleLink();
+    const table = this.selObjs.length === 1 && isTable(this.selObjs[0]) && !this.selection.length && !this.selTexts.length;
+    const words = this.selection.length > 0 || this.selTexts.length > 0;
+    const show: Record<string, boolean> = {
+      edit: !!this.soleText() || table,
+      open: !!link || (!!this.soleText() && this.selTexts.some((t) => t.link)),
+      crop: !!this.soleImage(),
+      tag: words && !link,
+      link: words && !link,
+      text: this.selection.length > 0,
+    };
+    bar.querySelectorAll<HTMLElement>("[data-for]").forEach((b) => b.toggle(show[b.dataset.for || ""] !== false));
+  }
+
+  // ---- adding things where you are ----------------------------------------------
+  // The part of the active page that is on screen, in page units.
+  private viewOnPage(): Rect {
+    const p = this.pageRef;
+    const pw = p?.w || PAGE_PX.a4.w;
+    const ph = p?.h || PAGE_PX.a4.h;
+    const s = this.stageEl.getBoundingClientRect();
+    const [x0, y0] = this.pageFromClient(s.left, s.top);
+    const { w, h } = this.stageSize();
+    const [x1, y1] = this.pageFromClient(s.left + w, s.top + h);
+    const in_ = (v: number, hi: number) => Math.max(0, Math.min(hi, v));
+    return [in_(x0, pw), in_(y0, ph), in_(x1, pw), in_(y1, ph)];
+  }
+  // The page something new goes on: the active one, unless (scrolled on, or
+  // zoomed in on the other page of a spread) you are looking at another.
+  private pageInView(): Page | null {
+    if (this.slots.length > 1) {
+      const s = this.stageEl.getBoundingClientRect();
+      const seen = (sl: Slot) => {
+        const r = sl.wrapper.getBoundingClientRect();
+        return Math.max(0, Math.min(r.right, s.right) - Math.max(r.left, s.left)) * Math.max(0, Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top));
+      };
+      const best = this.slots.slice().sort((a, b) => seen(b) - seen(a))[0];
+      const now = this.slots.find((sl) => sl.page === this.pageRef);
+      if (best && best !== now && (!now || seen(now) < seen(best) * 0.6)) {
+        this.activateSlot(best);
+        this.syncPanel();
+      }
+    }
+    return this.pageRef;
+  }
+  // Everything on the page but `except`, as rectangles.
+  private takenOn(p: Page, except: TextBox[] = []): Rect[] {
+    const pad = 10;
+    const out: Rect[] = [];
+    const add = (r: Rect) => out.push([r[0] - pad, r[1] - pad, r[2] + pad, r[3] + pad]);
+    for (const s of p.strokes) add(strokeBounds(s));
+    for (const t of p.texts || []) if (!except.includes(t)) add(this.textRect(t));
+    for (const o of [...(p.images || []), ...(p.tables || [])]) add(this.objRect(o));
+    return out;
+  }
+  private spotFor(p: Page, w: number, h: number, except: TextBox[] = []): [number, number] {
+    const pw = p.w || PAGE_PX.a4.w;
+    return freeSpot(this.viewOnPage(), pw, p.h || PAGE_PX.a4.h, Math.round(pw * 0.05), w, h, this.takenOn(p, except));
+  }
+  // Scroll so that r (page units, active page) can be seen: its top at least.
+  private bringIntoView(r: Rect) {
+    const v = this.viewOnPage();
+    const { h } = this.stageSize();
+    const m = 24 / this.scale;
+    const fitsY = r[1] >= v[1] && r[3] + m <= v[3];
+    const fitsX = r[0] >= v[0] && r[2] <= v[2];
+    if (fitsX && fitsY) return;
+    if (!fitsY) this.pan.y -= (r[1] - v[1]) * this.scale - Math.min(h * 0.2, Math.max(24, (h - (r[3] - r[1]) * this.scale) / 2));
+    if (!fitsX && !this.plugin.settings.scrollLock) this.pan.x -= (r[0] - v[0]) * this.scale - 24;
+    this.applyTransform();
+  }
+  private addTexts(p: Page, boxes: TextBox[]) {
+    if (!p.texts) p.texts = [];
+    p.texts.push(...boxes);
+    this.pushUndo({
+      page: p,
+      undo: () => {
+        p.texts = (p.texts || []).filter((t) => !boxes.includes(t));
+        this.renderTextLayer(p);
+      },
+      do: () => {
+        (p.texts || (p.texts = [])).push(...boxes);
+        this.renderTextLayer(p);
+      },
+    });
+    this.renderTextLayer(p);
+    this.markDirty();
+  }
+  // What was just added is selected with the Hand tool, ready to be moved;
+  // then it's back to what you were doing.
+  private holdNew(v: { texts?: TextBox[]; objs?: PageObj[] }) {
+    const was = this.tool === "hand" ? this.toolBack : this.tool === "text" || this.tool === "select" ? null : this.tool;
+    this.setTool("hand", was);
+    this.pick(v);
+    const b = this.selBBox();
+    if (b) this.bringIntoView(b);
+    this.drawSelChrome();
+  }
+  // A passage: its reference (links, side by side) over the text, from (x, y).
+  private stackVerse(boxes: TextBox[], x: number, y: number): number {
+    let cx = x;
+    let row = 0;
+    const w = Math.max(...boxes.map((b) => b.w));
+    for (const b of boxes) {
+      if (!b.link) continue;
+      const r = this.textRect(b);
+      if (cx > x && cx + r[2] - r[0] > x + w) {
+        cx = x;
+        y += row + 8;
+        row = 0;
+      }
+      b.x = Math.round(cx);
+      b.y = Math.round(y);
+      cx += r[2] - r[0] + 10;
+      row = Math.max(row, r[3] - r[1]);
+    }
+    if (row) y += row + 8;
+    for (const b of boxes) {
+      if (b.link) continue;
+      const r = this.textRect(b);
+      b.x = Math.round(x);
+      b.y = Math.round(y);
+      y += r[3] - r[1];
+    }
+    for (const b of boxes) this.placeTextEl(b);
+    return y;
+  }
+  private verseBoxes(got: BibleInsert, w: number, size: number, color: string): TextBox[] {
+    const group = got.links.length + (got.text ? 1 : 0) > 1 ? uid() : undefined;
+    const at = { x: 0, y: 0, w: Math.round(w), color, ...(group ? { group } : {}) };
+    const out: TextBox[] = got.links.map((l) => ({ ...at, id: uid(), size: Math.max(16, Math.round(size * 0.8)), text: l.text, link: l.url }));
+    if (got.text) out.push({ ...at, id: uid(), size, text: got.text, serif: true });
+    return out;
+  }
+  // Smaller, then wider, until the passage fits the page (short ones keep the
+  // usual size). False if it is still too long.
+  private fitVerse(p: Page, boxes: TextBox[], grow = true): boolean {
+    const pw = p.w || PAGE_PX.a4.w;
+    const ph = p.h || PAGE_PX.a4.h;
+    const m = Math.round(pw * 0.05);
+    const room = ph - 2 * m;
+    const high = () => this.stackVerse(boxes, 0, 0);
+    const resize = (size: number) => {
+      for (const b of boxes) b.size = b.link ? Math.max(16, Math.round(size * 0.8)) : Math.round(size);
+    };
+    let size = Math.max(...boxes.map((b) => (b.link ? 0 : b.size)), 0);
+    let h = high();
+    while (size > 28 && h > room * 0.4) {
+      size = Math.max(28, size * 0.92);
+      resize(size);
+      h = high();
+    }
+    if (h > room && grow) {
+      for (const b of boxes) b.w = pw - 2 * m;
+      h = high();
+    }
+    while (size > 18 && h > room) {
+      size = Math.max(18, size * 0.94);
+      resize(size);
+      h = high();
+    }
+    return h <= room;
+  }
+
+  private shiftStrokes(p: Page, strokes: Stroke[], dx: number, dy: number, texts: TextBox[] = [], objs: PageObj[] = []) {
     for (const s of strokes) {
       for (const pt of s.points) {
         pt[0] += dx;
@@ -6294,8 +6747,13 @@ export class InkPagesView extends TextFileView {
       tb.x += dx;
       tb.y += dy;
     }
+    for (const o of objs) {
+      o.x += dx;
+      o.y += dy;
+    }
+    if (objs.length) this.renderImageLayer(p);
     if (texts.length) this.refreshTexts(p);
-    if (this.pageRef === p) this.redrawInk(p);
+    if (strokes.length && this.pageRef === p) this.redrawInk(p);
     this.drawSelChrome();
   }
 
@@ -6307,13 +6765,19 @@ export class InkPagesView extends TextFileView {
       const r = this.textRect(tb);
       return { x: tb.x, y: tb.y, w: tb.w, size: tb.size, bw: r[2] - r[0], bh: r[3] - r[1] };
     });
+    // ink grows around its middle; text, pictures and tables from the corner
+    // across, as everywhere else
+    const ib0 = h.inner;
+    const ax = h.ink || mode !== "scale" ? h.cx : hh === "tl" || hh === "bl" ? ib0[2] : ib0[0];
+    const ay = h.ink || mode !== "scale" ? h.cy : hh === "tl" || hh === "tr" ? ib0[3] : ib0[1];
     this.transform = {
       mode,
-      cx: h.cx,
-      cy: h.cy,
+      cx: ax,
+      cy: ay,
       snapshot,
       texts,
-      startDist: Math.hypot(x - h.cx, y - h.cy) || 1,
+      objs: this.selObjs.map(lookOf),
+      startDist: Math.hypot(x - ax, y - ay) || 1,
       startAng: Math.atan2(y - h.cy, x - h.cx),
     };
     if (mode === "stretch") {
@@ -6344,6 +6808,10 @@ export class InkPagesView extends TextFileView {
         tb.w = Math.max(20, o.w * f);
         tb.size = Math.max(4, Math.min(400, o.size * f));
         this.placeTextEl(tb);
+      });
+      this.selObjs.forEach((o, i) => {
+        setLook(o, scaleLook(t.objs[i], t.cx, t.cy, f));
+        this.placeObjEl(o);
       });
     } else if (t.mode === "stretch") {
       const a = t.anchor;
@@ -6438,18 +6906,27 @@ export class InkPagesView extends TextFileView {
       });
       if (texts.length) this.refreshTexts(p);
     };
+    const objs = this.selObjs.slice();
+    const oBefore = t.objs;
+    const oAfter = objs.map(lookOf);
+    const setObjs = (v: ObjLook[]) => {
+      objs.forEach((o, i) => setLook(o, v[i]));
+      if (objs.length) this.renderImageLayer(p);
+    };
     if (texts.length) this.refreshTexts(p);
     this.pushUndo({
       page: p,
       undo: () => {
         sel.forEach((s, i) => (s.points = before[i].map((pt) => [...pt])));
         setTexts(tBefore);
+        setObjs(oBefore);
         if (this.pageRef === p) this.redrawInk(p);
         this.drawSelChrome();
       },
       do: () => {
         sel.forEach((s, i) => (s.points = after[i].map((pt) => [...pt])));
         setTexts(tAfter);
+        setObjs(oAfter);
         if (this.pageRef === p) this.redrawInk(p);
         this.drawSelChrome();
       },
@@ -6482,17 +6959,28 @@ export class InkPagesView extends TextFileView {
     const bar = this.stageEl.createDiv({ cls: "ip-selbar" });
     bar.hide();
     bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+    // (data-for: shown only for what it works on, see fitSelBar)
+    const some = (text: string, what: string) => bar.createEl("button", { text, attr: { "data-for": what } });
+    some("Edit", "edit").onclick = () => this.editSelection();
+    some("Open", "open").onclick = () => {
+      const l = this.selTexts.find((t) => t.link)?.link;
+      if (l) this.openLink(l);
+    };
+    some("Crop", "crop").onclick = () => {
+      const im = this.soleImage();
+      if (im && this.pageRef) this.cropImageFlow(this.pageRef, im);
+    };
     bar.createEl("button", { text: "Delete" }).onclick = () => this.deleteSelection();
     bar.createEl("button", { text: "Duplicate" }).onclick = () => this.duplicateSelection();
-    bar.createEl("button", { text: "# Tag" }).onclick = () => void this.tagSelectionFlow();
-    bar.createEl("button", { text: "🔗 Link" }).onclick = () => void this.linkSelectionFlow();
-    const tt = bar.createEl("button", { text: "Aa Text" });
+    some("# Tag", "tag").onclick = () => void this.tagSelectionFlow();
+    some("🔗 Link", "link").onclick = () => void this.linkSelectionFlow();
+    const tt = some("Aa Text", "text");
     tt.setAttribute("aria-label", "Handwriting to text");
     tt.onclick = () => this.selectionToTextFlow();
     const more = bar.createEl("button", { text: "⋯" });
     more.setAttribute("aria-label", "Selection: copy, cut, colour, order");
     more.onclick = (e) => this.selectionMenu(e);
-    bar.createEl("button", { text: "Done" }).onclick = () => this.clearSelection();
+    bar.createEl("button", { text: "Done" }).onclick = () => this.letGo();
     this.sharedSelBar = bar;
     return bar;
   }
@@ -6570,13 +7058,15 @@ export class InkPagesView extends TextFileView {
     }
     ctx.restore();
     // rotate handle
-    ctx.beginPath();
-    ctx.moveTo(h.cx, h.bb[1]);
-    ctx.lineTo(h.rot[0], h.rot[1]);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(h.rot[0], h.rot[1], hs * 1.1, 0, Math.PI * 2);
-    ctx.fill();
+    if (h.ink) {
+      ctx.beginPath();
+      ctx.moveTo(h.cx, h.bb[1]);
+      ctx.lineTo(h.rot[0], h.rot[1]);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(h.rot[0], h.rot[1], hs * 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // while turning: the angle, boxed when it sits on a 15° step
     const t = this.transform;
     if (t && t.mode === "rotate" && t.ang !== undefined) {
@@ -6593,6 +7083,7 @@ export class InkPagesView extends TextFileView {
     }
     ctx.restore();
     if (this.selBarEl) {
+      this.fitSelBar();
       this.selBarEl.show(); // .ip-selbar is display: flex
       this.placeSelBar();
     }
@@ -6627,7 +7118,7 @@ export class InkPagesView extends TextFileView {
     if (!this.hasSel()) {
       // on a PDF page, a loop around printed words picks those
       if (p.kind === "pdf") void this.wordsInLoop(p, poly);
-      else new Notice("Nothing selected — loop around some strokes or text.");
+      else new Notice("Nothing selected — loop around some strokes or text, or tap them.");
     }
   }
   private pointInPoly(poly: number[][], x: number, y: number) {
@@ -6655,6 +7146,9 @@ export class InkPagesView extends TextFileView {
       .map((tb) => ({ index: texts.indexOf(tb), tb }))
       .filter((r) => r.index >= 0);
     for (const r of tRemoved.slice().sort((a, b) => b.index - a.index)) texts.splice(r.index, 1);
+    const objs = this.selObjs.slice();
+    const oSet = this.objSwap(p, objs, []);
+    oSet.do();
     this.pushUndo({
       page: p,
       undo: () => {
@@ -6667,8 +7161,10 @@ export class InkPagesView extends TextFileView {
           .sort((a, b) => a.index - b.index)
           .forEach((r) => texts.splice(r.index, 0, r.tb));
         if (tRemoved.length) this.refreshTexts(p);
+        oSet.undo();
       },
       do: () => {
+        oSet.do();
         removed.forEach((r) => {
           const i = p.strokes.indexOf(r.stroke);
           if (i >= 0) p.strokes.splice(i, 1);
@@ -6685,6 +7181,33 @@ export class InkPagesView extends TextFileView {
     if (tRemoved.length) this.refreshTexts(p);
     this.markDirty();
   }
+  // Take pictures / tables off the page, put others on; and back.
+  private objSwap(p: Page, out: PageObj[], add: PageObj[]) {
+    const imgs = (p.images || []).slice();
+    const tbls = (p.tables || []).slice();
+    const set = (i: ImageObj[], t: TableObj[]) => {
+      if (i.length || p.images) p.images = i.slice();
+      if (t.length || p.tables) p.tables = t.slice();
+      this.renderImageLayer(p);
+    };
+    const keep = (o: PageObj) => !out.includes(o);
+    const any = out.length + add.length > 0;
+    return {
+      do: () => any && set([...imgs.filter(keep), ...add.filter((o): o is ImageObj => !isTable(o))], [...tbls.filter(keep), ...add.filter(isTable)]),
+      undo: () => any && set(imgs, tbls),
+    };
+  }
+  // Copies are things of their own: a new id each, and a group of their own.
+  private freshIds(texts: TextBox[], objs: PageObj[] = []) {
+    const g = new Map<string, string>();
+    for (const t of texts) {
+      t.id = uid();
+      if (!t.group) continue;
+      if (!g.has(t.group)) g.set(t.group, uid());
+      t.group = g.get(t.group);
+    }
+    for (const o of objs) o.id = uid();
+  }
   private duplicateSelection() {
     const p = this.pageRef;
     if (!p || !this.hasSel()) return;
@@ -6698,13 +7221,21 @@ export class InkPagesView extends TextFileView {
     const texts = p.texts || (p.texts = []);
     const tClones = this.selTexts.map((tb) => {
       const c = copyOf(tb);
-      c.id = uid();
       delete c.tags; // like strokes: the copy isn't tagged
       c.x += 36;
       c.y += 36;
       return c;
     });
+    const oClones = this.selObjs.map((o) => {
+      const c = copyOf(o);
+      c.x += 36;
+      c.y += 36;
+      return c;
+    });
+    this.freshIds(tClones, oClones);
     texts.push(...tClones);
+    const oSet = this.objSwap(p, [], oClones);
+    oSet.do();
     this.pushUndo({
       page: p,
       undo: () => {
@@ -6717,8 +7248,10 @@ export class InkPagesView extends TextFileView {
           if (i >= 0) texts.splice(i, 1);
         });
         if (tClones.length) this.refreshTexts(p);
+        oSet.undo();
       },
       do: () => {
+        oSet.do();
         clones.forEach((c) => insertStroke(p, c));
         texts.push(...tClones);
         if (tClones.length) this.refreshTexts(p);
@@ -6726,6 +7259,7 @@ export class InkPagesView extends TextFileView {
     });
     this.selection = clones;
     this.selTexts = tClones;
+    this.selObjs = oClones;
     if (tClones.length) this.refreshTexts(p);
     this.redrawInk(p);
     this.drawSelChrome();
@@ -6735,16 +7269,24 @@ export class InkPagesView extends TextFileView {
   hasSelection() {
     return this.hasSel();
   }
-  private clipSummary(c: { strokes: unknown[]; texts: unknown[] }) {
+  private clipSummary(c: { strokes: unknown[]; texts: unknown[]; objs: PageObj[] }) {
     const parts: string[] = [];
     if (c.strokes.length) parts.push(`${c.strokes.length} stroke${c.strokes.length > 1 ? "s" : ""}`);
     if (c.texts.length) parts.push(`${c.texts.length} text box${c.texts.length > 1 ? "es" : ""}`);
+    const tb = c.objs.filter(isTable).length;
+    const im = c.objs.length - tb;
+    if (im) parts.push(`${im} picture${im > 1 ? "s" : ""}`);
+    if (tb) parts.push(`${tb} table${tb > 1 ? "s" : ""}`);
     return parts.join(", ");
   }
   private selectionMenu(evt: MouseEvent) {
     const m = new Menu();
     m.addItem((i) => i.setTitle("Copy").setIcon("copy").onClick(() => this.copySelection()));
     m.addItem((i) => i.setTitle("Cut").setIcon("scissors").onClick(() => this.cutSelection()));
+    if (this.selObjs.length && !this.selection.length && !this.selTexts.length) {
+      m.showAtMouseEvent(evt); // (the rest is for ink and text)
+      return;
+    }
     m.addItem((i) => i.setTitle("Save as PNG").setIcon("image").onClick(() => void this.exportSelectionPng()));
     if (this.selection.length)
       m.addItem((i) => i.setTitle("Send to a note…").setIcon("send").onClick(() => void this.sendSelectionFlow()));
@@ -6773,8 +7315,9 @@ export class InkPagesView extends TextFileView {
       delete c.tags;
       return c;
     });
-    this.plugin.inkClipboard = { strokes, texts };
-    new Notice(`Copied ${this.clipSummary({ strokes, texts })} — paste on any page with ⋯ → Paste.`);
+    const objs = this.selObjs.map(copyOf);
+    this.plugin.inkClipboard = { strokes, texts, objs };
+    new Notice(`Copied ${this.clipSummary({ strokes, texts, objs })} — paste on any page with ⋯ → Paste.`);
   }
   cutSelection() {
     if (!this.hasSel()) return;
@@ -6787,11 +7330,12 @@ export class InkPagesView extends TextFileView {
   // screen. The pasted items stay selected, ready to move.
   pasteClip() {
     const clip = this.plugin.inkClipboard;
-    const p = this.pageRef;
+    const p = this.pageInView();
     if (!clip || !p) return;
     const strokes = copyOf(clip.strokes);
     const texts = copyOf(clip.texts);
-    for (const t of texts) t.id = uid();
+    const objs = copyOf(clip.objs);
+    this.freshIds(texts, objs);
     const layer = this.activeLayer(p);
     if (p.layers && p.layers.length > 1) {
       if (layer.locked || layer.hidden) {
@@ -6809,33 +7353,40 @@ export class InkPagesView extends TextFileView {
     for (const t of texts) {
       a = Math.min(a, t.x); b = Math.min(b, t.y); c = Math.max(c, t.x + t.w); d = Math.max(d, t.y + t.size * 1.4);
     }
+    for (const o of objs) {
+      const r = this.objRect(o);
+      a = Math.min(a, r[0]); b = Math.min(b, r[1]); c = Math.max(c, r[2]); d = Math.max(d, r[3]);
+    }
     if (!isFinite(a)) return;
     let dx = 0, dy = 0;
     const same = strokes.some((s) => p.strokes.some((o) => o.points.length === s.points.length && o.points[0][0] === s.points[0][0] && o.points[0][1] === s.points[0][1]))
-      || texts.some((t) => (p.texts || []).some((o) => o.x === t.x && o.y === t.y && o.text === t.text));
+      || texts.some((t) => (p.texts || []).some((o) => o.x === t.x && o.y === t.y && o.text === t.text))
+      || objs.some((o) => [...(p.images || []), ...(p.tables || [])].some((q) => q.x === o.x && q.y === o.y));
     if (same) dx = dy = 36;
     // keep it on screen: the visible part of the page
-    const { w, h } = this.stageSize();
-    const vx0 = -this.pan.x / this.scale, vy0 = -this.pan.y / this.scale;
-    const vx1 = vx0 + w / this.scale, vy1 = vy0 + h / this.scale;
+    const [vx0, vy0, vx1, vy1] = this.viewOnPage();
     const bw = c - a, bh = d - b;
     if (a + dx < vx0 || c + dx > vx1 || b + dy < vy0 || d + dy > vy1) {
       dx = Math.max(vx0 + 20, Math.min(vx1 - bw - 20, a + dx)) - a;
       dy = Math.max(vy0 + 20, Math.min(vy1 - bh - 20, b + dy)) - b;
     }
     for (const s of strokes) s.points = s.points.map((pt) => [pt[0] + dx, pt[1] + dy, pt[2] ?? 0.5]);
-    for (const t of texts) { t.x += dx; t.y += dy; }
+    for (const t of [...texts, ...objs]) { t.x += dx; t.y += dy; }
     const tl = p.texts || (p.texts = []);
     for (const s of strokes) insertStroke(p, s);
     tl.push(...texts);
+    const oSet = this.objSwap(p, [], objs);
+    oSet.do();
     this.pushUndo({
       page: p,
       undo: () => {
+        oSet.undo();
         for (const s of strokes) { const i = p.strokes.indexOf(s); if (i >= 0) p.strokes.splice(i, 1); }
         for (const t of texts) { const i = tl.indexOf(t); if (i >= 0) tl.splice(i, 1); }
         if (texts.length) this.refreshTexts(p);
       },
       do: () => {
+        oSet.do();
         for (const s of strokes) insertStroke(p, s);
         tl.push(...texts);
         if (texts.length) this.refreshTexts(p);
@@ -6844,9 +7395,10 @@ export class InkPagesView extends TextFileView {
     this.clearSelection();
     this.redrawInk(p);
     if (texts.length) this.refreshTexts(p);
-    if (this.tool !== "select") this.setTool("select");
+    if (this.tool !== "select" && this.tool !== "hand") this.setTool(objs.length ? "hand" : "select");
     this.selection = strokes;
     this.selTexts = texts;
+    this.selObjs = objs;
     this.drawSelChrome();
     this.markDirty();
   }
@@ -6902,6 +7454,7 @@ export class InkPagesView extends TextFileView {
   }
   // Ctrl/Cmd + C / X / V in the notebook (not while typing in a text box)
   private onClipKey(e: KeyboardEvent) {
+    if (this.selKey(e)) return;
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     const k = e.key.toLowerCase();
     if (k !== "c" && k !== "x" && k !== "v") return;
@@ -6920,14 +7473,44 @@ export class InkPagesView extends TextFileView {
     e.stopPropagation();
   }
 
+  // Delete, Escape and the arrows, for what is selected.
+  private selKey(e: KeyboardEvent): boolean {
+    if (e.ctrlKey || e.metaKey || e.altKey || !this.hasSel() || this.moving || this.transform) return false;
+    const step = e.shiftKey ? 20 : 4;
+    const by: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    const d = by[e.key];
+    if (!d && e.key !== "Delete" && e.key !== "Backspace" && e.key !== "Escape") return false;
+    if (this.app.workspace.getActiveViewOfType(InkPagesView) !== this) return false;
+    // not while typing, or in a dialog or menu over the page
+    const t = e.target as HTMLElement | null;
+    if (t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT")) return false;
+    if (this.uiDoc.querySelector(".modal-container, .menu")) return false;
+    const p = this.pageRef;
+    if (d && p) {
+      const sel = this.selection.slice();
+      const texts = this.selTexts.slice();
+      const objs = this.selObjs.slice();
+      const go = (k: number) => this.shiftStrokes(p, sel, k * d[0], k * d[1], texts, objs);
+      go(1);
+      this.pushUndo({ page: p, undo: () => go(-1), do: () => go(1) });
+      this.markDirty();
+    } else if (e.key === "Escape") this.letGo();
+    else this.deleteSelection();
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  }
+
   private clearSelection() {
     this.clearWordSel();
     this.dropSelection();
     this.selection = [];
     this.selTexts = [];
+    this.selObjs = [];
     this.lasso = null;
     this.moving = false;
     this.transform = null;
+    this.handPress = null;
     if (this.selBarEl) this.selBarEl.hide();
     this.clearLive();
   }
@@ -7907,46 +8490,127 @@ export class InkPagesView extends TextFileView {
     this.markDirty();
     void this.renderPage();
   }
-  private async insertVerseFlow() {
+  async insertVerseFlow() {
     const got = await openBibleInsert(this.app, this.plugin, "", true);
     if (!got) return;
-    const p = this.pageRef;
+    const p = this.pageInView();
     if (!p) return;
-    if (!p.texts) p.texts = [];
     const pw = p.w || PAGE_PX.a4.w;
-    const boxW = Math.min(Math.round(pw * 0.7), 820);
-    // place near the top-left of the current viewport, in page coords
-    const vx = Math.max(0, -this.pan.x / this.scale) + 40;
-    const vy = Math.max(0, -this.pan.y / this.scale) + 40;
-    const maxX = Math.max(20, pw - boxW - 20);
-    const at = { x: Math.round(Math.min(vx, maxX)), w: boxW, size: this.textSize, color: this.color };
-    let y = Math.round(vy);
-    const boxes: TextBox[] = [];
-    // the reference: link boxes that open Logos, one under the other
-    for (const l of got.links) {
-      boxes.push({ ...at, id: uid(), y, text: l.text, link: l.url });
-      y += Math.round(this.textSize * 1.3) + 16; // the chip (line, padding, border) and a gap
+    const v = this.viewOnPage();
+    const m = Math.round(pw * 0.05);
+    // as wide as reads well, within what you see of the page
+    const w = Math.min(820, pw - 2 * m, Math.max(pw * 0.45, v[2] - v[0] - 2 * m));
+    const boxes = this.verseBoxes(got, w, this.textSize, this.color);
+    if (!boxes.length) return;
+    this.addTexts(p, boxes);
+    if (!this.fitVerse(p, boxes)) {
+      // not half a passage running off the page
+      this.undo();
+      this.redoStack.pop();
+      new Notice(TOO_LONG, 10000);
+      return;
     }
-    if (got.text) boxes.push({ ...at, id: uid(), y, text: got.text, serif: true });
-    p.texts.push(...boxes);
-    this.pushUndo({
-      page: p,
-      undo: () => {
-        p.texts = p.texts.filter((t) => !boxes.includes(t));
-        this.renderTextLayer(p);
-      },
-      do: () => {
-        p.texts.push(...boxes);
-        this.renderTextLayer(p);
-      },
-    });
-    this.setTool("text");
+    const h = this.stackVerse(boxes, 0, 0);
+    const wide = Math.max(...boxes.map((b) => this.textRect(b)[2])) || w;
+    const [x, y] = this.spotFor(p, wide, h, boxes);
+    this.stackVerse(boxes, x, y);
+    this.holdNew({ texts: boxes });
+    new Notice(`${got.linkOnly ? "Link" : "Verse"} added: drag it to its place, tap beside it when done.`);
+  }
+
+  // ---- Bible references while typing on the page (v0.55) -------------------------
+  // `put` gets what was typed ("John 3:16"), which one of these in the text
+  // it is (0 = the first), and the choice.
+  private verses(put: (typed: string, nth: number, it: VerseChoice) => void, links: boolean): VerseHook {
+    return verseHook(this.plugin, put, links);
+  }
+  // The passage for a choice, or null (a notice says why).
+  private async verseFor(it: VerseChoice): Promise<BibleInsert | null> {
+    if (it.kind === "link") return { text: "", links: refLinks(it.ref, providerTranslation(this.plugin, it.provider)), linkOnly: true };
+    const slow = window.setTimeout(() => new Notice(`Getting ${it.ref.human}…`), 500);
+    try {
+      return passageInsert(it.ref, await fetchPassage(it.provider, it.ref, bibleConfig(this.plugin)), bibleFormatOpts(this.plugin));
+    } catch (e) {
+      console.error("InkPages Bible insert failed", e);
+      new Notice(`Bible: ${e instanceof Error && e.message ? e.message : "lookup failed"}`);
+      return null;
+    } finally {
+      window.clearTimeout(slow);
+    }
+  }
+  private async verseIntoText(p: Page, tb: TextBox, typed: string, nth: number, it: VerseChoice) {
+    const got = await this.verseFor(it);
+    if (!got) return;
+    // (where it was typed: the text may have changed meanwhile)
+    const text = tb.text || "";
+    let at = -1;
+    for (let k = 0, i = text.indexOf(typed); i >= 0 && k <= nth; k++, i = text.indexOf(typed, i + 1)) at = i;
+    if (at < 0 || !(p.texts || []).includes(tb)) return this.copyVerse(got);
+    const alone = text.trim() === typed.trim();
+    const wasTyping = !!this.textEls.get(tb)?.contains(this.typingIn());
+    const before = (p.texts || []).slice();
+    const old = copyOf(tb);
+    // the box is the verse: its reference over it, one thing to move
+    const boxes = alone || got.linkOnly ? this.verseBoxes(got, tb.w, tb.size, tb.color) : [];
+    const own = boxes.find((b) => !b.link);
+    if (alone) {
+      if (own) {
+        tb.text = own.text;
+        if (own.group) tb.group = own.group;
+        boxes.splice(boxes.indexOf(own), 1, tb);
+      }
+      p.texts = [...before.filter((t) => t !== tb), ...boxes];
+    } else {
+      const words = got.linkOnly ? it.ref.human : got.plain;
+      tb.text = text.slice(0, at) + words + text.slice(at + typed.length);
+      // a link under the text: typed text can't hold one that opens Logos
+      if (boxes.length) p.texts = [...before, ...boxes];
+    }
     this.renderTextLayer(p);
+    if (alone) {
+      const narrow = this.fitVerse(p, boxes, false);
+      if (!narrow && !this.fitVerse(p, boxes)) {
+        p.texts = before;
+        Object.assign(tb, old);
+        if (!old.group) delete tb.group;
+        this.renderTextLayer(p);
+        new Notice(TOO_LONG, 10000);
+        return;
+      }
+      const h = this.stackVerse(boxes, 0, 0);
+      const ph = p.h || PAGE_PX.a4.h;
+      this.stackVerse(boxes, narrow ? old.x : Math.round((p.w || PAGE_PX.a4.w) * 0.05), Math.max(0, Math.min(old.y, ph - 20 - h)));
+    } else if (boxes.length) this.stackVerse(boxes, tb.x, this.textRect(tb)[3] + 10);
+    const now = copyOf(tb);
+    const after = (p.texts || []).slice();
+    const set = (list: TextBox[], look: TextBox) => {
+      p.texts = list.slice();
+      if (!look.group) delete tb.group;
+      Object.assign(tb, look);
+      this.refreshTexts(p);
+    };
+    this.pushUndo({ page: p, undo: () => set(before, old), do: () => set(after, now) });
     this.markDirty();
-    new Notice(
-      got.linkOnly
-        ? "Link added — drag to position; outside Text mode, a tap opens Logos."
-        : "Verse added as a text box — drag to position, A−/A+ to size."
+    if (wasTyping && after.includes(tb)) this.editText(tb);
+    else if (this.tool === "text") this.endTyping();
+  }
+  // In a table cell: plain text (`cell` may have been drawn anew).
+  private async verseIntoCell(cell: HTMLElement, typed: string, nth: number, it: VerseChoice) {
+    const got = await this.verseFor(it);
+    if (!got) return;
+    const text = cell.textContent || "";
+    let at = -1;
+    for (let k = 0, i = text.indexOf(typed); i >= 0 && k <= nth; k++, i = text.indexOf(typed, i + 1)) at = i;
+    if (at < 0 || !cell.isConnected) return this.copyVerse(got);
+    cell.textContent = text.slice(0, at) + got.plain + text.slice(at + typed.length);
+    cell.dispatchEvent(new Event("input", { bubbles: true }));
+    if (cell.doc.activeElement === cell) placeCaret(cell);
+  }
+  // The place was gone when the passage arrived: don't lose it.
+  private copyVerse(got: BibleInsert) {
+    void navigator.clipboard.writeText(got.plain || got.links.map((l) => l.text).join(", ")).then(
+      () => new Notice("The place for the passage was gone, so it was copied."),
+      () => new Notice("The place for the passage was gone.")
     );
   }
 
@@ -7957,26 +8621,185 @@ export class InkPagesView extends TextFileView {
   }
   private updateTextLayerMode() {
     const on = this.tool === "text";
-    for (const x of this.slots) {
-      x.textLayer.toggleClass("ip-text-mode", on);
-      x.imageLayer.toggleClass("ip-img-edit", on);
+    // Hand and Select: a press on a link takes hold of it, not opens it
+    const hold = this.tool === "hand" || this.tool === "select";
+    const layers: (HTMLElement | undefined)[] = [...this.slots.map((x) => x.textLayer), this.textLayer];
+    for (const l of layers) {
+      l?.toggleClass("ip-text-mode", on);
+      l?.toggleClass("ip-hold-mode", hold);
     }
-    if (this.textLayer) this.textLayer.toggleClass("ip-text-mode", on);
     // In text mode, bring images to the front so they can be moved/resized;
     // otherwise they sit behind the ink so you write on top of them.
+    for (const x of this.slots) x.imageLayer.toggleClass("ip-img-edit", on);
     if (this.imageLayer) this.imageLayer.toggleClass("ip-img-edit", on);
+    for (const x of this.slots) x.wrapper.toggleClass("ip-hand", this.tool === "hand");
+    this.wrapper?.toggleClass("ip-hand", this.tool === "hand");
   }
-  private renderTextLayer(p: Page) {
-    if (!this.textLayer) return;
-    this.textLayer.empty();
-    for (const tb of p.texts || []) this.renderTextBox(p, tb);
+  // The Text tool on an empty part of the page: a tap ends the typing, or
+  // (when not typing) starts a new text; a finger's drag moves the page.
+  private textPress: { id: number; cx: number; cy: number; typing: boolean } | null = null;
+  private typingWas = false;
+  private listenToTextLayer(layer: HTMLElement) {
+    layer.onpointerdown = (e) => {
+      if (this.tool !== "text" || e.target !== layer) return; // (on a box: see boxPress)
+      this.typingWas = !!this.typingIn();
+      if (e.pointerType === "touch") return this.touchDown(e);
+      if (e.button > 0) return;
+      this.textPress = { id: e.pointerId, cx: e.clientX, cy: e.clientY, typing: this.typingWas };
+    };
+    // (the focus is moved by the tap, not by the press)
+    layer.addEventListener("mousedown", (e) => {
+      if (e.target === layer) e.preventDefault();
+    });
+    layer.onpointermove = (e) => {
+      if (e.pointerType === "touch") this.touchMove(e);
+    };
+    const up = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return this.touchUp(e);
+      const t = this.textPress;
+      this.textPress = null;
+      if (!t || t.id !== e.pointerId || e.type === "pointercancel" || Math.hypot(e.clientX - t.cx, e.clientY - t.cy) > 8) return;
+      this.textTap(...this.pageFromClient(e.clientX, e.clientY));
+    };
+    layer.onpointerup = up;
+    layer.onpointercancel = up;
   }
-  private renderTextBox(p: Page, tb: TextBox) {
-    if (tb.link) {
-      this.renderLinkBox(p, tb);
+  // The text box or table cell being typed in.
+  private typingIn(): HTMLElement | null {
+    const a = this.uiDoc.activeElement as HTMLElement | null;
+    return a && a.isContentEditable && this.stageEl.contains(a) ? a : null;
+  }
+  private endTyping() {
+    this.typingIn()?.blur();
+    this.heldBox?.removeClass("ip-text-active");
+    this.heldBox = null;
+  }
+  private textTap(x: number, y: number) {
+    const at = this.typingIn();
+    const done = this.typingWas && !!at && !!(at.innerText || "").trim();
+    const held = !!this.heldBox;
+    this.endTyping();
+    if (done || held || this.toolBack) {
+      this.sweepEmptyTexts();
+      if (this.toolBack) this.setTool(this.toolBack);
       return;
     }
-    const el = this.textLayer.createDiv({ cls: "ip-text" });
+    this.createTextBoxAt(x, y);
+  }
+  // A link shows its bar when tapped with the Text tool (it takes no typing).
+  private heldBox: HTMLElement | null = null;
+  // The Text tool on a box: a tap types in it where you tapped, a drag moves
+  // it. While it's being typed in, its text can be selected as usual, and it
+  // is moved by its edge.
+  private boxPress(el: HTMLElement, p: Page, tb: TextBox) {
+    let pressed: { id: number; cx: number; cy: number; drag: boolean } | null = null;
+    el.addEventListener("pointerdown", (e) => {
+      e.stopPropagation();
+      if (this.tool !== "text" || e.button > 0 || pressed) return;
+      const t = e.target as HTMLElement;
+      if (t.closest(".ip-text-bar, .ip-text-resize")) return;
+      if (!tb.link && el.hasClass("ip-text-active") && t !== el) return;
+      pressed = { id: e.pointerId, cx: e.clientX, cy: e.clientY, drag: false };
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+    });
+    // the caret comes with the tap, not with the press (which may be a drag)
+    el.addEventListener("mousedown", (e) => {
+      if (pressed) e.preventDefault();
+    });
+    let boxes: TextBox[] = [];
+    let last = [0, 0];
+    el.addEventListener("pointermove", (e) => {
+      if (!pressed || e.pointerId !== pressed.id) return;
+      if (!pressed.drag) {
+        if (Math.hypot(e.clientX - pressed.cx, e.clientY - pressed.cy) < 6) return;
+        pressed.drag = true;
+        boxes = this.groupOf(p, tb);
+        last = [pressed.cx, pressed.cy];
+      }
+      const dx = (e.clientX - last[0]) / this.scale;
+      const dy = (e.clientY - last[1]) / this.scale;
+      last = [e.clientX, e.clientY];
+      for (const b of boxes) {
+        b.x += dx;
+        b.y += dy;
+        this.placeTextEl(b);
+      }
+    });
+    const up = (e: PointerEvent) => {
+      const s = pressed;
+      if (!s || e.pointerId !== s.id) return;
+      pressed = null;
+      if (s.drag) {
+        const dx = (last[0] - s.cx) / this.scale;
+        const dy = (last[1] - s.cy) / this.scale;
+        this.undoTextMove(p, boxes, dx, dy);
+        this.placeTextBar();
+        return;
+      }
+      if (e.type === "pointercancel") return;
+      if (tb.link) {
+        this.endTyping();
+        el.addClass("ip-text-active");
+        this.heldBox = el;
+        this.placeTextBar();
+      } else if (!el.hasClass("ip-text-active")) this.editText(tb, e.clientX, e.clientY);
+    };
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  }
+  // One undo step for boxes that have just been dragged by (dx, dy).
+  private undoTextMove(p: Page, boxes: TextBox[], dx: number, dy: number) {
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+    const [fx, fy] = this.backOnPage(p, this.textRect(boxes.find((b) => !b.link) || boxes[0]));
+    for (const b of boxes) {
+      b.x += fx;
+      b.y += fy;
+      this.placeTextEl(b);
+    }
+    dx += fx;
+    dy += fy;
+    this.pushUndo({
+      page: p,
+      undo: () => this.shiftStrokes(p, [], -dx, -dy, boxes),
+      do: () => this.shiftStrokes(p, [], dx, dy, boxes),
+    });
+    this.renderClipLayer(p);
+    this.markDirty();
+  }
+  // Keep the bar of the box in use on screen, whatever the zoom: over the
+  // box, or under it when there's no room over it.
+  private placeTextBar() {
+    const el = this.stageEl?.querySelector<HTMLElement>(".ip-text-mode .ip-text.ip-text-active");
+    const bar = el?.querySelector<HTMLElement>(".ip-text-bar");
+    if (!el || !bar) return;
+    const s = this.stageEl.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    bar.style.maxWidth = Math.round(s.width - 16) + "px";
+    const w = bar.offsetWidth;
+    const h = bar.offsetHeight;
+    const left = Math.max(s.left + 8, Math.min(r.left, s.right - 8 - w));
+    bar.style.left = (left - r.left) / this.scale + "px";
+    el.toggleClass("ip-bar-below", r.top - h - 10 < s.top || el.hasClass("ip-under-ref"));
+  }
+  // `into`: the page's text layer while the page is being built.
+  private renderTextLayer(p: Page, into?: HTMLElement) {
+    const layer = into ?? this.slotOf(p)?.textLayer;
+    if (!layer) return; // (not on screen)
+    layer.empty();
+    for (const tb of p.texts || []) this.renderTextBox(p, tb, layer);
+  }
+  private renderTextBox(p: Page, tb: TextBox, layer: HTMLElement) {
+    if (tb.link) {
+      this.renderLinkBox(p, tb, layer);
+      return;
+    }
+    const el = layer.createDiv({ cls: "ip-text" });
+    // (a verse: its bar goes under it, not over the reference)
+    el.toggleClass("ip-under-ref", !!tb.group && (p.texts || []).some((t) => t.group === tb.group && t.link));
     this.textEls.set(tb, el);
     el.style.left = tb.x + "px";
     el.style.top = tb.y + "px";
@@ -8029,15 +8852,21 @@ export class InkPagesView extends TextFileView {
     applyTextStyle(body, tb);
     body.setText(tb.text);
 
-    attachSuggest(this.app, body, () => this.file?.path ?? ""); // [[ and # (v0.39)
-    body.addEventListener("focusin", () => el.addClass("ip-text-active"));
+    // [[ and # (v0.39), Bible references (v0.55)
+    attachSuggest(this.app, body, () => this.file?.path ?? "", this.verses((typed, nth, it) => void this.verseIntoText(p, tb, typed, nth, it), true));
+    body.addEventListener("focusin", () => {
+      this.heldBox?.removeClass("ip-text-active");
+      this.heldBox = null;
+      el.addClass("ip-text-active");
+      this.placeTextBar();
+    });
     body.addEventListener("focusout", () => el.removeClass("ip-text-active"));
     body.addEventListener("input", () => {
       tb.text = body.innerText;
       this.markDirty();
     });
     body.addEventListener("focusout", () => this.renderClipLayer(p));
-    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    this.boxPress(el, p, tb);
 
     dec.onclick = () => {
       tb.size = Math.max(10, Math.round(tb.size * 0.85));
@@ -8051,9 +8880,9 @@ export class InkPagesView extends TextFileView {
     };
     del.onclick = () => this.deleteTextBox(p, tb);
 
-    this.attachBoxDrag(move, el, tb, "move");
+    this.attachBoxDrag(move, el, p, tb, "move");
     const rz = el.createDiv({ cls: "ip-text-resize" });
-    this.attachBoxDrag(rz, el, tb, "resize");
+    this.attachBoxDrag(rz, el, p, tb, "resize");
   }
   // Change a text box's style (one undo step), keeping the caret if typing.
   private styleTextBox(p: Page, tb: TextBox, patch: Partial<TextBox>) {
@@ -8140,6 +8969,7 @@ export class InkPagesView extends TextFileView {
   private attachBoxDrag(
     handle: HTMLElement,
     el: HTMLElement,
+    p: Page,
     tb: TextBox,
     mode: "move" | "resize"
   ) {
@@ -8153,17 +8983,18 @@ export class InkPagesView extends TextFileView {
       }
       const sx = e.clientX;
       const sy = e.clientY;
-      const ox = tb.x;
-      const oy = tb.y;
       const ow = tb.w;
+      const boxes = this.groupOf(p, tb);
+      const from = boxes.map((b) => [b.x, b.y]);
       const move = (ev: PointerEvent) => {
         const dx = (ev.clientX - sx) / this.scale;
         const dy = (ev.clientY - sy) / this.scale;
         if (mode === "move") {
-          tb.x = Math.round(ox + dx);
-          tb.y = Math.round(oy + dy);
-          el.style.left = tb.x + "px";
-          el.style.top = tb.y + "px";
+          boxes.forEach((b, i) => {
+            b.x = Math.round(from[i][0] + dx);
+            b.y = Math.round(from[i][1] + dy);
+            this.placeTextEl(b);
+          });
         } else {
           tb.w = Math.max(60, Math.round(ow + dx));
           el.style.width = tb.w + "px";
@@ -8177,7 +9008,17 @@ export class InkPagesView extends TextFileView {
         } catch {
           /* ignore */
         }
-        this.markDirty();
+        if (mode === "move") this.undoTextMove(p, boxes, tb.x - from[boxes.indexOf(tb)][0], tb.y - from[boxes.indexOf(tb)][1]);
+        else if (tb.w !== ow) {
+          const nw = tb.w;
+          const set = (w: number) => {
+            tb.w = w;
+            this.refreshTexts(p);
+          };
+          this.pushUndo({ page: p, undo: () => set(ow), do: () => set(nw) });
+          this.markDirty();
+        }
+        this.placeTextBar();
       };
       handle.addEventListener("pointermove", move);
       handle.addEventListener("pointerup", up);
@@ -8216,9 +9057,10 @@ export class InkPagesView extends TextFileView {
     this.textMade.set(box, this.undoStack[this.undoStack.length - 1]);
     this.renderTextLayer(p);
     this.markDirty();
+    // at once (iOS only opens its keyboard then), and again if that was lost
+    this.editText(box);
     window.setTimeout(() => {
-      const el = this.textLayer?.querySelector<HTMLElement>(".ip-text:last-child .ip-text-body");
-      el?.focus();
+      if (this.tool === "text" && !this.typingIn()) this.editText(box);
     }, 0);
   }
   // Empty text boxes (a stray tap with the Text tool) are tidied away when
@@ -8254,32 +9096,24 @@ export class InkPagesView extends TextFileView {
       this.redoStack = this.redoStack.filter((c) => !gone.has(c));
     }
   }
+  // (a verse goes with its reference; the reference can go alone)
   private deleteTextBox(p: Page, tb: TextBox) {
-    const i = (p.texts || []).indexOf(tb);
-    if (i < 0) return;
-    p.texts.splice(i, 1);
-    this.pushUndo({
-      page: p,
-      undo: () => {
-        p.texts.splice(i, 0, tb);
-        this.renderTextLayer(p);
-      },
-      do: () => {
-        const j = p.texts.indexOf(tb);
-        if (j >= 0) p.texts.splice(j, 1);
-        this.renderTextLayer(p);
-      },
-    });
-    this.renderTextLayer(p);
+    const list = p.texts || [];
+    if (!list.includes(tb)) return;
+    const gone = tb.link ? [tb] : this.groupOf(p, tb);
+    const before = list.slice();
+    const after = list.filter((t) => !gone.includes(t));
+    const set = (v: TextBox[]) => {
+      p.texts = v.slice();
+      this.renderTextLayer(p);
+    };
+    this.pushUndo({ page: p, undo: () => set(before), do: () => set(after) });
+    set(after);
+    this.renderClipLayer(p);
     this.markDirty();
   }
 
   // ---- links ----------------------------------------------------------------
-  private viewportTopLeft(): [number, number] {
-    const vx = Math.max(0, -this.pan.x / this.scale) + 40;
-    const vy = Math.max(0, -this.pan.y / this.scale) + 40;
-    return [Math.round(vx), Math.round(vy)];
-  }
   // A note was made, renamed or deleted (here, in another view of this
   // notebook, anywhere): links to it stop or start looking unresolved.
   private linkStateTimer: number | null = null;
@@ -8328,8 +9162,8 @@ export class InkPagesView extends TextFileView {
     // set for new notes); the vault watcher above then updates the chips
     void this.app.workspace.openLinkText(target, this.file?.path ?? "", true);
   }
-  private renderLinkBox(p: Page, tb: TextBox) {
-    const el = this.textLayer.createDiv({ cls: "ip-text ip-linkbox" });
+  private renderLinkBox(p: Page, tb: TextBox, layer: HTMLElement) {
+    const el = layer.createDiv({ cls: "ip-text ip-linkbox" });
     this.textEls.set(tb, el);
     el.style.left = tb.x + "px";
     el.style.top = tb.y + "px";
@@ -8340,90 +9174,56 @@ export class InkPagesView extends TextFileView {
     chip.toggleClass("is-unresolved", this.linkUnresolved(tb.link));
     chip.onclick = (e) => {
       e.stopPropagation();
-      if (this.tool === "text") return; // in edit mode, dragging takes over
+      if (this.tool === "text") return; // in edit mode, its bar opens it
       this.openLink(tb.link);
     };
     const bar = el.createDiv({ cls: "ip-text-bar" });
     const move = bar.createSpan({ cls: "ip-th ip-move", text: "✥" });
+    const open = bar.createSpan({ cls: "ip-th", text: "Open" });
     const del = bar.createSpan({ cls: "ip-th ip-del", text: "✕", attr: { "aria-label": "Delete this link" } });
-    el.addEventListener("pointerdown", (e) => e.stopPropagation());
+    open.onclick = () => this.openLink(tb.link);
     del.onclick = () => this.deleteTextBox(p, tb);
-    this.attachBoxDrag(move, el, tb, "move");
+    this.boxPress(el, p, tb);
+    this.attachBoxDrag(move, el, p, tb, "move");
   }
   private async insertLinkFlow() {
     const target = await this.pickLink("Insert a link to…");
     if (target) this.addLinkBox(target, this.linkText(target));
   }
   private addLinkBox(target: string, label?: string) {
-    const p = this.pageRef;
+    const p = this.pageInView();
     if (!p) return;
-    if (!p.texts) p.texts = [];
-    const [vx, vy] = this.viewportTopLeft();
-    const box: TextBox = {
+    this.addNewText(p, {
       id: uid(),
-      x: vx,
-      y: vy,
+      x: 0,
+      y: 0,
       w: 320,
       size: Math.max(22, Math.round(this.textSize * 0.7)),
       color: "#1f61c4",
       text: label || target,
       link: target,
       serif: false,
-    };
-    p.texts.push(box);
-    this.pushUndo({
-      page: p,
-      undo: () => {
-        const i = p.texts.indexOf(box);
-        if (i >= 0) p.texts.splice(i, 1);
-        this.renderTextLayer(p);
-      },
-      do: () => {
-        p.texts.push(box);
-        this.renderTextLayer(p);
-      },
     });
-    this.setTool("text");
-    this.renderTextLayer(p);
-    this.markDirty();
-    new Notice("Link added — leave Text mode and tap it to open the note.");
+    new Notice("Link added: drag it to its place, tap beside it when done. With a pen tool, a tap opens it.");
+  }
+  // One new box, in a free place in sight, held by the Hand tool.
+  private addNewText(p: Page, box: TextBox) {
+    this.addTexts(p, [box]);
+    const r = this.textRect(box);
+    [box.x, box.y] = this.spotFor(p, r[2] - r[0], r[3] - r[1], [box]);
+    this.placeTextEl(box);
+    this.holdNew({ texts: [box] });
   }
   private insertDateStamp() {
-    const p = this.pageRef;
+    const p = this.pageInView();
     if (!p) return;
-    if (!p.texts) p.texts = [];
     const text = new Date().toLocaleDateString(undefined, {
       weekday: "short",
       year: "numeric",
       month: "short",
       day: "numeric",
     });
-    const [vx, vy] = this.viewportTopLeft();
-    const box: TextBox = {
-      id: uid(),
-      x: vx,
-      y: vy,
-      w: 360,
-      size: this.textSize,
-      color: this.color,
-      text,
-      serif: true,
-    };
-    p.texts.push(box);
-    this.pushUndo({
-      page: p,
-      undo: () => {
-        const i = p.texts.indexOf(box);
-        if (i >= 0) p.texts.splice(i, 1);
-        this.renderTextLayer(p);
-      },
-      do: () => {
-        p.texts.push(box);
-        this.renderTextLayer(p);
-      },
-    });
-    this.renderTextLayer(p);
-    this.markDirty();
+    this.addNewText(p, { id: uid(), x: 0, y: 0, w: 360, size: this.textSize, color: this.color, text, serif: true });
   }
 
   // ---- handwriting to text (step 16) -------------------------------------------
@@ -8672,22 +9472,23 @@ export class InkPagesView extends TextFileView {
   autoOcrDelay = 8000;
 
   // ---- images / attachments -------------------------------------------------
-  private renderImageLayer(p: Page) {
-    if (!this.imageLayer) return;
-    this.imageLayer.empty();
-    for (const im of p.images || []) this.renderImageObject(p, im);
-    for (const t of p.tables || []) renderTableEl(this.imageLayer, t, this.tableHost(p), undefined, paperOf(p.bgColor));
+  private renderImageLayer(p: Page, into?: HTMLElement) {
+    const layer = into ?? this.slotOf(p)?.imageLayer;
+    if (!layer) return; // (not on screen)
+    layer.empty();
+    for (const im of p.images || []) this.renderImageObject(p, im, layer);
+    for (const t of p.tables || []) renderTableEl(layer, t, this.tableHost(p), undefined, paperOf(p.bgColor));
   }
 
   // ---- tables (step 14) -------------------------------------------------------
   private tableHost(p: Page): TableHost {
     const redraw = () => {
-      if (p === this.pageRef) this.renderImageLayer(p);
+      this.renderImageLayer(p);
     };
     return {
       scale: () => this.scale,
       typed: () => this.markDirty(false),
-      suggest: (cell: HTMLElement) => void attachSuggest(this.app, cell, () => this.file?.path ?? ""),
+      suggest: (cell: HTMLElement) => void attachSuggest(this.app, cell, () => this.file?.path ?? "", this.verses((typed, nth, it) => void this.verseIntoCell(cell, typed, nth, it), false)),
       changed: (t, before) => {
         const after = JSON.stringify(t);
         const set = (json: string) => {
@@ -8723,10 +9524,11 @@ export class InkPagesView extends TextFileView {
   }
   private insertTableFlow() {
     new TableSizeModal(this.app, (rows, cols) => {
-      const p = this.pageRef;
+      const p = this.pageInView();
       if (!p) return;
-      const [vx, vy] = this.viewportTopLeft();
-      const t = newTable(vx, vy + 40, rows, cols, p.w || PAGE_PX.a4.w);
+      const t = newTable(0, 0, rows, cols, p.w || PAGE_PX.a4.w);
+      const r = this.objRect(t);
+      [t.x, t.y] = this.spotFor(p, r[2], r[3]);
       const list = p.tables || (p.tables = []);
       list.push(t);
       this.pushUndo({
@@ -8734,23 +9536,25 @@ export class InkPagesView extends TextFileView {
         undo: () => {
           const i = (p.tables || []).indexOf(t);
           if (i >= 0) p.tables.splice(i, 1);
-          if (p === this.pageRef) this.renderImageLayer(p);
+          this.renderImageLayer(p);
         },
         do: () => {
           (p.tables || (p.tables = [])).push(t);
-          if (p === this.pageRef) this.renderImageLayer(p);
+          this.renderImageLayer(p);
         },
       });
-      this.setTool("text");
+      this.setTool("text", this.tool === "text" ? null : this.tool);
       this.renderImageLayer(p);
+      this.bringIntoView(this.objRect(t));
       this.markDirty();
       // straight to typing in the first cell
       const c = this.imageLayer?.querySelector<HTMLElement>(`.ip-tableobj[data-id="${t.id}"] .ip-tbl-cell`);
       c?.focus();
     }).open();
   }
-  private renderImageObject(p: Page, im: ImageObj) {
-    const el = this.imageLayer.createDiv({ cls: "ip-imgobj" });
+  private renderImageObject(p: Page, im: ImageObj, layer: HTMLElement) {
+    const el = layer.createDiv({ cls: "ip-imgobj" });
+    el.dataset.id = im.id;
     el.style.left = im.x + "px";
     el.style.top = im.y + "px";
     el.style.width = im.w + "px";
@@ -8776,12 +9580,13 @@ export class InkPagesView extends TextFileView {
     const rz = el.createDiv({ cls: "ip-img-resize" });
     el.addEventListener("pointerdown", (e) => e.stopPropagation());
     del.onclick = () => this.deleteImage(p, im);
-    this.attachImageDrag(move, el, im, "move");
-    this.attachImageDrag(rz, el, im, "resize");
+    this.attachImageDrag(move, el, p, im, "move");
+    this.attachImageDrag(rz, el, p, im, "resize");
   }
   private attachImageDrag(
     handle: HTMLElement,
     el: HTMLElement,
+    p: Page,
     im: ImageObj,
     mode: "move" | "resize"
   ) {
@@ -8799,6 +9604,7 @@ export class InkPagesView extends TextFileView {
       const oy = im.y;
       const ow = im.w;
       const oh = im.h;
+      const was = lookOf(im);
       const aspect = oh / ow || 1;
       const move = (ev: PointerEvent) => {
         const dx = (ev.clientX - sx) / this.scale;
@@ -8824,6 +9630,13 @@ export class InkPagesView extends TextFileView {
         } catch {
           /* ignore */
         }
+        if (im.x === ox && im.y === oy && im.w === ow) return;
+        const now = lookOf(im);
+        const set = (v: ObjLook) => {
+          setLook(im, v);
+          this.renderImageLayer(p);
+        };
+        this.pushUndo({ page: p, undo: () => set(was), do: () => set(now) });
         this.markDirty();
       };
       handle.addEventListener("pointermove", move);
@@ -8910,7 +9723,7 @@ export class InkPagesView extends TextFileView {
           new Notice("Could not save that image.");
           return;
         }
-        const p = this.pageRef;
+        const p = this.pageInView();
         if (!p) return;
         if (!p.images) p.images = [];
         const pw = p.w || PAGE_PX.a4.w;
@@ -8918,7 +9731,7 @@ export class InkPagesView extends TextFileView {
         const natH = saved.h || Math.round(natW * 0.75);
         const boxW = Math.min(Math.round(pw * 0.5), natW);
         const boxH = Math.round(boxW * (natH / natW));
-        const [vx, vy] = this.viewportTopLeft();
+        const [vx, vy] = this.spotFor(p, boxW, boxH);
         const im: ImageObj = {
           id: uid(),
           x: vx,
@@ -8940,10 +9753,10 @@ export class InkPagesView extends TextFileView {
             this.renderImageLayer(p);
           },
         });
-        this.setTool("text");
         this.renderImageLayer(p);
         this.markDirty();
-        new Notice("Image added — in Text mode drag to move / corner to resize.");
+        this.holdNew({ objs: [im] });
+        new Notice("Image added: drag it to its place, a corner to size it; tap beside it when done.");
       } catch (e) {
         console.error("InkPages: image insert failed", e);
         new Notice("Could not add image — see console.");
