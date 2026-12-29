@@ -344,6 +344,8 @@
   inset: 0;
   z-index: 3;
   touch-action: none; /* prevent scroll/zoom gestures while writing */
+  user-select: none; /* iPad: no text selection starts from a stroke */
+  -webkit-user-select: none;
   cursor: crosshair;
 }
 /* the Hand tool: the page itself, something to take hold of, scrolling */

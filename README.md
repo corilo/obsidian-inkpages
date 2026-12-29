@@ -1488,8 +1488,13 @@ Settings → InkPages → *Instant ink on BOOX*:
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
 
-### Changes in v0.55.1 (Instant ink with touch-screen pens)
+### Changes in v0.55.1 (Apple Pencil, instant ink with touch-screen pens)
 
+- **iPad: no more wait between two strokes.** After each stroke iPadOS held the
+  Apple Pencil back for a moment (its Scribble feature, and the wait for a
+  double tap), so quick strokes came late or were lost. The page now tells
+  iPadOS that it handles the Pencil itself. Not yet confirmed on a real iPad; if
+  it still happens, turn off **Settings → Apple Pencil → Scribble** on the iPad.
 - **BOOX tablets whose pen writes through the touch screen** (InkSense Plus on
   the Palma 3): the InkPages Pen app couldn't hear these pens, so there was no
   instant ink. InkPages now sends it the strokes to draw. Needs

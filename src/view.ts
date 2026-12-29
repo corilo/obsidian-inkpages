@@ -3334,6 +3334,7 @@ export class InkPagesView extends TextFileView {
       );
     live.onpointerup = (e) => this.onPointerUp(e);
     live.onpointercancel = (e) => this.onPointerUp(e);
+    if (Platform.isIosApp) this.claimPencil(live);
     // pressing the pen's side button on the screen is a "right click":
     // don't open a context menu over the page
     live.oncontextmenu = (e) => {
@@ -3364,6 +3365,22 @@ export class InkPagesView extends TextFileView {
       true
     );
     return slot;
+  }
+  // iPad: unless a page says it handles the Pencil's touches itself, iPadOS
+  // holds the next stroke back after each one (Scribble looks whether it is
+  // handwriting for a text field, WebKit whether a double tap or a text
+  // selection follows): quick strokes came late or not at all. The strokes
+  // themselves come as pointer events, which this leaves alone. While a text
+  // is being typed, the tap must still be able to end that.
+  private claimPencil(live: HTMLCanvasElement) {
+    const claim = (e: TouchEvent) => {
+      const pencil = [...e.changedTouches].some((t) => (t as Touch & { touchType?: string }).touchType === "stylus");
+      if (!pencil || !e.cancelable) return;
+      const a = this.uiDoc.activeElement as HTMLElement | null;
+      if (a && (a.isContentEditable || a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
+      e.preventDefault();
+    };
+    for (const t of ["touchstart", "touchmove", "touchend"] as const) live.addEventListener(t, claim, { passive: false });
   }
   private activateSlot(slot: Slot) {
     if (this.pageRef && this.pageRef !== slot.page && this.hasSel()) this.clearSelection();
