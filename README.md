@@ -3,7 +3,7 @@
 [![Plugin version](https://img.shields.io/github/manifest-json/v/corilo/obsidian-inkpages?label=plugin&color=7c3aed)](https://github.com/corilo/obsidian-inkpages/blob/main/manifest.json)
 [![Install from Obsidian's community plugins](https://img.shields.io/badge/install-Obsidian_community_plugins-7c3aed?logo=obsidian&logoColor=white)](https://community.obsidian.md/plugins/inkpages)
 [![Obsidian](https://img.shields.io/github/manifest-json/minAppVersion/corilo/obsidian-inkpages?label=Obsidian&logo=obsidian&logoColor=white&color=483699)](https://obsidian.md)
-[![InkPages Pen app](https://img.shields.io/badge/InkPages_Pen-0.6.7-3ddc84?logo=android&logoColor=white)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)
+[![InkPages Pen app](https://img.shields.io/badge/InkPages_Pen-0.6.8-3ddc84?logo=android&logoColor=white)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.8.apk)
 [![E-ink ready](https://img.shields.io/badge/e--ink-ready-000000)](#why-inkpages)
 [![Tested on](https://img.shields.io/badge/tested_on-BOOX_%7C_Windows_%7C_Linux-555555)](#notes--current-limits-v01)
 [![License: MIT](https://img.shields.io/github/license/corilo/obsidian-inkpages?color=blue)](LICENSE)
@@ -77,7 +77,7 @@ All taken in the Obsidian desktop app, with the plugin as it is in this reposito
 - **The plugin:** [InkPages in Obsidian's community plugins](https://community.obsidian.md/plugins/inkpages)
   ([how to install](#install)).
 - **For BOOX tablets, the InkPages Pen app:**
-  **[download InkPages Pen 0.6.7 (APK)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)**
+  **[download InkPages Pen 0.6.8 (APK)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.8.apk)**
   ([how to install](#on-a-boox-the-inkpages-pen-app)). Free; ink with no lag.
 
 📖 **Guide:** [corilo.github.io/obsidian-inkpages](https://corilo.github.io/obsidian-inkpages/)
@@ -385,7 +385,7 @@ that has Obsidian and click **Add to Obsidian**. Obsidian opens at InkPages:
 
 A small free companion app that draws your ink with no lag. On the tablet:
 
-1. **[Download InkPages Pen 0.6.7 (APK, 21 MB)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)**
+1. **[Download InkPages Pen 0.6.8 (APK, 21 MB)](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.8.apk)**
    and tap the file to install it. If Android asks, allow installing apps from
    your browser.
 2. Let it show on top of other apps. **On a BOOX, do this in the BOOX's own
@@ -1360,7 +1360,7 @@ doesn't read them.
 Obsidian on Android runs in a WebView, so the pen reaches InkPages late and
 BOOX's fast handwriting mode only exists for a few approved apps (OneNote,
 Evernote, WPS). The **InkPages Pen** app (source in `android/`; download
-[InkPages-Pen-0.6.7.apk](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.7.apk)
+[InkPages-Pen-0.6.8.apk](https://raw.githubusercontent.com/corilo/obsidian-inkpages/main/android/InkPages-Pen-0.6.8.apk)
 from this repository)
 draws the stroke straight onto the e-ink screen with BOOX's pen engine while
 you write, and InkPages' own finished stroke replaces it when you lift the pen.
@@ -1415,6 +1415,15 @@ InkPages tells the app where the pages are and which pen you hold, so:
   to InkPages, which erases along it (within about a second; never twice).
   The app's screen shows a **Pen button** line (what BOOX reported, and
   how), and Settings → InkPages Pen → *Test* includes it.
+- app 0.6.8 (with InkPages 0.55.1): **pens that write through the touch
+  screen**, such as InkSense Plus on the Palma 3. Those tablets have no pen
+  layer, and BOOX's pen reader, which the app listens to, only knows pen
+  layers (`Wacom`, `hanvon`, `onyx_emp`): it never heard the pen, so there was
+  no instant ink. There InkPages now sends the app each stroke while you write
+  it, and the app draws it straight on the e-ink screen. InkPages keeps drawing
+  its own live line as well. Not yet confirmed on a real Palma 3: if no quick
+  line shows, send what the app says after **Pen:**. Nothing changes on tablets
+  with a pen layer (Wacom EMR pens).
 - app 0.6.7: **the quick line no longer borrows another app's pen**. BOOX has
   one pen engine for the whole device; writing in NeoReader (or another
   native app) leaves its pen — say a green marker — in that shared state, and
@@ -1478,6 +1487,21 @@ Settings → InkPages → *Instant ink on BOOX*:
 
 Changes apply within a quarter of a second, no restart needed; the app's
 screen shows what it is using.
+
+### Changes in v0.55.1 (Apple Pencil, instant ink with touch-screen pens)
+
+- **iPad: no more wait between two strokes.** After each stroke iPadOS held the
+  Apple Pencil back for a moment (its Scribble feature, and the wait for a
+  double tap), so quick strokes came late or were lost. The page now tells
+  iPadOS that it handles the Pencil itself. Not yet confirmed on a real iPad; if
+  it still happens, turn off **Settings → Apple Pencil → Scribble** on the iPad.
+- **BOOX tablets whose pen writes through the touch screen** (InkSense Plus on
+  the Palma 3): the InkPages Pen app couldn't hear these pens, so there was no
+  instant ink. InkPages now sends it the strokes to draw. Needs
+  [InkPages Pen 0.6.8](#on-a-boox-the-inkpages-pen-app); not yet confirmed on a
+  real Palma 3. Nothing changes on other tablets.
+- The app's own screen now says to allow displaying over other apps in the
+  BOOX's own Settings, and shows which pen it found (**Pen:**).
 
 ### Changes in v0.55.0 (Hand tool, Bible verses on the page)
 

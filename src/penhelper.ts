@@ -87,6 +87,10 @@ export interface HelperReply {
   app?: string;
   version?: string;
   drawing?: boolean; // the helper is drawing for us right now
+  // (app 0.6.8+) it can't hear this tablet's pen (one that writes through the
+  // touch screen, as on the Palma 3): send it the strokes, and it draws them
+  feed?: boolean;
+  pen?: string; // what it found out about the pen (for the status)
   listening?: boolean; // (app 0.6.5+) its pen reader is on, drawing nothing (eraser)
   cal?: [number, number]; // its screen offset of the Obsidian window (px)
   // (app 0.6.2+) where it really draws, in Obsidian's CSS px: the page
@@ -110,6 +114,18 @@ export interface AppErase {
   t1: number; // pen up
   pts: number[]; // x, y, x, y… (CSS px, viewport)
 }
+
+// a piece of a stroke for the app: x, y, x, y… in Obsidian's CSS px
+interface StrokePart {
+  id: number;
+  pts: number[];
+  begin?: boolean;
+  end?: boolean;
+  cancel?: boolean;
+  sx?: number; // where the pen went down on the screen
+  sy?: number;
+}
+const px = (v: number) => Math.round(v * 10) / 10;
 
 type Transport = (path: string, body: string | null) => Promise<HelperReply>;
 
@@ -168,6 +184,71 @@ export class PenHelper {
   // The helper answered recently and says it is drawing for us.
   get drawing(): boolean {
     return !!this.reply?.drawing && performance.now() - this.lastOkAt < 3000;
+  }
+  // It wants the strokes sent to it (see HelperReply.feed).
+  get feeding(): boolean {
+    return !!this.reply?.feed && performance.now() - this.lastOkAt < 3000;
+  }
+  // ---- a stroke for the app to draw (feeding) ---------------------------------
+  // One request at a time, so the points arrive in order; what comes in
+  // meanwhile goes in the next one.
+  private feedId = 0;
+  private feedOn = false;
+  private feedQueue: StrokePart[] = [];
+  private feedBusy = false;
+  private feedVia: Transport | null = null;
+  feedBegin(e: PointerEvent) {
+    if (this.feedOn) this.feedEnd();
+    if (!this.feeding) return;
+    this.feedOn = true;
+    this.feedId = Date.now();
+    this.feedQueue.push({ id: this.feedId, begin: true, sx: e.screenX, sy: e.screenY, pts: [px(e.clientX), px(e.clientY)] });
+    void this.pump();
+  }
+  feedPoint(x: number, y: number) {
+    if (!this.feedOn) return;
+    const last = this.feedQueue[this.feedQueue.length - 1];
+    if (last && last.id === this.feedId) last.pts.push(px(x), px(y));
+    else this.feedQueue.push({ id: this.feedId, pts: [px(x), px(y)] });
+    void this.pump();
+  }
+  // cancel: what was drawn isn't ink (an erase, a gesture taken back)
+  feedEnd(cancel = false) {
+    if (!this.feedOn) return;
+    this.feedOn = false;
+    const last = this.feedQueue[this.feedQueue.length - 1];
+    if (last && last.id === this.feedId) {
+      last.end = true;
+      last.cancel = cancel;
+    } else this.feedQueue.push({ id: this.feedId, pts: [], end: true, cancel });
+    void this.pump();
+  }
+  private async pump() {
+    if (this.feedBusy) return;
+    this.feedBusy = true;
+    try {
+      for (let m = this.feedQueue.shift(); m; m = this.feedQueue.shift()) {
+        const body = JSON.stringify({ v: 1, ...m });
+        // the browser's own request is the quick one; the other way round if
+        // it isn't let through
+        for (const t of this.feedVia ? [this.feedVia] : [...this.candidates].reverse()) {
+          try {
+            await t("/stroke", body);
+            this.feedVia = t;
+            break;
+          } catch {
+            this.feedVia = null;
+          }
+        }
+        if (!this.feedVia) {
+          // not getting through: leave this stroke to InkPages' own line
+          this.feedOn = false;
+          this.feedQueue = [];
+        }
+      }
+    } finally {
+      this.feedBusy = false;
+    }
   }
   // Its pen reader is on (drawing, or listening for the pen button while
   // InkPages' eraser is on), so it can say whether a pen-down was erasing.

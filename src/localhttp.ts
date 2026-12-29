@@ -29,7 +29,7 @@ export function localRequest(url: string, o: LocalRequest = {}): Promise<LocalRe
     if (o.body !== undefined) x.setRequestHeader("Content-Type", "text/plain");
     const reply = (data: ArrayBuffer): LocalReply => {
       const len = x.getResponseHeader("Content-Length");
-      return { status: x.status, range: x.getResponseHeader("Content-Range") || "", length: len ? +len : -1, data };
+      return { status: x.status, range: (o.range && x.getResponseHeader("Content-Range")) || "", length: len ? +len : -1, data };
     };
     x.onreadystatechange = () => {
       if (x.readyState !== XMLHttpRequest.HEADERS_RECEIVED || !o.only || x.status === o.only) return;

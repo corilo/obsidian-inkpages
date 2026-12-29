@@ -48,7 +48,7 @@ import kotlin.math.roundToInt
 class PenService : Service() {
     companion object {
         const val PORT = 47291
-        const val VERSION = "0.6.6"
+        const val VERSION = "0.6.8"
         private const val CHANNEL = "inkpages_pen"
         private const val TAG = "InkPagesPen"
 
@@ -61,6 +61,7 @@ class PenService : Service() {
         @Volatile var lookText = "—"
         @Volatile var areaText = "—"
         @Volatile var buttonText = "not pressed yet"
+        @Volatile var penText = "—"
 
         fun start(ctx: Context) {
             ctx.startForegroundService(Intent(ctx, PenService::class.java))
@@ -76,6 +77,13 @@ class PenService : Service() {
     private lateinit var wm: WindowManager
     private var view: SurfaceView? = null
     private var th: TouchHelper? = null
+    // 0.6.8: BOOX's pen reader can't hear this tablet's pen, so InkPages sends
+    // the strokes (null: it can, and th draws them)
+    private var fed: FedPen? = null
+    private var fedStrokes = 0
+    private var fedId = -1L
+    private var fedAt = 0L // uptime ms of the last points
+    private val fedPts = ArrayList<Float>() // view px
     private var server: HelperServer? = null
     private var opened = false
     private var lastKey = ""
@@ -203,6 +211,7 @@ class PenService : Service() {
         main.removeCallbacksAndMessages(null)
         server?.stop()
         try { th?.closeRawDrawing() } catch (_: Exception) {}
+        fed?.close()
         try { view?.let { wm.removeViewImmediate(it) } } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -275,6 +284,20 @@ class PenService : Service() {
         lp.gravity = Gravity.START or Gravity.TOP
         wm.addView(v, lp)
         view = v
+        val names = PenHardware.names()
+        if (!PenHardware.readerHears(names)) {
+            val f = FedPen(v)
+            fed = f
+            describePen(names)
+            v.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                v.getLocationOnScreen(viewLoc)
+                openW = v.width
+                openH = v.height
+                opened = true
+            }
+            return
+        }
+        describePen(names)
         val helper = TouchHelper.create(v, 2, callback)
         th = helper
         v.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -286,6 +309,91 @@ class PenService : Service() {
                 main.postDelayed({ restartRaw("screen size changed") }, 150)
             }
         }
+    }
+
+    private fun describePen(names: List<String> = PenHardware.names()) {
+        val f = fed
+        penText = (if (f == null) "BOOX's pen reader hears it" else
+            "writes through the touch screen: InkPages 0.55.1+ sends the strokes; $fedStrokes so far") +
+            "; chip ${f?.chip ?: "known"} (${Build.HARDWARE}, ${Build.MODEL}); inputs: " +
+            names.distinct().joinToString(", ")
+    }
+
+    // ---- strokes sent by InkPages (0.6.8) -------------------------------------
+    // {id, begin, end, cancel, sx, sy, pts: [x, y, x, y…]} in Obsidian's CSS px
+    private fun feed(m: JSONObject) {
+        val f = fed ?: return
+        lastStateAt = SystemClock.uptimeMillis()
+        val id = m.optLong("id", 0L)
+        if (m.optBoolean("begin", false)) {
+            if (penIsDown) feedEnd(false)
+            if (!drawingOn) return
+            m.optJSONArray("pts")?.let { placeFrom(m, it) }
+            fedId = id
+            fedPts.clear()
+            penIsDown = true
+            main.removeCallbacks(fedRest)
+            f.begin(inkWidth, inkColor, inkStyle)
+        }
+        if (!penIsDown || id != fedId) return
+        fedAt = SystemClock.uptimeMillis()
+        val a = m.optJSONArray("pts")
+        if (a != null) {
+            var i = 0
+            while (i + 1 < a.length()) {
+                val x = (a.optDouble(i) * k + offX - viewLoc[0]).toFloat()
+                val y = (a.optDouble(i + 1) * k + offY - viewLoc[1]).toFloat()
+                fedPts.add(x)
+                fedPts.add(y)
+                f.add(x, y, inkWidth, lastRects, lastEx)
+                i += 2
+            }
+        }
+        if (m.optBoolean("end", false)) feedEnd(m.optBoolean("cancel", false))
+    }
+    private fun feedEnd(cancel: Boolean) {
+        val f = fed ?: return
+        if (!penIsDown) return
+        f.end()
+        penIsDown = false
+        lastPenUpAt = SystemClock.uptimeMillis()
+        lastPenUpWall = System.currentTimeMillis()
+        fedStrokes++
+        if (cancel) {
+            fedPts.clear()
+            clearKept()
+            f.rest()
+        } else {
+            if (fedPts.size >= 4) keepStroke(fedPts.toFloatArray())
+            main.postDelayed(fedRest, refreshMs.toLong())
+        }
+        describePen()
+    }
+    private val fedRest = Runnable {
+        if (penIsDown) return@Runnable
+        dropDrawn()
+        flushKept()
+        fed?.rest()
+    }
+    // No reader, so no touches to learn from: the browser says where on the
+    // screen the pen went down, which gives where Obsidian's page starts.
+    private fun placeFrom(m: JSONObject, pts: JSONArray) {
+        if (!m.has("sx") || pts.length() < 2) return
+        val ox = ((m.optDouble("sx") - pts.optDouble(0)) * k)
+        val oy = ((m.optDouble("sy") - pts.optDouble(1)) * k)
+        if (ox.isNaN() || oy.isNaN() || (abs(ox) < 1 && abs(oy) < 1)) return
+        if (!plausible(k, ox, oy)) return
+        val nx = ox.roundToInt()
+        val ny = oy.roundToInt()
+        if (abs(nx - offX) <= 1 && abs(ny - offY) <= 1) return
+        // the page areas were worked out with the old position
+        lastRects.forEach { it.offset(nx - offX, ny - offY) }
+        lastEx.forEach { it.offset(nx - offX, ny - offY) }
+        offX = nx
+        offY = ny
+        kNote = "from the browser"
+        lastKey = ""
+        describe()
     }
 
     private fun openRaw(helper: TouchHelper) {
@@ -403,6 +511,17 @@ class PenService : Service() {
         }
     }
     private fun setDrawing(on: Boolean) {
+        fed?.let { f ->
+            if (on == drawingOn || !opened) return
+            if (on) f.open() else {
+                if (penIsDown) feedEnd(false)
+                main.removeCallbacks(fedRest)
+                f.close()
+            }
+            drawingOn = on
+            drawingNow = on
+            return
+        }
         val h = th ?: return
         if (on == drawingOn || !opened) return
         try {
@@ -664,6 +783,8 @@ class PenService : Service() {
 
     private val watchdog = object : Runnable {
         override fun run() {
+            // (InkPages went away in the middle of a stroke it was sending)
+            if (fed != null && penIsDown && SystemClock.uptimeMillis() - fedAt > 3000) feedEnd(false)
             // (in case BOOX's pen-up refresh didn't come)
             if (keptDirty && !penIsDown && SystemClock.uptimeMillis() - lastPenUpAt > 1500) flushKept()
             if (inkShown && !penIsDown) {
@@ -692,6 +813,11 @@ class PenService : Service() {
     // ---- messages from InkPages ----------------------------------------------
     private fun handle(method: String, path: String, body: String): String {
         if (path.startsWith("/pen") && method == "POST") return penAnswer(body)
+        if (path.startsWith("/stroke") && method == "POST") {
+            val m = try { JSONObject(body) } catch (e: Exception) { return err("bad JSON") }
+            main.post { try { feed(m) } catch (e: Exception) { Log.w(TAG, "stroke failed", e) } }
+            return JSONObject().put("ok", true).put("feed", fed != null && drawingOn).toString()
+        }
         if (path.startsWith("/state") && method == "POST") {
             val st = try { JSONObject(body) } catch (e: Exception) { return err("bad JSON") }
             val done = CountDownLatch(1)
@@ -704,7 +830,11 @@ class PenService : Service() {
             .put("ok", true)
             .put("app", "InkPages Pen")
             .put("version", VERSION)
-            .put("drawing", drawingOn)
+            // an older InkPages leaves the live line to the app when it is
+            // "drawing", but doesn't send strokes: it must keep its own line
+            .put("drawing", drawingOn && fed == null)
+            .put("feed", drawingOn && fed != null)
+            .put("pen", penText)
             .put("listening", listening)
             .put("erasingNow", erasingNow)
             .put("erases", recentErases())
@@ -802,6 +932,23 @@ class PenService : Service() {
             else -> TouchHelper.STROKE_STYLE_PENCIL
         }
         val key = "$rects|$ex|$width|$color|$style"
+        if (fed != null) {
+            if (key != lastKey && !penIsDown) {
+                if (rects != lastRects) clearKept()
+                inkWidth = width
+                inkColor = color
+                inkStyle = style
+                lastKey = key
+                lastRects = rects
+                lastEx = ex
+                describe()
+            }
+            areaCss = cssArea()
+            setDrawing(true)
+            why = "drawing the strokes InkPages sends"
+            lookText = "${st.optString("style")}, ${"%.1f".format(width)} px, ${st.optString("color")}; stays ${refreshMs} ms"
+            return
+        }
         val h = th ?: return
         // never change the area mid-stroke (it restarts BOOX's pen and the
         // rest of the stroke would not show); InkPages repeats it in 1 s

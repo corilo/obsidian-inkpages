@@ -2940,11 +2940,13 @@ export class InkPagesView extends TextFileView {
         !h
           ? "The InkPages Pen link is off in settings."
           : h.connected
-          ? `InkPages Pen ${r?.version ?? ""} answers; ${h.drawing ? "drawing" : "not drawing"}` +
+          ? `InkPages Pen ${r?.version ?? ""} answers; ${h.feeding ? "drawing the strokes InkPages sends it" : h.drawing ? "drawing" : "not drawing"}` +
             (r?.why ? ` — ${r.why}` : "") +
             "."
           : `InkPages Pen doesn't answer${h.lastError ? ` (${h.lastError})` : ""}. Is the app running?`,
-        real
+        h?.feeding
+          ? "This tablet's pen writes through the touch screen, which BOOX's pen reader can't hear. If no quick line shows, send what the InkPages Pen app says after “Pen:”."
+          : real
           ? mismatch
             ? "The app draws only inside the solid outline (it doesn't cover the dashed box): outside it, InkPages draws the ink itself (a bit slower). Open the InkPages Pen app and tap “Re-learn screen position and scale”."
             : "The solid outline is where the app really draws: it covers the dashed box."
@@ -3332,6 +3334,7 @@ export class InkPagesView extends TextFileView {
       );
     live.onpointerup = (e) => this.onPointerUp(e);
     live.onpointercancel = (e) => this.onPointerUp(e);
+    if (Platform.isIosApp) this.claimPencil(live);
     // pressing the pen's side button on the screen is a "right click":
     // don't open a context menu over the page
     live.oncontextmenu = (e) => {
@@ -3362,6 +3365,22 @@ export class InkPagesView extends TextFileView {
       true
     );
     return slot;
+  }
+  // iPad: unless a page says it handles the Pencil's touches itself, iPadOS
+  // holds the next stroke back after each one (Scribble looks whether it is
+  // handwriting for a text field, WebKit whether a double tap or a text
+  // selection follows): quick strokes came late or not at all. The strokes
+  // themselves come as pointer events, which this leaves alone. While a text
+  // is being typed, the tap must still be able to end that.
+  private claimPencil(live: HTMLCanvasElement) {
+    const claim = (e: TouchEvent) => {
+      const pencil = [...e.changedTouches].some((t) => (t as Touch & { touchType?: string }).touchType === "stylus");
+      if (!pencil || !e.cancelable) return;
+      const a = this.uiDoc.activeElement as HTMLElement | null;
+      if (a && (a.isContentEditable || a.tagName === "INPUT" || a.tagName === "TEXTAREA")) return;
+      e.preventDefault();
+    };
+    for (const t of ["touchstart", "touchmove", "touchend"] as const) live.addEventListener(t, claim, { passive: false });
   }
   private activateSlot(slot: Slot) {
     if (this.pageRef && this.pageRef !== slot.page && this.hasSel()) this.clearSelection();
@@ -5075,6 +5094,7 @@ export class InkPagesView extends TextFileView {
       if (!this.markSeen(ev)) continue;
       this.lastSampleTs = ev.timeStamp;
       this.pushPoint(ev);
+      this.plugin.penHelper?.feedPoint(ev.clientX, ev.clientY);
       const q = this.cur[this.cur.length - 1];
       if (q) {
         this.recent.push({ x: q[0], y: q[1], t: ev.timeStamp });
@@ -5120,6 +5140,7 @@ export class InkPagesView extends TextFileView {
       }
       if (this.touchDrawId != null) {
         // abort an in-progress finger stroke in favour of the pinch
+        this.plugin.penHelper?.feedEnd(true);
         this.cur = [];
         this.drawing = false;
         this.handPress = null;
@@ -5835,6 +5856,7 @@ export class InkPagesView extends TextFileView {
       this.rulerEdge = this.ruler ? rulerEdgeFor(this.ruler, x, y, 34 / (this.scale || 1)) : null;
       this.pushPoint(e);
       this.startFreeLive();
+      if (!this.rulerEdge) this.plugin.penHelper?.feedBegin(e);
       this.holdAt = [x, y];
       this.armHold();
     }
@@ -5863,6 +5885,7 @@ export class InkPagesView extends TextFileView {
     const r = recognizeShape(this.cur);
     if (!r) return false;
     this.snapShape = r;
+    this.plugin.penHelper?.feedEnd(true); // the clean shape, not the hand-drawn line
     this.fastClearNow();
     this.fastOn = false;
     const ctx = this.liveCtx();
@@ -5969,6 +5992,7 @@ export class InkPagesView extends TextFileView {
   }
 
   private resetDrawState() {
+    this.plugin.penHelper?.feedEnd(true);
     this.drawing = false;
     this.activePointerId = null;
     this.strokeRect = null;
@@ -5993,6 +6017,7 @@ export class InkPagesView extends TextFileView {
     this.snapShape = null;
     const tap = this.tapEnds && this.cur.every((q) => Math.hypot(q[0] - this.cur[0][0], q[1] - this.cur[0][1]) < 8 / (this.scale || 1));
     this.tapEnds = false;
+    this.plugin.penHelper?.feedEnd(!this.cur.length || tap);
     if (!this.cur.length || tap) {
       this.cur = [];
       if (tap) this.clearLive();
